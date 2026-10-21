@@ -219,7 +219,29 @@ export class App {
   protected readonly editingLabel = signal<string | null>(null);
 
   /** Hover text for a wallet row: label, what the address is, and the empty/last-seen note. */
-  // ---- Shell: tabs and the alerts box
+  // ---- Shell: theme, tabs and the alerts box
+
+  private readonly themeKey = 'lp-close-advisor-theme';
+  protected readonly themes = ['dark', 'light', 'system'] as const;
+  protected readonly theme = signal<'dark' | 'light' | 'system'>(this.loadTheme());
+
+  private loadTheme(): 'dark' | 'light' | 'system' {
+    try {
+      const t = localStorage.getItem(this.themeKey);
+      return t === 'light' || t === 'system' ? t : 'dark';
+    } catch {
+      return 'dark';
+    }
+  }
+
+  setTheme(t: 'dark' | 'light' | 'system'): void {
+    this.theme.set(t);
+    try {
+      localStorage.setItem(this.themeKey, t);
+    } catch {
+      // Remembered for this session only.
+    }
+  }
 
   private readonly tabKey = 'lp-close-advisor-tab';
   protected readonly tab = signal<string>(this.loadTab());
@@ -386,12 +408,15 @@ export class App {
       clearInterval(liveTimer);
       if (seconds > 0) liveTimer = setInterval(() => this.liveTick(), Math.max(10, seconds) * 1000);
     });
-    // Dark mode follows the system; spartan's components key off a `dark` class on <html>.
+    // Theme: spartan's components key off a `dark` class on <html> (index.html sets it before first paint).
     const darkQuery = matchMedia('(prefers-color-scheme: dark)');
-    const applyDark = () => document.documentElement.classList.toggle('dark', darkQuery.matches);
-    applyDark();
-    darkQuery.addEventListener('change', applyDark);
-    destroyRef.onDestroy(() => darkQuery.removeEventListener('change', applyDark));
+    const applyTheme = () => {
+      const t = this.theme();
+      document.documentElement.classList.toggle('dark', t === 'dark' || (t === 'system' && darkQuery.matches));
+    };
+    effect(applyTheme);
+    darkQuery.addEventListener('change', applyTheme);
+    destroyRef.onDestroy(() => darkQuery.removeEventListener('change', applyTheme));
     const clockTimer = setInterval(() => this.clock.set(Date.now()), 30_000);
     // Ctrl+Shift+H toggles privacy mode.
     const onKey = (e: KeyboardEvent) => {

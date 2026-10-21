@@ -740,6 +740,17 @@
     </section>
     </div>
     <div hlmTabsContent="settings" class="flex flex-col gap-4">
+      <section hlmCard class="gap-3 py-4">
+        <div class="flex flex-wrap items-center gap-3 px-4">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Theme</h2>
+          <div class="flex gap-1" role="group" aria-label="Theme">
+            @for (t of themes; track t) {
+              <button hlmBtn size="sm" [variant]="theme() === t ? 'secondary' : 'ghost'" type="button" [attr.aria-pressed]="theme() === t" (click)="setTheme(t)">{{ t === 'dark' ? 'Dark' : t === 'light' ? 'Light' : 'System' }}</button>
+            }
+          </div>
+          <span class="text-xs text-muted-foreground">System follows your computer's light or dark setting.</span>
+        </div>
+      </section>
       <div class="settings-row">
       <section class="panel">
         <h2>Data keys</h2>
