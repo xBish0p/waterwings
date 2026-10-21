@@ -5,45 +5,45 @@
 @import '@spartan-ng/brain/hlm-tailwind-preset.css';
 
 /*
- * Theme: spartan's semantic tokens mapped onto the app's instrument-panel palette (cool slate
- * neutrals, one cyan accent, semantic close/watch/hold colours), light and dark. Dark follows the
- * system setting; app.ts sets the `dark` class spartan's components use.
+ * Theme: spartan's semantic tokens (mira style) mapped onto the app's palette: stone neutrals, one
+ * cyan accent, semantic close/watch/hold colours, light and dark. Dark follows the system setting;
+ * app.ts sets the `dark` class spartan's components use.
  */
 :root {
   color-scheme: light;
   --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
   --radius: 0.5rem;
-  --background: #f3f5f8;
-  --foreground: #16202e;
+  --background: #f5f5f4;
+  --foreground: #1c1917;
   --card: #ffffff;
-  --card-foreground: #16202e;
+  --card-foreground: #1c1917;
   --popover: #ffffff;
-  --popover-foreground: #16202e;
+  --popover-foreground: #1c1917;
   --primary: #0e7c99;
   --primary-foreground: #ffffff;
-  --secondary: #eef1f5;
-  --secondary-foreground: #16202e;
-  --muted: #eef1f5;
-  --muted-foreground: #5d6b7e;
+  --secondary: #f5f5f4;
+  --secondary-foreground: #1c1917;
+  --muted: #f5f5f4;
+  --muted-foreground: #6b6560;
   --accent: #e4f1f5;
   --accent-foreground: #0b6880;
   --destructive: #c2412d;
-  --border: #dde2ea;
-  --input: #dde2ea;
+  --border: #e7e5e4;
+  --input: #e7e5e4;
   --ring: #0e7c99;
   --chart-1: #0e7c99;
   --chart-2: #2f855a;
   --chart-3: #b7791f;
   --chart-4: #c2412d;
-  --chart-5: #5d6b7e;
+  --chart-5: #78716c;
   --sidebar: #ffffff;
-  --sidebar-foreground: #16202e;
+  --sidebar-foreground: #1c1917;
   --sidebar-primary: #0e7c99;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #e4f1f5;
   --sidebar-accent-foreground: #0b6880;
-  --sidebar-border: #dde2ea;
+  --sidebar-border: #e7e5e4;
   --sidebar-ring: #0e7c99;
   /* Verdict colours (Close / Watch / Hold), used by badges and alerts. */
   --close: #c2412d;
@@ -74,36 +74,36 @@
 
 :root.dark {
   color-scheme: dark;
-  --background: #0d131b;
-  --foreground: #e4e9f0;
-  --card: #141c27;
-  --card-foreground: #e4e9f0;
-  --popover: #141c27;
-  --popover-foreground: #e4e9f0;
+  --background: #0c0a09;
+  --foreground: #fafaf9;
+  --card: #1c1917;
+  --card-foreground: #fafaf9;
+  --popover: #1c1917;
+  --popover-foreground: #fafaf9;
   --primary: #3bb4d4;
-  --primary-foreground: #0d131b;
-  --secondary: #1b2533;
-  --secondary-foreground: #e4e9f0;
-  --muted: #1b2533;
-  --muted-foreground: #8b99ac;
+  --primary-foreground: #0c0a09;
+  --secondary: #292524;
+  --secondary-foreground: #fafaf9;
+  --muted: #292524;
+  --muted-foreground: #a8a29e;
   --accent: #15303a;
   --accent-foreground: #7fd3ea;
   --destructive: #f0735e;
-  --border: #243042;
-  --input: #243042;
+  --border: #292524;
+  --input: #44403c;
   --ring: #3bb4d4;
   --chart-1: #3bb4d4;
   --chart-2: #5cc28c;
   --chart-3: #e6ad4f;
   --chart-4: #f0735e;
-  --chart-5: #8b99ac;
-  --sidebar: #141c27;
-  --sidebar-foreground: #e4e9f0;
+  --chart-5: #a8a29e;
+  --sidebar: #1c1917;
+  --sidebar-foreground: #fafaf9;
   --sidebar-primary: #3bb4d4;
-  --sidebar-primary-foreground: #0d131b;
+  --sidebar-primary-foreground: #0c0a09;
   --sidebar-accent: #15303a;
   --sidebar-accent-foreground: #7fd3ea;
-  --sidebar-border: #243042;
+  --sidebar-border: #292524;
   --sidebar-ring: #3bb4d4;
   --close: #f0735e;
   --close-bg: #3a1d19;
