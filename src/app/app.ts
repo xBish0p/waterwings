@@ -775,7 +775,7 @@ export class App {
         slRatio: this.settings.thresholds().assumeSl > 0 ? sided.slPriceRatio : undefined,
       });
       // Not open yet, so no switching cost: just the best for today's hold.
-      if (compared) checkShapes = { current: this.checkShape as ShapeName, results: compared, advice: shapeAdvice(compared, this.checkShape as ShapeName, 0) };
+      if (compared) checkShapes = { current: this.checkShape as ShapeName, results: compared, advice: shapeAdvice(compared, undefined, 0) };
     }
     // Quick (20 min) and Hold (1-4h) calls, each with its own gain and entry model.
     const th = this.settings.thresholds();
