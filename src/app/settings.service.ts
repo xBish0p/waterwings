@@ -1,0 +1,105 @@
+import { Injectable, effect, signal } from '@angular/core';
+import { ApiKeys, DEFAULT_THRESHOLDS, Thresholds, TrackedWallet, WatchedWallet } from './models';
+
+const KEY = 'lp-close-advisor';
+
+interface Stored {
+  wallets: TrackedWallet[];
+  watched: WatchedWallet[];
+  keys: ApiKeys;
+  thresholds: Thresholds;
+  /** position address -> epoch ms when first seen out of range */
+  outOfRangeSince: Record<string, number>;
+}
+
+function load(): Partial<Stored> {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
+const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export function isSolanaAddress(s: string): boolean {
+  return BASE58.test(s);
+}
+
+/** Splits pasted text on commas, whitespace or newlines into candidate addresses. */
+export function parseAddresses(text: string): { valid: string[]; invalid: string[] } {
+  const parts = text.split(/[\s,;]+/).map((p) => p.trim()).filter(Boolean);
+  const valid = [...new Set(parts.filter(isSolanaAddress))];
+  return { valid, invalid: parts.filter((p) => !isSolanaAddress(p)) };
+}
+
+/** Everything is kept in this browser only. Nothing is sent anywhere except the data APIs. */
+@Injectable({ providedIn: 'root' })
+export class SettingsService {
+  private readonly stored = load();
+
+  readonly wallets = signal<TrackedWallet[]>(this.stored.wallets ?? []);
+  readonly watched = signal<WatchedWallet[]>(this.stored.watched ?? []);
+  readonly keys = signal<ApiKeys>({ jupiter: '', solanaTracker: '', solanaRpc: '', gmgn: '', ...this.stored.keys });
+  readonly thresholds = signal<Thresholds>({ ...DEFAULT_THRESHOLDS, ...this.stored.thresholds });
+  readonly outOfRangeSince = signal<Record<string, number>>(this.stored.outOfRangeSince ?? {});
+
+  constructor() {
+    effect(() => {
+      const data: Stored = {
+        wallets: this.wallets(),
+        watched: this.watched(),
+        keys: this.keys(),
+        thresholds: this.thresholds(),
+        outOfRangeSince: this.outOfRangeSince(),
+      };
+      try {
+        localStorage.setItem(KEY, JSON.stringify(data));
+      } catch {
+        // Storage can be unavailable (private mode); the app still works for this session.
+      }
+    });
+  }
+
+  addWallets(addresses: string[], hawkfi: boolean, label: string): number {
+    const existing = new Set(this.wallets().map((w) => w.address));
+    const fresh = addresses.filter((a) => !existing.has(a));
+    this.wallets.update((ws) => [
+      ...ws,
+      ...fresh.map((address, i) => ({
+        address,
+        hawkfi,
+        label: label && fresh.length > 1 ? `${label} ${i + 1}` : label,
+      })),
+    ]);
+    return fresh.length;
+  }
+
+  /** Puts a wallet back exactly as it was (label, HawkFi flag, remembered owner), e.g. for Undo. */
+  restoreWallet(w: TrackedWallet, index?: number): void {
+    if (this.wallets().some((x) => x.address === w.address)) return;
+    this.wallets.update((ws) => {
+      const next = [...ws];
+      next.splice(index === undefined ? next.length : Math.min(index, next.length), 0, w);
+      return next;
+    });
+  }
+
+  removeWallet(address: string): void {
+    this.wallets.update((ws) => ws.filter((w) => w.address !== address));
+  }
+
+  updateWallet(address: string, patch: Partial<TrackedWallet>): void {
+    this.wallets.update((ws) => ws.map((w) => (w.address === address ? { ...w, ...patch } : w)));
+  }
+
+  /** Records first-seen times for out-of-range positions and forgets ones back in range. */
+  trackOutOfRange(outOfRange: string[], seen: string[], now: number): void {
+    this.outOfRangeSince.update((prev) => {
+      const next = { ...prev };
+      for (const p of seen) if (!outOfRange.includes(p)) delete next[p];
+      for (const p of outOfRange) next[p] ??= now;
+      return next;
+    });
+  }
+}

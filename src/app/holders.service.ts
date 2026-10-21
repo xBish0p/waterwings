@@ -1,0 +1,305 @@
+import { Injectable, inject } from '@angular/core';
+import { getJson, postJson } from './http';
+import { SettingsService } from './settings.service';
+import { DEFAULT_RPC } from './solana.service';
+import { GmgnClient, taggedHolders } from './gmgn';
+import { Holder, HolderCluster, detectCluster } from './cluster';
+import { ExitSettings, GroupExit, WalletFlow, WatchGroup, addSample, exitOf, newGroup, walletFlows } from './exitwatch';
+
+/** Programs a plain wallet-to-wallet transfer touches; anything else (a DEX) means a sale. */
+const TRANSFER_PROGRAMS = new Set([
+  'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+  'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
+  'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL',
+  '11111111111111111111111111111111',
+  'ComputeBudget111111111111111111111111111111',
+  'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr',
+  'Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo',
+]);
+/** Top holders who got the token within this many minutes of its launch count as snipers. */
+const SNIPER_WINDOW_MIN = 5;
+/** Watch groups this long after a check (held tokens: for as long as they're held). */
+const WATCH_MS = 2 * 60 * 60_000;
+
+const SYSTEM_PROGRAM = '11111111111111111111111111111111';
+const BURN = new Set(['1nc1nerator11111111111111111111111111111111', '11111111111111111111111111111111']);
+const TTL_MS = 10 * 60_000;
+/** Spacing between the per-holder history calls, for the public RPC's rate limit. */
+const SPACING_MS = 250;
+
+/**
+ * Top holders and holder clusters (cluster.ts) for one token. Read-only: the top 20 holders
+ * (RugCheck, else the RPC), pools and program accounts left out, and when each first got the token
+ * (RPC signatures).
+ * With a GMGN key, funding (who first sent each wallet SOL) is merged in. Cached per token for 10
+ * minutes; Pool checks call it, position cards only read the cache.
+ */
+@Injectable({ providedIn: 'root' })
+export class HoldersService {
+  private readonly settings = inject(SettingsService);
+  private readonly gmgn = new GmgnClient(() => this.settings.keys().gmgn);
+  private readonly cache = new Map<string, { at: number; value: Promise<HolderCluster | null> }>();
+  private readonly done = new Map<string, HolderCluster | null>();
+  /** Sell-off watch groups (cluster, snipers) per token, and when each token was last polled. */
+  private readonly groups = new Map<string, WatchGroup[]>();
+  private readonly polledAt = new Map<string, number>();
+  private readonly launch = new Map<string, number>();
+  /** RPC calls made by the watcher, for the budget readout. */
+  watchCalls = 0;
+  private readonly watchedAt = new Map<string, number>();
+
+  private exitSettings(): ExitSettings {
+    const t = this.settings.thresholds();
+    return { wallets: t.exitCoordWallets, pct: t.exitCoordPct, bagPct: t.watchedSellBagPct, supplyPct: t.watchedSellSupplyPct };
+  }
+
+  /** Watched wallets holding the token, wallet by wallet (names only). */
+  flows(mint: string | undefined, now = Date.now()): WalletFlow[] {
+    const g = mint ? this.groups.get(mint)?.find((x) => x.kind === 'watched') : undefined;
+    return g ? walletFlows(g, now, this.exitSettings()) : [];
+  }
+
+  /**
+   * Finds which watched wallets hold the token: your list, plus GMGN-tagged KOL / smart-money
+   * holders when a GMGN key is set. One getTokenAccountsByOwner call per wallet, every 10 minutes
+   * per token at most. New holders join the token's 'watched' group with their current balance.
+   */
+  async discoverWatched(mint: string, now = Date.now()): Promise<void> {
+    if (now - (this.watchedAt.get(mint) ?? 0) < TTL_MS) return;
+    this.watchedAt.set(mint, now);
+    const wallets = this.settings.watched().map((w) => ({ owner: w.address, name: w.name }));
+    if (this.settings.keys().gmgn) {
+      try {
+        const known = new Set(wallets.map((w) => w.owner));
+        for (const x of taggedHolders(await this.gmgn.topHolders(mint)).slice(0, 10)) if (!known.has(x.owner)) wallets.push(x);
+      } catch {
+        // GMGN unavailable: your list still counts.
+      }
+    }
+    if (!wallets.length) return;
+    let group = this.groups.get(mint)?.find((x) => x.kind === 'watched');
+    const supply = group?.supply ?? (Number((await this.call('getTokenSupply', [mint]))?.value?.uiAmount) || undefined);
+    for (const w of wallets) {
+      try {
+        this.watchCalls++;
+        const res = await this.call('getTokenAccountsByOwner', [w.owner, { mint }, { encoding: 'jsonParsed' }]);
+        for (const acc of res?.value ?? []) {
+          const amount = Number(acc.account?.data?.parsed?.info?.tokenAmount?.uiAmount) || 0;
+          if (group?.accounts.includes(acc.pubkey)) continue;
+          if (!group) {
+            group = { ...newGroup('watched', mint, [], [], now), names: [], supply };
+            this.groups.set(mint, [...(this.groups.get(mint) ?? []), group]);
+          }
+          group.accounts.push(acc.pubkey);
+          group.base.push(amount);
+          group.names!.push(w.name);
+          for (const s of group.samples) s.amounts.push(amount);
+        }
+      } catch {
+        // Skip this wallet this time.
+      }
+      await new Promise((ok) => setTimeout(ok, SPACING_MS));
+    }
+  }
+
+  /** Sell-off state of the token's watched groups. */
+  exits(mint: string | undefined, now = Date.now()): GroupExit[] {
+    if (!mint) return [];
+    const t = this.settings.thresholds();
+    const s: ExitSettings = { wallets: t.exitCoordWallets, pct: t.exitCoordPct };
+    return (this.groups.get(mint) ?? []).map((g) => exitOf(g, now, { ...s, ...this.exitSettings() }));
+  }
+
+  /** The token's launch time (for spotting snipers), when known. */
+  setLaunch(mint: string, createdAt: number | undefined): void {
+    if (createdAt) this.launch.set(mint, createdAt);
+  }
+
+  /** Whether a token has groups being watched. */
+  watching(mint: string): boolean {
+    return !!this.groups.get(mint)?.length;
+  }
+
+  /**
+   * One watcher pass: held tokens every 45s (their groups found first if needed, at most one new
+   * token per pass), recently checked tokens every 2 minutes for 2 hours. Returns the tokens polled.
+   */
+  async tick(held: Map<string, number | undefined>, now = Date.now()): Promise<string[]> {
+    const polled: string[] = [];
+    for (const [mint, createdAt] of held) {
+      if (createdAt) this.launch.set(mint, createdAt);
+      if (!this.cache.has(mint)) {
+        await this.cluster(mint, now, createdAt);
+        break;
+      }
+    }
+    // Watched wallets: re-checked every 10 minutes for held tokens (they may have just bought).
+    for (const mint of held.keys()) await this.discoverWatched(mint, now).catch(() => undefined);
+    for (const mint of [...this.groups.keys()]) {
+      const isHeld = held.has(mint);
+      const first = Math.min(...this.groups.get(mint)!.map((g) => g.detectedAt));
+      if (!isHeld && now - first > WATCH_MS) {
+        this.groups.delete(mint);
+        continue;
+      }
+      if (now - (this.polledAt.get(mint) ?? 0) < (isHeld ? 45_000 : 120_000)) continue;
+      try {
+        await this.poll(mint, now);
+        polled.push(mint);
+      } catch {
+        // Try again next pass.
+      }
+    }
+    return polled;
+  }
+
+  /** Reads every watched account of a token in one call, then classifies any drops (max 3). */
+  private async poll(mint: string, now: number): Promise<void> {
+    const groups = this.groups.get(mint) ?? [];
+    const accounts = [...new Set(groups.flatMap((g) => g.accounts))];
+    if (!accounts.length) return;
+    this.polledAt.set(mint, now);
+    this.watchCalls++;
+    const res = await this.call('getMultipleAccounts', [accounts, { encoding: 'jsonParsed' }]);
+    const amount = new Map(accounts.map((a, i) => [a, Number(res?.value?.[i]?.data?.parsed?.info?.tokenAmount?.uiAmount) || 0]));
+    let classified = 0;
+    for (const g of groups) {
+      const drops = addSample(g, now, g.accounts.map((a) => amount.get(a) ?? 0));
+      for (const i of drops) {
+        if (classified >= 3 || g.moved.has(i)) continue;
+        classified++;
+        if (await this.isTransfer(g.accounts[i])) g.moved.add(i);
+      }
+    }
+  }
+
+  /** Whether the account's latest transaction was a plain transfer (no DEX program involved). */
+  private async isTransfer(account: string): Promise<boolean> {
+    try {
+      this.watchCalls += 2;
+      const [sig] = await this.call('getSignaturesForAddress', [account, { limit: 1 }]);
+      if (!sig) return false;
+      const tx = await this.call('getTransaction', [sig.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]);
+      const programs = (tx?.transaction?.message?.instructions ?? []).map((ix: any) => ix.programId);
+      const inner = (tx?.meta?.innerInstructions ?? []).flatMap((x: any) => x.instructions.map((ix: any) => ix.programId));
+      return [...programs, ...inner].every((p: string) => TRANSFER_PROGRAMS.has(p));
+    } catch {
+      return false;
+    }
+  }
+
+  /** The cached result for a token, without fetching. */
+  peek(mint: string): HolderCluster | null | undefined {
+    return this.done.get(mint);
+  }
+
+  cluster(mint: string, now = Date.now(), createdAt?: number): Promise<HolderCluster | null> {
+    if (createdAt) this.launch.set(mint, createdAt);
+    const hit = this.cache.get(mint);
+    if (hit && now - hit.at < TTL_MS) return hit.value;
+    const value = this.compute(mint, now)
+      .then((c) => {
+        this.done.set(mint, c);
+        return c;
+      })
+      .catch(() => {
+        this.cache.delete(mint);
+        return null;
+      });
+    this.cache.set(mint, { at: now, value });
+    return value;
+  }
+
+  private async call(method: string, params: unknown[]): Promise<any> {
+    const res = await postJson<any>(this.settings.keys().solanaRpc || DEFAULT_RPC, { jsonrpc: '2.0', id: 1, method, params });
+    if (res.error) throw new Error(`Solana RPC: ${res.error.message ?? 'error'}`);
+    return res.result;
+  }
+
+  /** Top 20 holders: RugCheck's list (free, pools marked), else the RPC's largest token accounts. */
+  private async topAccounts(mint: string): Promise<{ address: string; owner?: string; amount: number; pct?: number }[]> {
+    try {
+      const r = await getJson<any>(`https://api.rugcheck.xyz/v1/tokens/${mint}/report`);
+      const pools = new Set<string>();
+      for (const m of r.markets ?? []) for (const k of ['pubkey', 'liquidityA', 'liquidityB']) if (typeof m[k] === 'string') pools.add(m[k]);
+      const list = (r.topHolders ?? [])
+        .filter((h: any) => !pools.has(h.address) && !pools.has(h.owner))
+        .map((h: any) => ({ address: h.address, owner: h.owner, amount: Number(h.uiAmount) || 0, pct: Number(h.pct) }));
+      if (list.length) return list;
+    } catch {
+      // Fall back to the RPC.
+    }
+    const [largest, supply] = await Promise.all([this.call('getTokenLargestAccounts', [mint]), this.call('getTokenSupply', [mint])]);
+    const total = Number(supply?.value?.uiAmount) || 0;
+    const accounts = (largest?.value ?? []).map((a: any) => ({ address: a.address, amount: Number(a.uiAmount) || 0, pct: total ? ((Number(a.uiAmount) || 0) / total) * 100 : undefined }));
+    const parsed = await this.call('getMultipleAccounts', [accounts.map((a: any) => a.address), { encoding: 'jsonParsed' }]);
+    return accounts.map((a: any, i: number) => ({ ...a, owner: parsed?.value?.[i]?.data?.parsed?.info?.owner }));
+  }
+
+  private async compute(mint: string, now: number): Promise<HolderCluster | null> {
+    const t = this.settings.thresholds();
+    const accounts = await this.topAccounts(mint);
+    if (!accounts.length) return null;
+
+    // Plain wallets only: owners that are system-owned (or empty), not program accounts or burns.
+    const uniq = [...new Set(accounts.map((a) => a.owner).filter((o): o is string => !!o))];
+    let isWallet = (o: string) => !BURN.has(o);
+    try {
+      const info = await this.call('getMultipleAccounts', [uniq, { encoding: 'base64', dataSlice: { offset: 0, length: 0 } }]);
+      const ok = new Map(uniq.map((o, i) => {
+        const v = info?.value?.[i];
+        return [o, !v || (v.owner === SYSTEM_PROGRAM && !v.executable)];
+      }));
+      isWallet = (o) => !BURN.has(o) && ok.get(o) !== false;
+    } catch {
+      // Owner types unknown: keep everything but burns (pools are already left out above).
+    }
+
+    const holders: (Holder & { account: string })[] = [];
+    for (const a of accounts) {
+      if (a.owner && isWallet(a.owner) && a.amount > 0 && a.pct !== undefined) holders.push({ owner: a.owner, account: a.address, amount: a.amount, pct: a.pct });
+    }
+
+    // When each first got the token: the oldest signature on its token account (if under 1000).
+    for (const h of holders) {
+      try {
+        const sigs: any[] = await this.call('getSignaturesForAddress', [h.account, { limit: 1000 }]);
+        if (sigs.length && sigs.length < 1000) h.firstAt = sigs[sigs.length - 1]?.blockTime ?? undefined;
+      } catch {
+        // Leave this holder's time unknown.
+      }
+      await new Promise((ok) => setTimeout(ok, SPACING_MS));
+    }
+
+    // Funding from GMGN, when a key is set.
+    if (this.settings.keys().gmgn) {
+      try {
+        const g = new Map((await this.gmgn.topHolders(mint)).map((x) => [x.owner, x]));
+        for (const h of holders) {
+          const x = g.get(h.owner);
+          if (x) Object.assign(h, { funder: x.funder, fundAmountSol: x.fundAmountSol, fundedAt: x.fundedAt });
+        }
+      } catch {
+        // Funding unknown; amounts and timing still count.
+      }
+    }
+    const cluster = detectCluster(holders, { strongWallets: t.clusterStrongWallets, strongPct: t.clusterStrongPct }) ?? null;
+
+    // Groups for the sell-off watch. Kept from an earlier check if already watched, so its history stays.
+    if (!this.groups.get(mint)?.some((g) => g.kind !== 'watched')) {
+      const groups: WatchGroup[] = [];
+      if (cluster) {
+        const m = holders.filter((h) => cluster.members.includes(h.owner));
+        groups.push(newGroup('cluster', mint, m.map((h) => h.account), m.map((h) => h.amount), now));
+      }
+      const launch = this.launch.get(mint);
+      if (launch) {
+        const snipers = holders.filter((h) => h.firstAt !== undefined && h.firstAt * 1000 <= launch + SNIPER_WINDOW_MIN * 60_000);
+        if (snipers.length >= 2) groups.push(newGroup('snipers', mint, snipers.map((h) => h.account), snipers.map((h) => h.amount), now));
+      }
+      if (groups.length) this.groups.set(mint, [...groups, ...(this.groups.get(mint) ?? []).filter((g) => g.kind === 'watched')]);
+    }
+    await this.discoverWatched(mint, now).catch(() => undefined);
+    return cluster;
+  }
+}

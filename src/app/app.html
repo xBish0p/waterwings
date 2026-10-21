@@ -1,0 +1,798 @@
+<header class="top">
+  <div class="brand">
+    <h1>LP Close Advisor</h1>
+    <p class="sub">Meteora DLMM positions, checked against your close criteria. Read-only: nothing here signs or sends a transaction.</p>
+  </div>
+  <div class="actions">
+    <button type="button" class="icon privacy" (click)="togglePrivacy()" [title]="(privacy() ? 'Show addresses' : 'Hide addresses') + ' (Ctrl+Shift+H)'" [attr.aria-label]="privacy() ? 'Show addresses' : 'Hide addresses'" [attr.aria-pressed]="privacy()">{{ privacy() ? '🙈' : '👁' }}</button>
+    @let mc = marketClock();
+    <span class="market-clock muted small" [title]="rhythm.rhythm() ? 'Hour-of-day volume of ' + rhythm.rhythm()!.pools + ' big meme pools, last ' + rhythm.rhythm()!.days + ' days (GeckoTerminal)' : rhythm.error() || 'Loading the market volume curve'">
+      {{ mc.session }}@if (mc.usual) { · {{ mc.usual }} ({{ mc.level! | number: '1.1-1' }}×)}@if (mc.nowVsNormal !== undefined) { · market volume <b class="mono" [class.pos]="mc.nowVsNormal > 1.2" [class.neg]="mc.nowVsNormal < 0.8">{{ mc.nowVsNormal | number: '1.1-1' }}×</b> normal }
+    </span>
+    @if (lastRun(); as t) {
+      <span class="muted mono">Updated {{ t.toLocaleTimeString() }}</span>
+    }
+    @if (!alertsOn()) {
+      <button type="button" class="ghost" (click)="enableAlerts()">Turn on Close alerts</button>
+    }
+    <button type="button" class="ghost" (click)="showSettings.set(!showSettings())">
+      {{ showSettings() ? 'Hide settings' : 'Settings' }}
+    </button>
+    <button type="button" class="primary" (click)="analyze()" [disabled]="loading() || !settings.wallets().length">
+      {{ loading() ? 'Checking…' : 'Check positions' }}
+    </button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="side">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Wallets</h2>
+        @if (!addOpen()) {
+          <button type="button" class="ghost small add-toggle" (click)="openAdd()" title="Add wallets" aria-label="Add wallets">+ Add</button>
+        }
+      </div>
+      @if (addOpen()) {
+      <div class="add-form" (keydown.escape)="closeAdd()">
+      <label for="paste" class="lbl">Paste one or more addresses, separated by spaces, commas or new lines</label>
+      <textarea id="paste" rows="4" [(ngModel)]="pasteText" placeholder="7xKX…"></textarea>
+      <div class="row">
+        <input id="paste-label" type="text" [(ngModel)]="pasteLabel" placeholder="Label (optional)" />
+        <label class="check"><input id="paste-hawkfi" type="checkbox" [(ngModel)]="pasteHawkfi" /> HawkFi</label>
+      </div>
+      <div class="row">
+        <button type="button" class="primary wide" (click)="addPasted()" [disabled]="!pasteText.trim()">Add wallets</button>
+        @if (settings.wallets().length) {
+          <button type="button" class="ghost" (click)="closeAdd()">Cancel</button>
+        }
+      </div>
+      @if (pasteHawkfi) {
+        <p class="hint">Use your HFI wallet or any HawkFi position address, not your personal wallet.</p>
+      }
+      </div>
+      }
+      @if (pasteMessage()) {
+        <p class="note">{{ pasteMessage() }}</p>
+      }
+      <div class="panel-head watched-head">
+        <h2>Watched wallets</h2>
+        @if (!watchAddOpen()) {
+          <button type="button" class="ghost small add-toggle" (click)="watchAddOpen.set(true)" title="Watch a wallet (KOL, market maker...)" aria-label="Add a watched wallet">+ Add</button>
+        }
+      </div>
+      @if (watchAddOpen()) {
+        <div class="add-form" (keydown.escape)="watchAddOpen.set(false)">
+          <input id="watch-addr" type="text" [(ngModel)]="watchAddress" placeholder="Wallet address" autocomplete="off" />
+          <div class="row">
+            <input id="watch-name" type="text" [(ngModel)]="watchName" placeholder="Name or tag (KOL, MM...)" (keydown.enter)="addWatched()" />
+            <button type="button" class="primary" (click)="addWatched()" [disabled]="!watchAddress.trim()">Watch</button>
+            <button type="button" class="ghost" (click)="watchAddOpen.set(false)">Cancel</button>
+          </div>
+        </div>
+      }
+      @if (watchMessage()) { <p class="note">{{ watchMessage() }}</p> }
+      @if (settings.watched().length) {
+        <ul class="watched">
+          @for (w of settings.watched(); track w.address) {
+            <li><span>👀 {{ w.name }}</span> <span class="muted mono small">{{ walletText(w.address) }}</span> <button type="button" class="x" (click)="removeWatched(w.address)" [attr.aria-label]="'Stop watching ' + w.name">×</button></li>
+          }
+        </ul>
+      } @else if (!watchAddOpen()) {
+        <p class="hint">KOLs or market makers you follow: flagged when they hold, buy or sell a token you check or hold.@if (settings.keys().gmgn) { GMGN KOL and smart-money holders are watched automatically. }</p>
+      }
+
+      @if (undo(); as u) {
+        <p class="undo">Removed {{ u.wallet.label || walletText(u.wallet.address) }}. <button type="button" class="ghost small" (click)="undoRemove()">Undo</button></p>
+      }
+      <ul class="wallets">
+        @for (w of settings.wallets(); track w.address) {
+          <li>
+            <div class="w-main">
+              @if (editingLabel() === w.address) {
+                <input
+                  class="w-label-edit"
+                  [id]="'label-' + w.address"
+                  [ngModel]="w.label"
+                  (ngModelChange)="settings.updateWallet(w.address, { label: $event })"
+                  (keydown.enter)="editingLabel.set(null)"
+                  (blur)="editingLabel.set(null)"
+                  placeholder="Label"
+                />
+              } @else {
+                <span class="w-line" [title]="'Click to copy
+' + walletTip(w)" (click)="copyAddress(w.address)" role="button" tabindex="0" (keydown.enter)="copyAddress(w.address)">
+                  <span class="w-addr mono">{{ copied() === w.address ? 'Copied' : walletText(w.address) }}</span>
+                  <span class="w-count mono">({{ walletCounts().get(w.address) ?? (duplicates().has(w.address) ? 'same' : '–') }})</span>
+                  @if (walletError(w.address); as err) { <span class="w-err" [title]="err">!</span> }
+                </span>
+              }
+            </div>
+            <button type="button" class="icon" (click)="editingLabel.set(w.address)" [attr.aria-label]="'Edit label for ' + (w.label || walletText(w.address))" title="Edit label">✎</button>
+            <button
+              type="button"
+              class="tag"
+              [class.on]="w.hawkfi"
+              (click)="settings.updateWallet(w.address, { hawkfi: !w.hawkfi })"
+              [attr.aria-pressed]="w.hawkfi"
+            >HawkFi</button>
+            @if (confirmRemove() === w.address) {
+              <span class="confirm">Remove?
+                <button type="button" class="ghost small danger" (click)="doRemove(w.address)">Yes</button>
+                <button type="button" class="ghost small" (click)="confirmRemove.set(null)">No</button>
+              </span>
+            } @else {
+              <button type="button" class="x" (click)="askRemove(w.address)" [attr.aria-label]="'Remove ' + (w.label || walletText(w.address))">×</button>
+            }
+          </li>
+        } @empty {
+          <li class="empty">No wallets yet.</li>
+        }
+      </ul>
+    </section>
+
+    <section class="panel">
+      <h2>Track record</h2>
+      @if (journal.where() === 'unavailable') {
+        <p class="hint">Journal unavailable. Start the app with <code>npm start</code> to run the journal server.</p>
+      } @else {
+        @let r = journal.record();
+        <p class="hint">
+          {{ journal.predictions().length }} predictions journaled
+          ({{ journal.where() === 'server' ? 'data/predictions.jsonl' : 'this browser only, journal server not running' }}).
+          Recovered = net result (fees minus value change) ≥ {{ settings.thresholds().recoverPct }}% where the position's bins were saved; price return otherwise. Fees are an estimate (other LPs' liquidity changes aren't known).
+        </p>
+        <div class="tr-wrap">
+          <table class="tr">
+            <thead><tr><th>Outlook</th><th>15m</th><th>1h</th><th>4h</th><th>8h</th><th>24h</th></tr></thead>
+            <tbody>
+              @for (b of journal.byHorizon(); track b.label) {
+                <tr>
+                  <td [class]="'ol-' + b.label">{{ b.label }}</td>
+                  @for (c of b.cells; track c.h) {
+                    <td class="mono" [title]="c.recovered + ' of ' + c.count + ' recovered'">{{ pct(c.recovered, c.count) }}<span class="muted"> /{{ c.count }}</span></td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="muted small">Share recovered at each horizon after the outlook was given / number scored. Checkpoints are 5, 10, 15, 30 min, every 30 min to 8h, then hourly to 32h; missed ones are filled in from candles.</p>
+        <p class="small">
+          Close calls right (price fell further within 1h): <b class="mono">{{ pct(r.closeCorrect, r.closeCalls) }}</b> of {{ r.closeCalls }}.
+          @if (r.brier4h !== undefined) { Brier score (4h) <b class="mono">{{ r.brier4h | number: '1.3-3' }}</b>, lower is better, 0.25 is a coin flip. }
+        </p>
+        <p class="small">
+          4h model:
+          @if (journal.activeModel()) { learned from {{ journal.state().examples }} outcomes. } @else { hand-set, learning {{ journal.scoredCount() }}/{{ minExamples }}. }
+          15m model (volume plays):
+          @if (journal.activeModel15()) { learned from {{ journal.state().examples15 }} outcomes. } @else { learning {{ journal.scoredCount15() }}/{{ minExamples }}. }
+          These two are for held positions.
+          @let ems = journal.entryModels();
+          Entry models (Pool checks, net SOL): Quick (15m) {{ ems.quick.n }}/{{ minExamples }}@if (ems.quick.active) { , averaged in } @else if (ems.quick.n >= minExamples) { , shown only: not yet better than the hand-set score on held-out checks } @else { , learning };
+          Hold (4h) {{ ems.hold.n }}/{{ minExamples }}@if (ems.hold.active) { , averaged in } @else if (ems.hold.n >= minExamples) { , shown only: not yet better than the hand-set score on held-out checks } @else { , learning }.
+        </p>
+        @if (journal.checkCount()) {
+          @let shr = shapeRecord();
+          <p class="small">Shape suggestions: the suggested shape beat yours at 4h (replayed on real candles) {{ shr.right }}/{{ shr.scored }}@if (shr.waiting) { · {{ shr.waiting }} waiting for 4h }.</p>
+          <p class="small">Pool checks: {{ journal.checkCount() }}. Price up after 4h:
+            @for (c of journal.checks(); track c.call) { <span class="mono">{{ c.call }} {{ pct(c.up4h, c.count4h) }} of {{ c.count4h }}</span>@if (!$last) {, } }
+          </p>
+        }
+        @if (topWeights().length) {
+          <p class="small">Strongest signals now:
+            @for (w of topWeights(); track w.name) { <span class="mono">{{ w.name }} {{ w.weight > 0 ? '+' : '' }}{{ w.weight | number: '1.2-2' }}</span>@if (!$last) {, } }
+          </p>
+        }
+        @if (journal.error()) { <p class="error">{{ journal.error() }}</p> }
+        <div class="row">
+          <button type="button" class="ghost" (click)="resetLearning()">{{ confirmReset() ? 'Click again to reset' : 'Reset learning' }}</button>
+          <button type="button" class="ghost" (click)="exportJournal()">Export</button>
+        </div>
+      }
+    </section>
+
+  </aside>
+
+  <section class="results">
+    @if (showSettings()) {
+      <div class="settings-row">
+      <section class="panel">
+        <h2>Data keys</h2>
+        <p class="hint">Optional. Without keys you get RugCheck, keyless Jupiter, GeckoTerminal 1m candles and Meteora.</p>
+        <label for="key-st" class="lbl">Solana Tracker API key (15s candles, bundlers, snipers, insiders)</label>
+        <input id="key-st" type="password" [ngModel]="settings.keys().solanaTracker" (ngModelChange)="setKey('solanaTracker', $event)" />
+        <label for="key-jup" class="lbl">Jupiter API key (organic score, holder %, dev %)</label>
+        <input id="key-jup" type="password" [ngModel]="settings.keys().jupiter" (ngModelChange)="setKey('jupiter', $event)" />
+        <label for="key-gmgn" class="lbl">GMGN API key (smart money, KOL, fresh wallets, rat traders, trending)</label>
+        <input id="key-gmgn" type="password" [ngModel]="settings.keys().gmgn" (ngModelChange)="setKey('gmgn', $event)" />
+        <p class="hint">Create it at gmgn.ai/ai without trading permissions. Only the API key goes here; never paste a private key.</p>
+        <label for="key-rpc" class="lbl">Solana RPC URL (resolves pasted position addresses to their owner)</label>
+        <input id="key-rpc" type="text" [ngModel]="settings.keys().solanaRpc" (ngModelChange)="setKey('solanaRpc', $event)" placeholder="Blank = public RPC via the dev server" />
+        <p class="hint">Keys stay in this browser.</p>
+      </section>
+      <section class="panel">
+        <h2>Thresholds</h2>
+        @for (f of thresholdFields; track f.key) {
+          <label class="thr" [for]="'thr-' + f.key">
+            <span>{{ f.label }}</span>
+            <span class="thr-in">
+              <input
+                type="number"
+                [id]="'thr-' + f.key"
+                [ngModel]="settings.thresholds()[f.key]"
+                (ngModelChange)="setThreshold(f.key, +$event)"
+              />
+              <span class="muted">{{ f.unit }}</span>
+            </span>
+          </label>
+        }
+      </section>
+      </div>
+    }
+
+    <section class="panel pool-check">
+      <h2>Pool check</h2>
+      <p class="hint">Before opening a position: paste a Meteora DLMM pool address or a token address.</p>
+      <div class="row">
+        <input id="check-input" type="text" [(ngModel)]="checkInput" placeholder="Pool or token address" (keydown.enter)="poolCheck()" />
+        <label class="check-dep" for="check-deposit">Size <input id="check-deposit" type="number" min="0.01" step="0.1" [(ngModel)]="checkDepositSol" /> SOL</label>
+        <label class="check-dep" for="check-bins">over <input id="check-bins" type="number" min="1" max="300" step="1" list="bin-choices" [(ngModel)]="checkBins" /> bins, SOL-sided below price</label>
+        <label class="check-dep" for="check-shape">shape
+          <select id="check-shape" [(ngModel)]="checkShape">
+            @for (s of shapes; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </label>
+        <datalist id="bin-choices"><option value="30"></option><option value="60"></option></datalist>
+        <button type="button" class="primary" (click)="poolCheck()" [disabled]="checkBusy() || !checkInput.trim()">{{ checkBusy() ? 'Checking…' : 'Check pool' }}</button>
+      </div>
+      @if (checkMessage()) { <p class="error">{{ checkMessage() }}</p> }
+      @if (checkChoices().length) {
+        <p class="hint">This token has several pools. Pick one:</p>
+        <ul class="choices">
+          @for (c of checkChoices(); track c.address) {
+            <li><button type="button" class="ghost" (click)="pickPool(c)">{{ c.name }} · {{ poolLabel(c.binStep, c.baseFeePct, c.dynamicFeePct) }} · TVL {{ usd(c.tvl) }} · 24h volume {{ usd(c.volume24h) }}</button></li>
+          }
+        </ul>
+      }
+      @if (checkResult(); as cr) {
+        <div class="entry" [class]="'entry e-' + cr.v.call">
+          <div class="headline">
+            <div class="hl-call">
+              @if (cr.calls; as cc) {
+                <span class="pill big" [class]="'pill e-' + cc.quick.call" title="Quick: about 20 minutes">Quick: {{ callLabel[cc.quick.call] }}@if (cc.quick.gainPct !== undefined) { <small>{{ cc.quick.gainPct >= 0 ? '+' : '' }}{{ cc.quick.gainPct | number: '1.1-1' }}% in {{ settings.thresholds().tpWindowMin }}m</small> }</span>
+                <span class="pill big" [class]="'pill e-' + cc.hold.call" title="Hold: 1-4 hours, expected fees minus price risk">Hold: {{ callLabel[cc.hold.call] }}@if (cc.hold.gainPct !== undefined) { <small>{{ cc.hold.gainPct >= 0 ? '+' : '' }}{{ cc.hold.gainPct | number: '1.1-1' }}% over ~{{ mins(cc.hold.holdMin ?? 240) }}</small> }</span>
+              } @else {
+                <span class="pill big" [class]="'pill e-' + cr.v.call">{{ callLabel[cr.v.call] }}</span>
+              }
+              <b>{{ cr.name }}</b>
+              @if (cr.a.outlook?.windows; as w) { <span class="tier" [title]="w.label">{{ w.tier === 'established' ? 'Established token' : 'Early token' }} · {{ w.tier === 'established' ? '1h/6h · 3h/12h' : 'short windows' }}</span> }
+              @if (cr.a.pace?.borrowedFrom; as bf) { <span class="tier" title="This pool is too new for its own price history">New pool · price history from {{ bf }}</span> }
+              @for (r of cr.a.risks; track r.mint) {
+                @if (r.holderCluster; as hc) { <span class="tier" title="Top holders that look like one operator (amounts, timing, funding). Watched for selling.">Holder cluster: {{ hc.wallets }} wallets · {{ hc.pct | number: '1.0-0' }}% of supply</span> }
+                @for (x of r.groupExits ?? []; track x.kind) {
+                  @if (x.level !== 'none' && x.kind !== 'watched') { <span class="tier" [class.warn]="x.level === 'close' || x.level === 'watch'" [title]="x.text">{{ x.level === 'adding' ? '' : '⚠ ' }}{{ groupLabel[x.kind] }} {{ x.level === 'adding' ? 'adding' : 'selling' }}</span> }
+                }
+                @for (f of r.watchedFlows ?? []; track $index) {
+                  @if (f.state !== 'out' || f.level !== 'none') { <span class="tier" [class.warn]="f.level !== 'none'" [class.hot]="f.level === 'none' && f.state === 'buying'" [title]="f.text">👀 {{ f.level !== 'none' ? f.text : f.name + (f.pct !== undefined ? ' ' + (f.pct | number: '1.1-1') + '%' : '') + ' · ' + f.state }}</span> }
+                }
+              }
+              @if (cr.a.tokenVolume; as tv) {
+                <span class="tier" [class.hot]="tv.interesting" title="Token volume across every DEX pool (Jupiter), last 5 minutes; this pool's own volume after it">
+                  @if (tv.interesting) { 🔥 } Token {{ usdShort(tv.perMin5m) }}/min (all DEXes)@if (tv.poolPerMin !== undefined) { · this pool {{ usdShort(tv.poolPerMin) }}/min }
+                </span>
+              }
+              @if (momentum(cr.a.pool, cr.a.pace); as cm) {
+                @if (cm.normal !== undefined) { <span class="tier" [title]="cm.label">Volume {{ cm.raw! | number: '1.2-2' }}× vs before · {{ cm.raw! / cm.normal! | number: '1.2-2' }}× vs normal for this hour</span> }
+              }
+              @if (marketClock().busyAhead; as ba) { <span class="tier" title="From the market's hour-of-day volume curve">Busy hour in {{ ba.inMin }}m ({{ ba.hourUtc }}:00 UTC, usually {{ ba.level | number: '1.1-1' }}×)</span> }
+              @if (cr.source === 'ting') { <span class="badge-ting" title="Checked automatically from a Ting alert">⚡ Ting alert</span> }
+              @if (tokenMint(cr.a.holding); as m) { <a class="ext" [href]="gmgnUrl(m)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /><span hidden>GMGN</span></a> }
+              <a class="ext" [href]="'https://app.meteora.ag/dlmm/' + cr.a.holding.poolAddress" target="_blank" rel="noopener" title="Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /><span hidden>Meteora</span></a>
+              @if (cr.mcap !== undefined) { <span class="muted mono">MC {{ usdShort(cr.mcap) }}</span> }
+            </div>
+            <ul class="hl-why">
+              @if (cr.calls; as cc) {
+                @for (r of cc.quick.reasons.slice(0, 1); track $index) { <li><b>Quick:</b> {{ r }}</li> }
+                @for (r of cc.hold.reasons.slice(0, 1); track $index) { <li><b>Hold:</b> {{ r }}</li> }
+                <li class="muted small">
+                  Score {{ cc.hold.score ?? '–' }} (hand-set) · entry model Quick {{ cc.quick.entryScore ?? '–' }} / Hold {{ cc.hold.entryScore ?? '–' }}
+                  @if (cc.quick.scoreFrom === 'hand' && cc.hold.scoreFrom === 'hand') { (shown only: learning, {{ journal.entryModels().quick.n }} / {{ journal.entryModels().hold.n }} scored) } @else { (averaged in where it has proved better) }
+                </li>
+              } @else {
+                @for (r of cr.v.reasons.slice(0, 2); track $index) { <li>{{ r }}</li> }
+              }
+            </ul>
+            <div class="hl-row">
+              <span class="hl-item">
+                <span class="k">Expected hold</span>
+                @if (cr.sided; as sd) {
+                  <b class="mono">{{ mins(sd.holdP25) }}–{{ mins(sd.holdP75) }}</b>
+                  <span class="muted small">until volume fades or price leaves the range</span>
+                } @else { <span class="muted">n/a</span> }
+              </span>
+              <span class="hl-item">
+                <span class="k">Expected TP ({{ settings.thresholds().tpWindowMin }}m)</span>
+                @if (cr.peak; as pt) {
+                  <b class="mono">+{{ pt.tpGainPct | number: '1.1-1' }}%</b>
+                  <span class="mono">+{{ sol(pt.tpGainSol) }}</span>
+                  @if (cr.mcap !== undefined && pt.tpGainSol > 0) { <span class="muted small">at MC ≈ {{ usdShort(cr.mcap * pt.tpPriceRatio) }}</span> }
+                  @if (pt.tpGainSol <= 0) { <span class="muted small">SOL below the price only earns when price dips into it</span> }
+                } @else { <span class="muted">n/a</span> }
+              </span>
+              <span class="hl-item">
+                <span class="k">SL (pool price)</span>
+                @if (cr.sided; as sd) {
+                  <b class="mono" [title]="sd.slBasis">{{ (sd.slPriceRatio - 1) * 100 | number: '1.0-0' }}%</b>
+                  @if (cr.mcap !== undefined) { <span class="muted small">MC {{ usdShort(cr.mcap * sd.slPriceRatio) }}</span> }
+                  <span class="muted small">position {{ sd.slPct | number: '1.0-0' }}% there, before fees</span>
+                } @else { <span class="muted">n/a</span> }
+              </span>
+            </div>
+          </div>
+          @if (cr.shapes; as sr) {
+            @let SR = sr;
+            <div class="shape-cmp small">
+              <span><b>Shapes for this range:</b> {{ sr.advice.text }}</span>
+              <table class="shapes">
+                  <thead><tr><th>Shape</th>@for (sc of scenarios; track sc) { <th>{{ scenarioLabel[sc] }}</th> }<th>At SL</th></tr></thead>
+                  <tbody>
+                    @for (r of SR.results; track r.shape) {
+                      <tr [class.cur]="r.shape === SR.current" [class.best]="r.shape === SR.advice.best">
+                        <td>{{ r.shape }}@if (r.shape === SR.current) { <span class="muted"> (yours)</span> }</td>
+                        @for (sc of scenarios; track sc) {
+                          <td class="mono" [title]="'fees ' + (r.byScenario[sc].feesPct | number: '1.1-1') + '%, ' + (r.byScenario[sc].pProfit * 100 | number: '1.0-0') + '% chance of profit'">{{ r.byScenario[sc].netPct >= 0 ? '+' : '' }}{{ r.byScenario[sc].netPct | number: '1.1-1' }}%</td>
+                        }
+                        <td class="mono">@if (r.atSlPct !== undefined) { {{ r.atSlPct | number: '1.0-0' }}% } @else { – }</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+                <span class="muted small">Net result (fees plus value change) over 4h, every shape on the same simulated price paths; hover for fees and chance of profit.@if (SR.follows) { HawkFi reshaping is approximated (re-centred every 5 bins, 0.1% each). }</span>
+            </div>
+          }
+          <details class="more">
+          <summary>Details</summary>
+          <div class="entry-head">
+            <span class="muted">{{ poolLabel(cr.a.holding.binStep, cr.a.pool?.baseFeePct, cr.a.pool?.dynamicFeePct) }}@if (cr.a.pool; as pl) { · TVL {{ usd(pl.tvl) }} · 24h volume {{ usd(pl.volume['24h']) }} · LP fee {{ pl.lpFeePct | number: '1.2-2' }}% }</span>
+          </div>
+          <ul class="reasons">
+            @for (r of cr.v.reasons; track $index) { <li>{{ r }}</li> }
+          </ul>
+          @if (cr.sided; as sd) {
+            <div class="plan">
+              <div class="plan-row">
+                <span class="k">For HawkFi · {{ sol(sd.depositSol) }} over {{ sd.bins }} bins below price, {{ checkShape }}</span>
+                @if (cr.peak; as pt) {
+                  <span>TP <b class="mono">+{{ pt.tpGainPct | number: '1.1-1' }}%</b> <span class="mono">≈ +{{ sol(pt.tpGainSol) }}</span> <span class="muted mono">({{ usd(pt.tpGainSol * cr.solUsd) }})</span></span>
+                  <span>Cautious <b class="mono">+{{ pt.medianGainPct | number: '1.1-1' }}%</b></span>
+                }
+                <span>SL <b class="mono">{{ sd.slPct | number: '1.1-1' }}%</b> <span class="mono">≈ {{ sol((sd.depositSol * sd.slPct) / 100) }}</span> <span class="muted mono">({{ usd(((sd.depositSol * sd.slPct) / 100) * cr.solUsd) }})</span></span>
+              </div>
+              @if (cr.peak; as pt) {
+                <p class="small">TP = the {{ pt.percentile }}th percentile of the best PnL each simulated path reaches in the next {{ pt.windowMin }} minutes ({{ pt.pReach * 100 | number: '1.0-0' }}% reach it); cautious = the median.</p>
+              }
+              <p class="small">SL at {{ sd.slBasis }}.</p>
+              <div class="plan-row">
+                <span>Range covers a <b class="mono">{{ sd.rangeDropPct | number: '1.1-1' }}%</b> drop</span>
+                <span>Your share of those bins <b class="mono">{{ sd.avgSharePct | number: '1.1-1' }}%</b></span>
+                <span>In range about <b class="mono">{{ mins(sd.minutesInRange) }}</b> of the next {{ mins(sd.horizonMin) }}</span>
+              </div>
+              <div class="plan-row">
+                <span class="k">Projected</span>
+                <span>Fees <span class="mono">+{{ sol(sd.feesSol) }}</span></span>
+                <span>SOL swapped into the token below cost <span class="mono">{{ sol(-sd.ilSol) }}</span></span>
+                <span>Expected <b class="mono">{{ sd.expectedPnlSol >= 0 ? '+' : '' }}{{ sol(sd.expectedPnlSol) }}</b> <span class="muted mono">({{ usd(sd.expectedPnlSol * cr.solUsd) }})</span></span>
+              </div>
+              <p class="muted small">
+                {{ sd.pProfit * 100 | number: '1.0-0' }}% of simulated paths end in profit; {{ sd.pBelowRange * 100 | number: '1.0-0' }}% end below the whole range (all SOL turned into the token).
+                While in range you earn about {{ sol(sd.feesPerMinInRangeSol * 60) }}/h at today's volume.
+                Simulated from recent 1m volatility with no trend, volume fading at its recent half-life. Estimate only.
+              </p>
+            </div>
+          } @else if (cr.sidedNote) {
+            <p class="muted small plan">{{ cr.sidedNote }}</p>
+          }
+          @if (!cr.sided && cr.plan; as pl) {
+            @let tp = cr.a.tp!;
+            <div class="plan">
+              <div class="plan-row">
+                <span class="k">For HawkFi</span>
+                <span>TP <b class="mono">+{{ pl.tpPct | number: '1.1-1' }}%</b> <span class="mono">≈ +{{ sol(pl.tpProfitSol) }}</span> <span class="muted mono">({{ usd(pl.tpProfitSol * pl.solUsd) }})</span></span>
+                <span>SL <b class="mono">{{ pl.slPct | number: '1.1-1' }}%</b> <span class="mono">≈ {{ sol(pl.slLossSol) }}</span> <span class="muted mono">({{ usd(pl.slLossSol * pl.solUsd) }})</span></span>
+              </div>
+              <p class="small">TP from {{ pl.tpBasis }}.</p>
+              <p class="small">SL from {{ pl.slBasis }}.</p>
+              <div class="plan-row">
+                <span class="k">Projected on {{ sol(pl.depositSol) }}</span>
+                <span>Fees <span class="mono">+{{ sol(pl.feesSol) }}</span></span>
+                <span>IL and price risk <span class="mono">{{ sol(-pl.haircutSol) }}</span></span>
+                <span>Expected <b class="mono">{{ pl.expectedProfitSol >= 0 ? '+' : '' }}{{ sol(pl.expectedProfitSol) }}</b> <span class="muted mono">({{ usd(pl.expectedProfitSol * pl.solUsd) }})</span>@if (tp.minutesToRealistic !== undefined) { <span class="muted"> in ~{{ mins(tp.minutesToRealistic) }}</span> }</span>
+              </div>
+              <p class="muted small">
+                Fees about {{ sol((tp.feesPerMinUsd * 60) / pl.solUsd) }}/h now ({{ usd(tp.feesPerMinUsd * 60) }}), from your share of pool TVL.
+                {{ tp.halfLifeMin !== undefined ? 'Volume half-life ' + mins(tp.halfLifeMin) + '.' : 'Volume flat or growing.' }}
+                SOL at {{ usd(pl.solUsd) }}. Estimate only: concentrated ranges can earn more than this share, and price can gap through levels.
+              </p>
+            </div>
+          }
+          @if (cr.a.outlook; as o) {
+            <div class="outlook">
+              <span class="k">Recovery outlook</span>
+              <b [class]="'ol ol-' + o.label">{{ o.label }} · {{ o.score }}/100</b>
+              <span class="muted small">
+                @if (o.scoreFrom === 'hand+entry') {
+                  From hand-set {{ o.handScore }} and entry model {{ o.entryScore }} (averaged).
+                } @else {
+                  From the hand-set score. Entry model {{ o.entryScore }}, learning {{ journal.entryCount() }}/{{ minExamples }}, not used yet.
+                }
+              </span>
+              <span class="signals">
+                @for (s of o.signals; track s.name) {
+                  <span class="sig" [class.up]="s.points > 0" [class.down]="s.points < 0" [title]="s.source">{{ s.name }} <b class="mono">{{ s.value }}</b></span>
+                }
+              </span>
+            </div>
+          }
+          <div class="detail">
+            @for (r of cr.a.risks; track r.mint) {
+              <p>
+                <span class="k">{{ r.symbol || short(r.mint) }}</span>
+                @if (r.rugScore !== undefined) { RugCheck {{ r.rugScore }}/100. }
+                @if (r.topHoldersPct !== undefined) { Top holders {{ r.topHoldersPct | number: '1.0-1' }}%. }
+                @if (r.insiderClusters !== undefined) { Insider clusters {{ r.insiderClusters }}. }
+                @if (r.organicScore !== undefined) { Organic score {{ r.organicScore | number: '1.0-0' }}. }
+                @if (r.priceChange24h !== undefined) { 24h {{ r.priceChange24h | number: '1.0-0' }}%. }
+                @if (r.jupTrendRank !== undefined) { Jupiter trending #{{ r.jupTrendRank }} (1h). }
+                @if (r.gmgn; as g) {
+                  GMGN:
+                  @if (g.smartWallets !== undefined) { smart money {{ g.smartWallets }}, }
+                  @if (g.kolWallets !== undefined) { KOLs {{ g.kolWallets }}, }
+                  @if (g.freshWalletPct !== undefined) { fresh wallets {{ g.freshWalletPct | number: '1.0-0' }}%, }
+                  @if (g.ratTraderPct !== undefined) { rat traders {{ g.ratTraderPct | number: '1.0-0' }}% of volume, }
+                  @if (g.rugRatio !== undefined) { rug ratio {{ g.rugRatio | number: '1.2-2' }}. }
+                }
+                <span class="muted">Sources: {{ r.sources.join(', ') || 'none' }}.</span>
+              </p>
+            }
+            <p class="mono muted small">Logged to the journal; its outcomes from 5 minutes to 32 hours show under Track record.</p>
+          </div>
+          </details>
+        </div>
+      }
+    </section>
+
+    <div class="summary">
+      @for (v of ['All', 'Close', 'Watch', 'Hold']; track v) {
+        <button
+          type="button"
+          class="chip"
+          [class]="'chip v-' + v"
+          [class.active]="filter() === v"
+          (click)="filter.set($any(v))"
+        >
+          {{ v }}
+          <b class="mono">{{ v === 'All' ? assessments().length : $any(counts())[v] }}</b>
+        </button>
+      }
+      <span class="total mono">{{ usd(totalValue()) }} in open positions</span>
+    </div>
+
+    @for (e of walletErrors(); track e.wallet.address) {
+      <p class="error">{{ e.wallet.label || walletText(e.wallet.address) }}: {{ e.message }}</p>
+    }
+
+    @if (!assessments().length) {
+      <div class="placeholder">
+        @if (loading()) {
+          <p>Fetching positions, pool stats, candles and token risk…</p>
+        } @else if (lastRun()) {
+          <p>No open positions in your wallets right now.</p>
+        } @else {
+          <p>Add wallets on the left, then press <b>Check positions</b>. Every open DLMM position gets a Close, Watch or Hold verdict with its reasons.</p>
+        }
+      </div>
+    }
+
+    <div class="cards">
+      @for (a of visible(); track rowId(a)) {
+        @let h = a.holding;
+        @let m = momentum(a.pool, a.pace);
+        <article class="card" [class]="'card v-' + a.verdict">
+          <button type="button" class="card-head" (click)="toggle(rowId(a))" [attr.aria-expanded]="expanded().has(rowId(a))">
+            <span class="pill" [class]="'pill v-' + a.verdict">{{ a.verdict }}</span>
+            <span class="pair">
+              <b>{{ h.tokenX }}-{{ h.tokenY }}</b>
+              <span class="muted">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi } · {{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · Established token (1h/6h · 3h/12h) }</span>
+              <span class="muted small age">
+                @if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) {
+                  In pool {{ age(h.runStart) }}
+                } @else if (h.openedAt) {
+                  Age {{ age(h.openedAt) }}
+                }
+                @if (h.lastRebalance) { · last rebalance {{ age(h.lastRebalance) }} ago }
+              </span>
+            </span>
+            <span class="metric">
+              <span class="k">Value</span>
+              <span class="mono">{{ usd(h.balancesUsd) }}</span>
+            </span>
+            @if (h.pnlReliable) {
+              <span class="metric">
+                <span class="k">PnL</span>
+                <span class="mono" [class.neg]="h.pnlUsd < 0" [class.pos]="h.pnlUsd > 0">{{ usd(h.pnlUsd) }} ({{ h.pnlPct | number: '1.1-1' }}%)</span>
+              </span>
+            } @else {
+              <span class="metric">
+                <span class="k">TP ({{ settings.thresholds().tpWindowMin }}m)</span>
+                @if (tpByRow().get(rowId(a))?.tp; as pt) {
+                  <span class="mono">+{{ pt.tpGainPct | number: '1.1-1' }}% from now</span>
+                } @else {
+                  <span class="mono">n/a</span>
+                }
+              </span>
+            }
+            @if (a.tokenVolume; as tv) {
+              <span class="metric" title="Token volume across every DEX pool (Jupiter), last 5 minutes">
+                <span class="k">Token vol</span>
+                <span class="mono" [class.pos]="tv.interesting">@if (tv.interesting) { 🔥 }{{ usdShort(tv.perMin5m) }}/min</span>
+              </span>
+            }
+            <span class="metric">
+              <span class="k">Volume pace</span>
+              <span class="mono" [class.neg]="m && m.ratio < 0.7" [class.pos]="m && m.ratio > 1.3" [title]="m?.label ?? ''">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : 'n/a' }}</span>
+              @if (m?.normal !== undefined) {
+                <span class="muted small mono">@if (m!.adjusted) { vs normal · raw {{ m!.raw! | number: '1.2-2' }}× } @else { {{ m!.raw! / m!.normal! | number: '1.2-2' }}× vs normal }</span>
+              }
+            </span>
+            <span class="spark" aria-hidden="true">
+              @if (a.pace; as p) {
+                @for (v of p.spark; track $index) {
+                  <i [style.height.%]="(v / sparkMax(p.spark)) * 100"></i>
+                }
+              }
+            </span>
+            <span class="metric">
+              <span class="k">Range</span>
+              <span class="mono" [class.neg]="h.positionsOutOfRange.length">{{ h.positions.length - h.positionsOutOfRange.length }}/{{ h.positions.length }} in</span>
+            </span>
+          </button>
+
+          @if (liveByRow().get(rowId(a)); as lv) {
+            <div class="live" [class]="'live lv-' + lv.level.replace(' ', '-')">
+              <span class="pill" [class]="'pill lv-' + lv.level.replace(' ', '-')">{{ lv.level }}</span>
+              <span>{{ lv.reason }}</span>
+              @if (lv.trend) { <span class="mono small">{{ lv.trend.text }}</span> }
+              <span class="muted small">live volume · {{ secondsAgo(lv.at) }}s ago</span>
+            </div>
+          }
+          @if (tpByRow().get(rowId(a)); as row) {
+            <div class="tp">
+              <span class="k">TP · next {{ settings.thresholds().tpWindowMin }}m</span>
+              @if (row.tp; as pt) {
+                @if (h.pnlReliable) {
+                  <span>TP <b class="mono">{{ ((h.pnlUsd + pt.tpGainSol * row.solUsd) / h.totalDepositUsd) * 100 | number: '1.1-1' }}%</b> total PnL
+                    <span class="mono">(+{{ sol(pt.tpGainSol) }} from now, {{ usd(pt.tpGainSol * row.solUsd) }})</span></span>
+                } @else {
+                  <span>TP <b class="mono">+{{ pt.tpGainPct | number: '1.1-1' }}%</b> from now
+                    <span class="mono">(+{{ sol(pt.tpGainSol) }}, {{ usd(pt.tpGainSol * row.solUsd) }})</span></span>
+                }
+                <span>Cautious <b class="mono">+{{ pt.medianGainPct | number: '1.1-1' }}%</b></span>
+                <span>Chance of reaching TP <b class="mono">{{ pt.pReach * 100 | number: '1.0-0' }}%</b></span>
+                @if (row.sl; as sl) { <span [title]="sl.basis">SL (pool price) <b class="mono">{{ sl.pricePct | number: '1.0-0' }}%</b>@if (sl.mcap !== undefined) { · MC {{ usdShort(sl.mcap) }} } · position {{ sl.positionPct | number: '1.0-0' }}% there, before fees</span> }
+                <span class="muted">
+                  The {{ pt.percentile }}th percentile of each simulated path's best PnL in the next {{ pt.windowMin }} minutes:
+                  recent 1m volatility, half the recent trend ({{ pt.driftPctPerMin >= 0 ? '+' : '' }}{{ pt.driftPctPerMin | number: '1.2-2' }}%/min),
+                  fees at today's volume while price is in your bins, and the value change as price crosses them.
+                  @if (!h.pnlReliable) { Add it to HawkFi's current PnL to set the TP there. }
+                  Estimate only.
+                </span>
+                @if (a.outlook?.refs; as rf) {
+                  <span class="small">
+                    @if (rf.above; as up) { Next resistance: {{ up.label }}, <b class="mono">+{{ (up.ratio - 1) * 100 | number: '1.0-0' }}%</b>@if (mcapOf(a); as mc) { at MC {{ usdShort(mc * up.ratio) }} }. }
+                    @if (rf.below; as dn) { Support: {{ dn.label }}, <b class="mono">{{ (dn.ratio - 1) * 100 | number: '1.0-0' }}%</b>@if (mcapOf(a); as mc) { at MC {{ usdShort(mc * dn.ratio) }} }. }
+                    @if (rf.athRatio && mcapOf(a); as mc) { ATH MC ≈ {{ usdShort(mcapOf(a)! * rf.athRatio) }}. }
+                    <span class="muted">References only; the TP above is the simulation.</span>
+                  </span>
+                }
+                @if (row.shapeReport; as sr) {
+                  @let SR = sr;
+                  <span><b>Shape: {{ sr.current }}</b>@if (sr.matchPct !== undefined) { ({{ sr.matchPct | number: '1.0-0' }}% match) } · {{ sr.advice.text }}</span>
+                  <details class="shape-cmp"><summary>Compare shapes</summary>
+                <table class="shapes">
+                  <thead><tr><th>Shape</th>@for (sc of scenarios; track sc) { <th>{{ scenarioLabel[sc] }}</th> }<th>At SL</th></tr></thead>
+                  <tbody>
+                    @for (r of SR.results; track r.shape) {
+                      <tr [class.cur]="r.shape === SR.current" [class.best]="r.shape === SR.advice.best">
+                        <td>{{ r.shape }}@if (r.shape === SR.current) { <span class="muted"> (yours)</span> }</td>
+                        @for (sc of scenarios; track sc) {
+                          <td class="mono" [title]="'fees ' + (r.byScenario[sc].feesPct | number: '1.1-1') + '%, ' + (r.byScenario[sc].pProfit * 100 | number: '1.0-0') + '% chance of profit'">{{ r.byScenario[sc].netPct >= 0 ? '+' : '' }}{{ r.byScenario[sc].netPct | number: '1.1-1' }}%</td>
+                        }
+                        <td class="mono">@if (r.atSlPct !== undefined) { {{ r.atSlPct | number: '1.0-0' }}% } @else { – }</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+                <span class="muted small">Net result (fees plus value change) over 4h, every shape on the same simulated price paths; hover for fees and chance of profit.@if (SR.follows) { HawkFi reshaping is approximated (re-centred every 5 bins, 0.1% each). }</span>
+                  </details>
+                }
+                <span class="muted">
+                  Shape: {{ row.assumedSpot ? 'assumed Spot (' + row.assumedSpot + ')' : row.shape }}.
+                  @if (row.follows) {
+                    Assumes HawkFi re-centres this shape on the price every {{ 5 }} bins (about {{ pt.rebalances | number: '1.1-1' }} rebalances in {{ pt.windowMin }}m, 0.1% cost each): optimistic in a fast dump.
+                  }
+                </span>
+              } @else {
+                <span class="muted">{{ row.note }}</span>
+              }
+            </div>
+          }
+
+          @if (a.outlook; as o) {
+            <div class="outlook">
+              <span class="k">Recovery outlook</span>
+              <b [class]="'ol ol-' + o.label">{{ o.label }} · {{ o.score }}/100</b>
+              <span class="muted small">
+                @if (o.learnedScore15 !== undefined) { 15m view {{ o.learnedScore15 }} · }
+                @if (o.learnedScore !== undefined) {
+                  Learned {{ o.learnedScore }} · hand-set {{ o.handScore }}
+                } @else {
+                  Hand-set · learning {{ journal.scoredCount() }}/{{ minExamples }}
+                }
+              </span>
+              <span class="signals">
+                @for (s of o.signals; track s.name) {
+                  <span class="sig" [class.up]="s.points > 0" [class.down]="s.points < 0" [title]="s.source">{{ s.name }} <b class="mono">{{ s.value }}</b></span>
+                }
+              </span>
+            </div>
+          }
+
+          <ul class="reasons">
+            @for (r of a.reasons; track $index) {
+              <li><span class="dot" [class]="'dot v-' + r.level"></span><span class="crit">{{ r.criterion }}</span> {{ r.text }}</li>
+            } @empty {
+              <li class="muted">Nothing flagged.</li>
+            }
+          </ul>
+
+          @if (expanded().has(rowId(a))) {
+            <div class="detail">
+              @if (a.pace; as p) {
+                <p><span class="k">Candles</span> {{ p.source }}. Recent {{ usd(p.recentPerMin) }}/min, baseline {{ usd(p.basePerMin) }}/min. Newest candle closed {{ p.staleSec }}s ago.</p>
+              }
+              @if (a.pool; as p) {
+                <p><span class="k">Pool</span> TVL {{ usd(p.tvl) }}, 24h volume {{ usd(p.volume['24h']) }}, 30m volume {{ usd(p.volume['30m']) }}, 24h APR {{ p.apr | number: '1.0-1' }}%.</p>
+              }
+              @for (r of a.risks; track r.mint) {
+                <p>
+                  <span class="k">{{ r.symbol || short(r.mint) }}</span>
+                  @if (r.rugScore !== undefined) { RugCheck {{ r.rugScore }}/100. }
+                  @if (r.topHoldersPct !== undefined) { Top holders {{ r.topHoldersPct | number: '1.0-1' }}%. }
+                  @if (r.insiderClusters !== undefined) { Insider clusters {{ r.insiderClusters }}. }
+                  @if (r.bundlersPct !== undefined) { Bundlers {{ r.bundlersPct | number: '1.0-1' }}%. }
+                  @if (r.snipersPct !== undefined) { Snipers {{ r.snipersPct | number: '1.0-1' }}%. }
+                  @if (r.organicScore !== undefined) { Organic score {{ r.organicScore | number: '1.0-0' }}. }
+                  @if (r.jupTrendRank !== undefined) { Jupiter trending #{{ r.jupTrendRank }} (1h). }
+                  @if (r.gmgn; as g) {
+                    GMGN:
+                    @if (g.trendRank !== undefined) { trending #{{ g.trendRank }} (1h), }
+                    @if (g.smartWallets !== undefined) { smart money {{ g.smartWallets }}, }
+                    @if (g.kolWallets !== undefined) { KOLs {{ g.kolWallets }}, }
+                    @if (g.freshWalletPct !== undefined) { fresh wallets {{ g.freshWalletPct | number: '1.0-0' }}%, }
+                    @if (g.ratTraderPct !== undefined) { rat traders {{ g.ratTraderPct | number: '1.0-0' }}% of volume, }
+                    @if (g.bundlerTraderPct !== undefined) { bundlers {{ g.bundlerTraderPct | number: '1.0-0' }}% of volume, }
+                    @if (g.sniperWallets !== undefined) { snipers {{ g.sniperWallets }}, }
+                    @if (g.rugRatio !== undefined) { rug ratio {{ g.rugRatio | number: '1.2-2' }}. }
+                  }
+                  <span class="muted">Sources: {{ r.sources.join(', ') || 'none' }}.</span>
+                  @for (e of r.errors; track e) { <span class="muted"> {{ e }}</span> }
+                </p>
+              }
+              <p class="mono muted small">
+                <a class="ext" [href]="'https://app.meteora.ag/dlmm/' + h.poolAddress" target="_blank" rel="noopener" title="Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /><span hidden>Meteora</span></a>
+                @if (tokenMint(h); as m) { <a class="ext" [href]="gmgnUrl(m)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /><span hidden>GMGN</span></a> }
+                · Unclaimed fees {{ usd(h.unclaimedFeesUsd) }} · Deposited {{ usd(h.totalDepositUsd) }}
+              </p>
+            </div>
+          }
+        </article>
+      }
+    </div>
+  </section>
+  <aside class="panel recent-aside">
+      <div class="ting">
+        <div class="ting-head">
+          <span class="k">Ting</span>
+          <span class="small">{{ tingState() }}@if (ting.status().lastAlertAt; as la) { · last alert {{ age(la) }} ago }</span>
+          @if (ting.status().state !== 'unavailable') {
+            <button type="button" class="ghost small" (click)="toggleTing()">{{ ting.status().enabled ? 'Turn off' : 'Turn on' }}</button>
+          }
+        </div>
+        @if (ting.status().state === 'not-signed-in' && ting.status().enabled) {
+          <p class="muted small">Run <code>npm run ting-login</code> in a terminal once to sign in (see README).</p>
+        }
+        @if (ting.status().state === 'error' && ting.status().message) { <p class="error small">{{ ting.status().message }}</p> }
+        @if (ting.status().alerts.length) {
+          <ul class="ting-list">
+            @for (al of ting.status().alerts.slice(-5).reverse(); track al.id) {
+              @let res = tingResults().get(al.id);
+              <li>
+                <span class="muted small">{{ age(al.t) }} ago</span>
+                <span class="small ting-text" [title]="al.text">{{ al.text.split('\n')[0] }}</span>
+                @if (res?.symbol) { <b class="small">{{ res!.symbol }}</b> }
+                @if (res?.call) { <span class="pill" [class]="'pill e-' + res!.call">{{ labelOf(res!.call!) }}</span> }
+                @if (res?.held) { <span class="small held">you hold this</span> }
+                @if (res?.note) { <span class="muted small">{{ res!.note }}</span> }
+                @if (res?.pool) { <button type="button" class="ghost small" (click)="checkTingAlert(res!.pool!)">Check</button> }
+              </li>
+            }
+          </ul>
+          @let ta = tingAccuracy();
+          @if (ta['Go'].total + ta['Caution'].total + ta['Skip'].total) {
+            <p class="muted small">Ting-sourced verdicts right: Open {{ ta['Go'].right }}/{{ ta['Go'].total }}, Wait {{ ta['Caution'].right }}/{{ ta['Caution'].total }}, Don't open {{ ta['Skip'].right }}/{{ ta['Skip'].total }}</p>
+          }
+        }
+      </div>
+      <h2>Recent pool checks</h2>
+      @if (recentChecks().length) {
+        <div class="recent">
+          <div class="recent-head">
+            @let acc = checkAccuracy();
+            <span class="muted small">
+              Verdicts right so far (at 24h, or 4h until then): Open {{ acc['Go'].right }}/{{ acc['Go'].total }}, Wait {{ acc['Caution'].right }}/{{ acc['Caution'].total }}, Don't open {{ acc['Skip'].right }}/{{ acc['Skip'].total }}
+              @let ha = horizonAccuracy();
+              @if (ha.checks) {
+                <br />Quick (20m): Open {{ ha.quick['Go'].right }}/{{ ha.quick['Go'].total }}, Wait {{ ha.quick['Caution'].right }}/{{ ha.quick['Caution'].total }}, Don't {{ ha.quick['Skip'].right }}/{{ ha.quick['Skip'].total }}
+                · Hold (4h): Open {{ ha.hold['Go'].right }}/{{ ha.hold['Go'].total }}, Wait {{ ha.hold['Caution'].right }}/{{ ha.hold['Caution'].total }}, Don't {{ ha.hold['Skip'].right }}/{{ ha.hold['Skip'].total }}
+                · {{ ha.checks }} checks with both calls so far
+              }
+            </span>
+            @if (checkPrefs().pinned.length) {
+              <button type="button" class="ghost small" (click)="recheckPinned()" [disabled]="checkBusy()">Re-check pinned</button>
+            }
+          </div>
+          <ul class="recent-list">
+            @for (r of recentChecks(); track r.latest.pool) {
+              @let p = r.latest;
+              @let mark = markOf(p.verdict, p.id, p.plan?.depositSol, 240);
+              @let mark24 = markOf(p.verdict, p.id, p.plan?.depositSol, 1440);
+              <li [class.pinned]="r.pinned">
+                <button type="button" class="star" (click)="togglePin(p.pool)" [attr.aria-pressed]="r.pinned" [title]="r.pinned ? 'Unpin' : 'Pin to the top'">{{ r.pinned ? '★' : '☆' }}</button>
+                <button type="button" class="recent-main" (click)="loadCheck(r)" title="Load into the form">
+                  <b>{{ p.symbol }}</b>
+                  @if (p.plan?.source === 'ting') { <span class="badge-ting" title="Checked automatically from a Ting alert">⚡ Ting</span> }
+                  @for (x of exitsOf(p.mint); track x.kind) {
+                    <span class="badge-exit" [class.bad]="x.level !== 'adding'" [title]="x.text">{{ groupLabel[x.kind] }} {{ x.level === 'adding' ? 'adding' : 'selling' }}</span>
+                  }
+                  <span class="pill" [class]="'pill e-' + p.verdict">{{ labelOf(p.verdict) }}</span>
+                  @if (r.previous && r.previous.verdict !== p.verdict) {
+                    <span class="muted small">was {{ labelOf(r.previous.verdict) }}</span>
+                  }
+                  <span class="muted small">{{ age(p.t) }} ago@if (r.count > 1) { · {{ r.count }} checks }</span>
+                  @if (p.plan; as pl) {
+                    <span class="muted small">{{ poolLabel(pl.binStep, pl.baseFeePct) }} · {{ pl.depositSol }} SOL · {{ pl.bins }} bins · {{ pl.shape }}@if (pl.tpPct !== undefined) { · TP +{{ pl.tpPct | number: '1.1-1' }}% }@if (pl.mcap) { · MC then {{ usdShort(pl.mcap) }}@if (replays().get(p.id); as rp) { → {{ usdShort(pl.mcap * (1 + rp.pricePct / 100)) }} } }</span>
+                  }
+                  <span class="small replay">
+                    @if (p.calls) {
+                      @let qm = quickMark(p);
+                      @let hm = holdMark(p);
+                      <span class="marks" title="Quick judged at 20 min (TP/SL count), Hold at 4h on the net result">Quick {{ callName(p.calls.quick) }} <span class="mark" [class]="'mark m-' + (qm === '✓' ? 'ok' : qm === '✗' ? 'bad' : 'wait')">{{ qm }}</span> · Hold {{ callName(p.calls.hold) }} <span class="mark" [class]="'mark m-' + (hm === '✓' ? 'ok' : hm === '✗' ? 'bad' : 'wait')">{{ hm }}</span></span>
+                    } @else {
+                    <span class="marks">4h <span class="mark" [class]="'mark m-' + (mark === '✓' ? 'ok' : mark === '✗' ? 'bad' : 'wait')">{{ mark }}</span> · 24h <span class="mark" [class]="'mark m-' + (mark24 === '✓' ? 'ok' : mark24 === '✗' ? 'bad' : 'wait')">{{ mark24 }}</span></span>
+                    }
+                    {{ mark === '~' && !replays().get(p.id) ? 'Too early to tell.' : replayText(p.id) }}
+                  </span>
+                </button>
+                @if (p.mint) { <a class="ext" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /><span hidden>GMGN</span></a> }
+                <button type="button" class="ghost small" (click)="recheck(r)" [disabled]="checkBusy()">Re-check</button>
+                <button type="button" class="x" (click)="removeCheck(p.pool)" [attr.aria-label]="'Remove ' + p.symbol">×</button>
+              </li>
+            }
+          </ul>
+        </div>
+      } @else {
+        <p class="hint">Pool checks you run show up here, with a one-click re-check and how each verdict turned out.</p>
+      }
+  </aside>
+</main>

@@ -1,0 +1,1566 @@
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { DecimalPipe } from '@angular/common';
+import { assess, momentum, short, usd } from './advisor';
+import { usdShort } from './poolcheck';
+import { Tier, tierOf } from './tier';
+import { AlertKind, LiveCall, alertFor, liveCall, livePaceRatio, volumeTrend } from './monitor';
+import { Assessment, Thresholds, TrackedWallet, VolumePace, Verdict } from './models';
+import { CandlesService, LongHistory } from './candles.service';
+import { RefLevel } from './fib';
+import { MeteoraService } from './meteora.service';
+import { SettingsService, isSolanaAddress, parseAddresses } from './settings.service';
+import { TokenRiskService } from './token-risk.service';
+import { ResolvedAddress, SolanaService } from './solana.service';
+import { JournalService } from './journal.service';
+import { TingAlert, TingService } from './ting.service';
+import { MIN_EXAMPLES, PosModel, posModel, predict, weightRanking } from './learn';
+import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
+import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryCall, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
+import { getJson } from './http';
+import { SCENARIOS, SCENARIO_LABEL, ShapeAdvice, ShapeName, ShapeResult, classifyShape, compareShapes, distancesOf, shapeAdvice, weightsByDistance } from './shapes';
+import { RhythmService } from './rhythm.service';
+import { HoldersService } from './holders.service';
+import { GROUP_LABEL } from './exitwatch';
+import { busyHourAhead, sessionName, withNormal } from './rhythm';
+import { PeakTp, PositionBin, Shape, SidedPlan, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, suggestedSl, binsValue } from './sided';
+import { trendPctPerHour } from './recovery';
+import { fitDecay, volatilityPerMin } from './tp';
+
+interface WalletError {
+  wallet: TrackedWallet;
+  message: string;
+}
+
+@Component({
+  selector: 'app-root',
+  imports: [FormsModule, DecimalPipe],
+  templateUrl: './app.html',
+  styleUrl: './app.css',
+})
+export class App {
+  protected readonly settings = inject(SettingsService);
+  private readonly meteora = inject(MeteoraService);
+  private readonly tokenRisk = inject(TokenRiskService);
+  private readonly candles = inject(CandlesService);
+  private readonly solana = inject(SolanaService);
+  protected readonly journal = inject(JournalService);
+  protected readonly ting = inject(TingService);
+  protected readonly rhythm = inject(RhythmService);
+  private readonly holders = inject(HoldersService);
+  protected readonly minExamples = MIN_EXAMPLES;
+  protected readonly topWeights = computed(() => {
+    const m = this.journal.state().model;
+    return m ? weightRanking(m).slice(0, 5) : [];
+  });
+  protected readonly confirmReset = signal(false);
+
+  // ---- Pool check
+  protected checkInput = '';
+  protected checkDepositSol = 1;
+  protected checkBins = 60;
+  protected readonly checkBusy = signal(false);
+  protected readonly checkMessage = signal('');
+  protected readonly checkChoices = signal<(PoolSummary & { tvl: number; volume24h: number })[]>([]);
+  protected readonly checkResult = signal<
+    { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting' } | undefined
+  >(undefined);
+  /** 20-minute TP per card (row id), worked out after each check. */
+  protected readonly tpByRow = signal<Map<string, TpRow>>(new Map());
+  /** Each position's bins at the last refresh, journaled so outcomes can include fees. */
+  private readonly posModels = new Map<string, PosModel>();
+  protected checkShape: Shape = 'Spot';
+  protected readonly shapes: Shape[] = ['Spot', 'Curve', 'Bid-Ask', 'Hybrid'];
+  protected readonly scenarios = SCENARIOS;
+  protected readonly scenarioLabel = SCENARIO_LABEL;
+  private readonly shapeLogKey = 'lp-close-advisor-shape-log';
+  /** Logged switch suggestions, scored 4h later on real candles. */
+  protected readonly shapeLog = signal<ShapeLogEntry[]>(this.loadShapeLog());
+
+  private loadShapeLog(): ShapeLogEntry[] {
+    try {
+      return JSON.parse(localStorage.getItem(this.shapeLogKey) ?? '[]');
+    } catch {
+      return [];
+    }
+  }
+
+  private saveShapeLog(list: ShapeLogEntry[]): void {
+    this.shapeLog.set(list);
+    try {
+      localStorage.setItem(this.shapeLogKey, JSON.stringify(list.slice(-300)));
+    } catch {
+      // Kept for this session only.
+    }
+  }
+
+  /** Logs a switch suggestion (once per pool per hour) for scoring later. */
+  private logShape(pool: string, pair: string, report: ShapeReport, x: Omit<ShapeLogEntry, 't' | 'pool' | 'pair' | 'current' | 'suggested'>, now: number): void {
+    const a = report.advice;
+    if (!a.switchTo || !a.current) return;
+    if (this.shapeLog().some((e) => e.pool === pool && now - e.t < 3600_000)) return;
+    this.saveShapeLog([...this.shapeLog(), { t: now, pool, pair, current: a.current, suggested: a.switchTo, ...x }]);
+  }
+
+  /** Scores logged suggestions 4h on: both shapes run along the pool's real 5m candles. */
+  private async scoreShapes(): Promise<void> {
+    const now = Date.now();
+    let changed = false;
+    const list = [...this.shapeLog()];
+    for (const e of list) {
+      if (e.result || now - e.t < 4 * 3600_000) continue;
+      try {
+        const t0 = Math.floor(e.t / 1000);
+        const res = await getJson<any>(`https://dlmm.datapi.meteora.ag/pools/${e.pool}/ohlcv?timeframe=5m&start_time=${t0 - 300}&end_time=${t0 + 4 * 3600 + 300}`);
+        const candles = (res.data ?? []).map((c: any) => ({ t: Number(c.timestamp), close: Number(c.close), volume: Number(c.volume) || 0 }));
+        const net = (s: ShapeName) => replayShape(s, e, candles);
+        const cur = net(e.current);
+        const sug = net(e.suggested);
+        if (cur !== undefined && sug !== undefined) {
+          e.result = { currentPct: cur, suggestedPct: sug };
+          changed = true;
+        }
+      } catch {
+        // Try again later.
+      }
+    }
+    if (changed) this.saveShapeLog(list);
+  }
+
+  protected readonly shapeRecord = computed(() => {
+    const scored = this.shapeLog().filter((e) => e.result);
+    return { scored: scored.length, right: scored.filter((e) => e.result!.suggestedPct > e.result!.currentPct).length, waiting: this.shapeLog().length - scored.length };
+  });
+  protected readonly callLabel = CALL_LABEL;
+  protected readonly callName = (c: string) => (CALL_LABEL as Record<string, string>)[c] ?? c;
+  /** A token's tier from its market cap and age (thresholds in Settings). */
+  private tierFor(risks: (Assessment['risks'][number] | undefined)[], now: number): Tier {
+    const t = this.settings.thresholds();
+    const mcap = risks.map((r) => r?.mcapUsd).find((x) => x !== undefined);
+    const created = risks.map((r) => r?.tokenCreatedAt).find((x) => x !== undefined);
+    return tierOf(mcap, created, now, t.establishedMcapUsd, t.establishedAgeDays);
+  }
+
+  /** The non-SOL token of a pool, for links. */
+  protected readonly tokenMint = (h: { tokenXMint: string; tokenYMint: string }) =>
+    h.tokenYMint === 'So11111111111111111111111111111111111111112' ? h.tokenXMint : h.tokenXMint === 'So11111111111111111111111111111111111111112' ? h.tokenYMint : h.tokenXMint;
+  /** Meteora-style pool label: "100 bin · 2% fee", with the current dynamic fee when it differs. */
+  protected poolLabel(binStep: number, base?: number, dynamic?: number): string {
+    const fee = base ? ` · ${+base.toFixed(2)}% fee` : '';
+    const now = dynamic && base && Math.abs(dynamic - base) > 0.005 ? ` (${+dynamic.toFixed(2)}% now)` : '';
+    return `${binStep} bin${fee}${now}`;
+  }
+  protected readonly gmgnUrl = (mint: string) => `https://gmgn.ai/sol/token/${mint}`;
+  /** If an icon image can't load, show its text label instead. */
+  protected iconFailed(e: Event): void {
+    const img = e.target as HTMLImageElement;
+    img.hidden = true;
+    const label = img.nextElementSibling as HTMLElement | null;
+    if (label) label.hidden = false;
+  }
+  protected readonly labelOf = (v: string) => (CALL_LABEL as Record<string, string>)[v] ?? v;
+  protected readonly usdShort = usdShort;
+  protected readonly mcapOf = (a: Assessment) => a.risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
+  protected readonly pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
+
+  protected readonly short = short;
+  protected readonly usd = usd;
+  protected readonly momentum = momentum;
+  protected readonly sparkMax = (s: number[]) => Math.max(1e-9, ...s);
+  protected readonly sol = (n: number) => `${n >= 0 ? '' : '−'}${Math.abs(n).toFixed(Math.abs(n) < 0.1 ? 4 : 3)} SOL`;
+  protected readonly mins = (m: number) => (m < 90 ? `${Math.round(m)}m` : `${(m / 60).toFixed(1)}h`);
+
+  protected pasteText = '';
+  protected pasteLabel = '';
+  protected pasteHawkfi = false;
+  protected readonly pasteMessage = signal('');
+  protected readonly showSettings = signal(false);
+
+  protected readonly loading = signal(false);
+  protected readonly lastRun = signal<Date | null>(null);
+  protected readonly assessments = signal<Assessment[]>([]);
+  protected readonly walletErrors = signal<WalletError[]>([]);
+  /** Open position count per wallet address from the last check; absent if the lookup failed. */
+  protected readonly walletCounts = signal<Map<string, number>>(new Map());
+  /** What each entered address turned out to be, when it isn't a plain wallet. */
+  protected readonly resolved = signal<Map<string, ResolvedAddress>>(new Map());
+  /** Entries whose owner is already covered by an earlier entry. */
+  protected readonly duplicates = signal<Set<string>>(new Set());
+  /** Address just copied to the clipboard (shows "Copied" for a moment). */
+  protected readonly copied = signal<string | null>(null);
+
+  async copyAddress(address: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(address);
+    } catch {
+      // Older or restricted clipboard: copy through a hidden text box instead.
+      const box = document.createElement('textarea');
+      box.value = address;
+      box.style.position = 'fixed';
+      box.style.opacity = '0';
+      document.body.appendChild(box);
+      box.select();
+      document.execCommand('copy');
+      box.remove();
+    }
+    this.copied.set(address);
+    setTimeout(() => this.copied() === address && this.copied.set(null), 1500);
+  }
+
+  /** Wallet whose label is being edited inline. */
+  protected readonly editingLabel = signal<string | null>(null);
+
+  /** Hover text for a wallet row: label, what the address is, and the empty/last-seen note. */
+  /** Privacy mode (on by default): wallet and position addresses show as •••• everywhere. */
+  protected readonly privacy = signal(this.loadPrivacy());
+  protected readonly walletText = (a: string) => (this.privacy() ? '••••' : short(a));
+
+  private loadPrivacy(): boolean {
+    try {
+      return localStorage.getItem('lp-close-advisor-privacy') !== 'off';
+    } catch {
+      return true;
+    }
+  }
+
+  togglePrivacy(): void {
+    this.privacy.update((v) => !v);
+    try {
+      localStorage.setItem('lp-close-advisor-privacy', this.privacy() ? 'on' : 'off');
+    } catch {
+      // Storage unavailable: lasts for this session.
+    }
+  }
+
+  protected walletTip(w: TrackedWallet): string {
+    const r = this.resolved().get(w.address);
+    const parts = [w.label || 'No label', this.privacy() ? this.walletText(w.address) : w.address];
+    if (r?.kind === 'position') parts.push(`Position account, owned by ${r.hawkfi ? 'HawkFi wallet' : 'wallet'} ${this.walletText(r.owner)}`);
+    else if (r?.kind === 'hawkfi') parts.push('HawkFi wallet (HFI)');
+    const n = this.walletCounts().get(w.address);
+    if (this.duplicates().has(w.address)) parts.push('Same owner as an entry above; its positions are listed there.');
+    else if (n === 0) {
+      const seen = this.lastSeenWithPositions().get(w.address);
+      parts.push(`No open positions right now.${seen ? ` Last had one ${this.age(seen)} ago.` : ''}`);
+    }
+    return parts.join('\n');
+  }
+
+  protected walletError(address: string): string | undefined {
+    return this.walletErrors().find((e) => e.wallet.address === address)?.message;
+  }
+
+  /** When each wallet last had an open position, from the journal. */
+  protected readonly lastSeenWithPositions = computed(() => {
+    const m = new Map<string, number>();
+    for (const p of this.journal.predictions()) {
+      if (p.kind === 'check') continue;
+      const w = p.key.split(':')[0];
+      m.set(w, Math.max(m.get(w) ?? 0, p.t));
+    }
+    return m;
+  });
+  protected readonly filter = signal<Verdict | 'All'>('All');
+  protected readonly expanded = signal<Set<string>>(new Set());
+
+  protected readonly counts = computed(() => {
+    const c = { Close: 0, Watch: 0, Hold: 0 };
+    for (const a of this.assessments()) c[a.verdict]++;
+    return c;
+  });
+  protected readonly totalValue = computed(() =>
+    this.assessments().reduce((s, a) => s + a.holding.balancesUsd, 0),
+  );
+  protected readonly visible = computed(() => {
+    const f = this.filter();
+    const order: Record<Verdict, number> = { Close: 0, Watch: 1, Hold: 2 };
+    return this.assessments()
+      .filter((a) => f === 'All' || a.verdict === f)
+      .sort((a, b) => order[a.verdict] - order[b.verdict] || b.holding.balancesUsd - a.holding.balancesUsd);
+  });
+
+  protected readonly thresholdFields: { key: keyof Thresholds; label: string; unit: string }[] = [
+    { key: 'outOfRangeHours', label: 'Close when out of range for', unit: 'hours' },
+    { key: 'maxRecoveryDays', label: 'Close when fees need longer than this to recover a loss', unit: 'days' },
+    { key: 'refreshSeconds', label: 'Refresh automatically every', unit: 'sec (0 = off)' },
+    { key: 'liveVolumeSeconds', label: 'Fast volume check on open positions every', unit: 'sec (0 = off)' },
+    { key: 'alertSound', label: 'Play a sound with alerts', unit: '1 = on, 0 = off' },
+    { key: 'volumeFadeClosePct', label: 'Close when recent volume pace is below the 4h pace by', unit: '%' },
+    { key: 'volumeFadeWatchPct', label: 'Watch when it is below by', unit: '%' },
+    { key: 'volumeSpikeMultiple', label: 'Call it a spike when recent pace is at least', unit: '× the 4h pace' },
+    { key: 'clusterWatchPct', label: 'A holder cluster alone is a Watch from', unit: '% of supply' },
+    { key: 'clusterStrongWallets', label: 'A holder cluster counts as strong from', unit: 'wallets' },
+    { key: 'clusterStrongPct', label: '...holding together at least', unit: '% of supply' },
+    { key: 'exitCoordWallets', label: 'Cluster / sniper selling means Close from', unit: 'wallets in 10 min' },
+    { key: 'exitCoordPct', label: '...or when they sell', unit: '% of their bag in 10 min' },
+    { key: 'slBufferPct', label: 'Suggested SL sits under the range bottom by', unit: '%' },
+    { key: 'assumeSl', label: 'I set stop-losses in HawkFi (1 = yes, 0 = no)', unit: '' },
+    { key: 'shapeSwitchCostPct', label: 'Switching a position’s shape costs about', unit: '% (close + reopen)' },
+    { key: 'holdMinPProfit', label: 'Hold (1–4h) Open needs a chance of profit of', unit: '%' },
+    { key: 'holdMaxAvgLossPct', label: '...and an average result no worse than minus', unit: '%' },
+    { key: 'watchedSellBagPct', label: 'A watched wallet selling means Close from', unit: '% of its bag in 10 min' },
+    { key: 'watchedSellSupplyPct', label: '...or', unit: '% of supply in 10 min' },
+    { key: 'interestingVolumePerMin', label: 'Token volume (all DEXes) is interesting from', unit: 'USD/min' },
+    { key: 'minFeeApr', label: 'Watch when your fee APR is under', unit: '%' },
+    { key: 'rugScoreClose', label: 'Close when RugCheck risk score is at least', unit: '/100' },
+    { key: 'concentrationPct', label: 'Watch when holders, insiders, bundlers or snipers hold', unit: '% of supply' },
+    { key: 'tpWindowMin', label: 'TP: best reasonable gain within', unit: 'minutes' },
+    { key: 'tpPercentile', label: 'TP: percentile of simulated peaks (higher = more ambitious)', unit: 'th' },
+    { key: 'tpHorizonHours', label: 'Pool check: look ahead (time in range, SL)', unit: 'hours' },
+    { key: 'establishedMcapUsd', label: 'Judge on longer windows from a market cap of', unit: 'USD' },
+    { key: 'establishedAgeDays', label: '...or a token age of', unit: 'days' },
+    { key: 'recoveryLikelyScore', label: 'Recovery outlook is Likely from a score of', unit: '/100' },
+    { key: 'recoveryUnlikelyScore', label: 'Recovery outlook is Unlikely at a score of', unit: '/100 or less' },
+    { key: 'recoverPct', label: 'Track record counts a dip as recovered at a return of at least', unit: '%' },
+  ];
+
+  private previousVerdicts = new Map<string, Verdict>();
+
+  constructor() {
+    const destroyRef = inject(DestroyRef);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    effect(() => {
+      const seconds = this.settings.thresholds().refreshSeconds;
+      clearInterval(timer);
+      if (seconds > 0) timer = setInterval(() => this.analyze(), Math.max(15, seconds) * 1000);
+    });
+    let liveTimer: ReturnType<typeof setInterval> | undefined;
+    effect(() => {
+      const seconds = this.settings.thresholds().liveVolumeSeconds;
+      clearInterval(liveTimer);
+      if (seconds > 0) liveTimer = setInterval(() => this.liveTick(), Math.max(10, seconds) * 1000);
+    });
+    const clockTimer = setInterval(() => this.clock.set(Date.now()), 30_000);
+    // Ctrl+Shift+H toggles privacy mode.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        this.togglePrivacy();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    destroyRef.onDestroy(() => document.removeEventListener('keydown', onKey));
+    // Market volume rhythm: rebuilt hourly (refresh is a no-op while the cached curve is fresh).
+    this.rhythm.refresh().catch(() => undefined);
+    const rhythmTimer = setInterval(() => this.rhythm.refresh().catch(() => undefined), 10 * 60_000);
+    destroyRef.onDestroy(() => clearInterval(rhythmTimer));
+    // Cluster / sniper sell-off watch: one pass every 15s (each token polled every 45s held, 2 min checked).
+    const exitTimer = setInterval(() => this.exitTick().catch(() => undefined), 15_000);
+    destroyRef.onDestroy(() => clearInterval(exitTimer));
+    const tingTimer = setInterval(() => this.tingTick().catch(() => undefined), 10_000);
+    destroyRef.onDestroy(() => clearInterval(tingTimer));
+    this.journal.load().then(() => this.tingTick()).catch(() => undefined);
+    destroyRef.onDestroy(() => {
+      clearInterval(timer);
+      clearInterval(liveTimer);
+      clearInterval(clockTimer);
+    });
+    this.journal.load();
+    // Check straight away on page load (and after a dev-server reload) when wallets are saved.
+    if (this.settings.wallets().length) setTimeout(() => this.analyze(), 0);
+    this.journal.load().then(() => this.refreshReplays()).catch(() => undefined);
+    this.scoreShapes().catch(() => undefined);
+    const shapeTimer = setInterval(() => this.scoreShapes().catch(() => undefined), 10 * 60_000);
+    destroyRef.onDestroy(() => clearInterval(shapeTimer));
+    // Re-score open positions when the learned model changes (first activation, retrain, reset).
+    effect(() => {
+      this.journal.activeModel();
+      this.journal.activeModel15();
+      untracked(() => this.reassess());
+    });
+  }
+
+  enableAlerts(): void {
+    if ('Notification' in window) Notification.requestPermission();
+  }
+
+  protected readonly alertsOn = () => 'Notification' in window && Notification.permission === 'granted';
+
+  /** The add-wallet form: collapsed behind "+ Add", always open while there are no wallets. */
+  private readonly addRequested = signal(false);
+  protected readonly addOpen = computed(() => this.addRequested() || !this.settings.wallets().length);
+
+  openAdd(): void {
+    this.pasteMessage.set('');
+    this.addRequested.set(true);
+    setTimeout(() => document.getElementById('paste')?.focus(), 0);
+  }
+
+  closeAdd(): void {
+    this.addRequested.set(false);
+  }
+
+  addPasted(): void {
+    const { valid, invalid } = parseAddresses(this.pasteText);
+    const added = this.settings.addWallets(valid, this.pasteHawkfi, this.pasteLabel.trim());
+    const parts = [`Added ${added} wallet${added === 1 ? '' : 's'}.`];
+    if (valid.length > added) parts.push(`${valid.length - added} already in the list.`);
+    if (invalid.length) parts.push(`Skipped ${invalid.length} entry that isn't a Solana address: ${invalid.slice(0, 3).join(', ')}.`);
+    this.pasteMessage.set(parts.join(' '));
+    if (added) {
+      this.pasteText = '';
+      this.pasteLabel = '';
+      this.addRequested.set(false);
+    }
+  }
+
+  setThreshold(key: keyof Thresholds, value: number): void {
+    if (Number.isFinite(value)) this.settings.thresholds.update((t) => ({ ...t, [key]: value }));
+    this.reassess();
+  }
+
+  setKey(key: 'jupiter' | 'solanaTracker' | 'solanaRpc' | 'gmgn', value: string): void {
+    this.settings.keys.update((k) => ({ ...k, [key]: value.trim() }));
+    this.tokenRisk.clearCache();
+  }
+
+  /**
+   * 20-minute TP for each open position: its bins (range read on-chain, value spread evenly across
+   * them), your share of each bin's liquidity, and the simulator in sided.ts.
+   */
+  private async updatePositionTps(
+    holdings: Assessment['holding'][],
+    paces: Map<string, VolumePace | undefined>,
+    pools: Map<string, Assessment['pool'] | undefined>,
+  ): Promise<void> {
+    const SOL = 'So11111111111111111111111111111111111111112';
+    const solUsd = await getJson<any>(`https://lite-api.jup.ag/price/v3?ids=${SOL}`)
+      .then((r) => Number(r?.[SOL]?.usdPrice) || 0)
+      .catch(() => 0);
+    const t = this.settings.thresholds();
+    const out = new Map<string, TpRow>();
+    await Promise.all(
+      holdings.map(async (h) => {
+        const id = `${h.wallet.address}:${h.poolAddress}`;
+        const pace = paces.get(h.poolAddress);
+        const pool = pools.get(h.poolAddress);
+        const note = (n: string): void => void out.set(id, { note: n, solUsd });
+        if (!solUsd) return note('No SOL price, so no TP.');
+        if (h.tokenYMint !== SOL) return note('TP needs a TOKEN-SOL pool.');
+        if (!pace || !pool) return note('No candle data, so no TP.');
+        if (historyMinutes(pace) < MIN_HISTORY_MIN) return note(`Only ${Math.round(historyMinutes(pace))} minutes of price history, so no TP yet.`);
+        try {
+          const [liq, shapes] = await Promise.all([
+            this.solana.binLiquidity(h.poolAddress),
+            Promise.all(h.positions.map((p) => this.solana.positionShape(p).catch((e) => ({ error: String(e?.message ?? e) })))),
+          ]);
+          const step = 1 + h.binStep / 10000;
+          const binValueSol = (b: number, raw: { x: bigint; y: bigint }) => (Number(raw.y) + Number(raw.x) * Math.pow(step, b)) / 1e9;
+          // Your liquidity (SOL value) and fee share per bin, from each position's on-chain shares.
+          const mine = new Map<number, { sol: number; share: number }>();
+          const failed: string[] = [];
+          for (const s of shapes) {
+            if ('error' in s) {
+              failed.push(s.error);
+              continue;
+            }
+            s.shares.forEach((sh, i) => {
+              const b = s.lower + i;
+              const raw = liq.bins.get(b);
+              if (!raw || !raw.supply || !sh) return;
+              const frac = Number((sh * 1_000_000n) / raw.supply) / 1_000_000;
+              const cur = mine.get(b) ?? { sol: 0, share: 0 };
+              mine.set(b, { sol: cur.sol + frac * binValueSol(b, raw), share: Math.min(1, cur.share + frac) });
+            });
+          }
+          let bins: PositionBin[];
+          let assumedSpot: string | undefined;
+          if (!failed.length && mine.size) {
+            bins = [...mine.entries()].sort((a, b) => a[0] - b[0]).map(([b, m]) => ({ ratio: Math.pow(step, b - liq.activeId), liquiditySol: m.sol, share: m.share }));
+          } else {
+            // Shape unreadable: spread today's value evenly over the bin range instead (assumed Spot).
+            assumedSpot = failed[0] ?? 'no liquidity found in the position';
+            const ranges = await Promise.all(h.positions.map((p) => this.solana.positionRange(p).catch(() => undefined)));
+            const ids = new Set<number>();
+            for (const r of ranges) if (r) for (let b = r.lower; b <= r.upper; b++) ids.add(b);
+            if (!ids.size) return note("Couldn't read the position's bin range, so no TP.");
+            const ratios = [...ids].map((b) => Math.pow(step, b - liq.activeId));
+            const unit = ratios.reduce((s, r) => s + (1 >= r ? 1 : 1 / r), 0);
+            const per = h.balancesUsd / solUsd / unit;
+            bins = [...ids].map((b, k) => {
+              const raw = liq.bins.get(b);
+              const total = raw ? binValueSol(b, raw) : 0;
+              return { ratio: ratios[k], liquiditySol: per, share: total > 0 ? Math.min(1, per / total) : 1 };
+            });
+          }
+          const shape = describeShape(bins.map((b) => b.liquiditySol), bins.map((b) => b.ratio));
+          // HawkFi keeps re-centring its liquidity on the price; plain positions stay where they are.
+          const follows = h.wallet.hawkfi || !h.pnlReliable;
+          const lastHour = pace.candles.filter((c) => c.t > pace.candles[pace.candles.length - 1].t - 3600);
+          const fit = fitDecay(pace.candles, pace.resolutionSec, pace.windows?.decayMin ?? 60);
+          // SL under the bottom of the position's current range (HawkFi: wherever it has moved to).
+          const sigma = volatilityPerMin(lastHour, pace.resolutionSec) ?? 0;
+          const bottom = Math.min(...bins.map((b) => b.ratio)) / Math.sqrt(step);
+          const slSug = suggestedSl(Math.min(1, bottom), sigma, t.slBufferPct);
+          const v0 = binsValue(1, bins);
+          const mcap = [h.tokenXMint, h.tokenYMint].map((m) => this.raw?.risks.get(m)?.mcapUsd).find((x) => x !== undefined);
+          const sl = {
+            pricePct: (slSug.ratio - 1) * 100,
+            positionPct: v0 > 0 ? ((binsValue(slSug.ratio, bins) - v0) / v0) * 100 : 0,
+            mcap: mcap !== undefined ? mcap * slSug.ratio : undefined,
+            basis: slSug.basis,
+          };
+          // Shape: what it is now, and how each shape would do over this range and value.
+          const cls = classifyShape(bins.map((b) => b.liquiditySol), bins.map((b) => b.ratio), h.binStep);
+          const shapeIn = {
+            ratios: bins.map((b) => b.ratio),
+            binStep: h.binStep,
+            othersSol: bins.map((b) => (b.share > 0 ? b.liquiditySol * (1 / b.share - 1) : 0)),
+            valueSol: v0,
+            volumeSolPerMin: (fit?.nowPerMin ?? pace.recentPerMin) / solUsd,
+            halfLifeMin: fit?.halfLifeMin,
+            lpFeePct: pool.lpFeePct,
+            sigmaPerMin: sigma,
+            trendPerMin: trendPerMin(pace),
+            horizonMin: 240,
+            slRatio: t.assumeSl > 0 ? slSug.ratio : undefined,
+            follow: follows ? { triggerBins: HAWKFI_RESHAPE_BINS, costPct: HAWKFI_REBALANCE_COST_PCT } : undefined,
+          };
+          const compared = assumedSpot ? undefined : compareShapes(shapeIn);
+          const shapeReport: ShapeReport | undefined = compared
+            ? { current: cls.shape, matchPct: cls.matchPct, results: compared, advice: shapeAdvice(compared, cls.matchPct >= 60 ? cls.shape : undefined, t.shapeSwitchCostPct), follows }
+            : undefined;
+          if (shapeReport) this.logShape(h.poolAddress, `${h.tokenX}-${h.tokenY}`, shapeReport, { ratios: shapeIn.ratios, othersSol: shapeIn.othersSol, valueSol: v0, binStep: h.binStep, lpFeePct: pool.lpFeePct, solUsd }, Date.now());
+          const tp = peakTp({
+            slRatio: t.assumeSl > 0 ? slSug.ratio : undefined,
+            bins,
+            binStep: h.binStep,
+            volumeSolPerMin: (fit?.nowPerMin ?? pace.recentPerMin) / solUsd,
+            halfLifeMin: fit?.halfLifeMin,
+            lpFeePct: pool.lpFeePct,
+            sigmaPerMin: volatilityPerMin(lastHour, pace.resolutionSec) ?? 0,
+            trendPerMin: trendPerMin(pace),
+            windowMin: t.tpWindowMin,
+            percentile: t.tpPercentile,
+            follow: follows ? { triggerBins: HAWKFI_RESHAPE_BINS, costPct: HAWKFI_REBALANCE_COST_PCT } : undefined,
+          });
+          out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport });
+          this.posModels.set(id, posModel(bins, h.binStep, pool.lpFeePct, solUsd, follows ? HAWKFI_RESHAPE_BINS : undefined));
+        } catch {
+          note("Couldn't read the pool's bins, so no TP.");
+        }
+      }),
+    );
+    this.tpByRow.set(out);
+  }
+
+  /** Pool check: a pool address runs straight away; a token address lists its pools to pick from. */
+  async poolCheck(): Promise<void> {
+    const input = this.checkInput.trim();
+    this.checkMessage.set('');
+    this.checkChoices.set([]);
+    this.checkResult.set(undefined);
+    if (!isSolanaAddress(input)) {
+      this.checkMessage.set("That isn't a Solana address. Paste a Meteora DLMM pool address or a token address.");
+      return;
+    }
+    this.checkBusy.set(true);
+    try {
+      const detail = await this.meteora.poolDetail(input);
+      if (detail) {
+        await this.runCheck(detail.summary);
+        return;
+      }
+      const pools = await this.meteora.poolsForToken(input);
+      if (!pools.length) this.checkMessage.set('No Meteora DLMM pool found for that address.');
+      else if (pools.length === 1) await this.runCheck(pools[0]);
+      else this.checkChoices.set(pools);
+    } catch (e: any) {
+      this.checkMessage.set(e?.message ?? String(e));
+    } finally {
+      this.checkBusy.set(false);
+    }
+  }
+
+  async pickPool(p: PoolSummary): Promise<void> {
+    this.checkChoices.set([]);
+    this.checkBusy.set(true);
+    try {
+      await this.runCheck(p);
+    } catch (e: any) {
+      this.checkMessage.set(e?.message ?? String(e));
+    } finally {
+      this.checkBusy.set(false);
+    }
+  }
+
+  private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting' } = {}): Promise<EntryVerdict> {
+    const now = Date.now();
+    const depositSol = this.checkDepositSol > 0 ? this.checkDepositSol : 1;
+    const mints = [p.tokenXMint, p.tokenYMint].filter((m) => m && this.tokenRisk.shouldCheck(m));
+    const SOL = 'So11111111111111111111111111111111111111112';
+    const solUsd = await getJson<any>(`https://lite-api.jup.ag/price/v3?ids=${SOL}`)
+      .then((r) => Number(r?.[SOL]?.usdPrice) || 0)
+      .catch(() => 0);
+    if (!solUsd) throw new Error('Could not get the SOL price from Jupiter, so the SOL amounts cannot be worked out. Try again.');
+    const deposit = depositSol * solUsd;
+    // Holder clusters: ~20 RPC calls, so started now and cached per token for 10 minutes.
+    const clusterP = mints[0] ? this.holders.cluster(mints[0], now) : Promise.resolve(null);
+    const [pool, shortPace, risks] = await Promise.all([
+      this.meteora.pool(p.address).catch(() => undefined),
+      this.candles.pace(p.address, mints[0], now),
+      // Launch time first, so the holder check can tell snipers (early buyers) apart.
+      Promise.all(mints.map((m) => this.tokenRisk.get(m))).then((r) => {
+        if (mints[0]) this.holders.setLaunch(mints[0], r[0]?.tokenCreatedAt);
+        return r;
+      }),
+    ]);
+    // Established tokens are judged on longer windows (1h/6h volume, 3h/12h trend on 5m candles).
+    const established = this.tierFor(risks, now) === 'established';
+    let pace = established ? ((await this.candles.establishedPace(p.address, now).catch(() => undefined)) ?? shortPace) : shortPace;
+    // A brand-new pool of an older token: borrow price history from the token's main pool.
+    if (historyMinutes(pace) < MIN_HISTORY_MIN && mints[0]) {
+      const borrowed = await this.candles.tokenMainPace(mints[0], pool?.tvl, now, established).catch(() => undefined);
+      if (borrowed && historyMinutes(borrowed) >= MIN_HISTORY_MIN) pace = borrowed;
+    }
+    const long = mints.length ? await this.candles.longHistory(mints[0], p.address) : undefined;
+    const cluster = await clusterP;
+    if (risks[0]) risks[0] = { ...risks[0], holderCluster: cluster, groupExits: this.holders.exits(mints[0], now), watchedFlows: this.holders.flows(mints[0], now) };
+    pace = withNormal(pace, this.rhythm.rhythm(), now);
+    // Entries use the hand-set score (plus the entry model once it has learned), not the models
+    // trained on held positions' dips, which answer a different question.
+    // The entry models are scored per horizon below (show-only until they beat the hand-set score).
+    const a = assess(plannedHolding(p, deposit), pool, risks, this.settings.thresholds(), undefined, now, pace, undefined, long, undefined, undefined, this.rhythm.rhythm()?.nowVsNormal);
+    const levels = pace ? chartLevels(pace.candles, pace.resolutionSec) : undefined;
+    // The chart-based plan is only a fallback for non-SOL pools, and needs enough history to mean anything.
+    const plan = a.tp && historyMinutes(pace) >= MIN_HISTORY_MIN ? entryPlan(a.tp, levels, depositSol, solUsd) : undefined;
+    // How Corey opens: SOL only, spread over N bins just below the price.
+    let sided: SidedPlan | undefined;
+    let sidedNote: string | undefined;
+    let peak: PeakTp | undefined;
+    let planShares: number[] | undefined;
+    let planWeights: number[] | undefined;
+    if (p.tokenYMint !== SOL) sidedNote = 'The SOL-sided plan needs a TOKEN-SOL pool.';
+    else if (!pace || !pool) sidedNote = 'No candle data, so the SOL-sided plan can\'t be estimated.';
+    else if (historyMinutes(pace) < MIN_HISTORY_MIN) {
+      sidedNote = `Only ${Math.round(historyMinutes(pace))} minutes of price history for this pool, so volatility, time in range, TP and SL can't be estimated yet. Check again once it has traded for ${MIN_HISTORY_MIN}+ minutes.`;
+    } else {
+      try {
+        const bins = Math.max(1, Math.min(300, Math.round(this.checkBins || 60)));
+        const liq = await this.solana.binLiquidity(p.address);
+        const step = 1 + p.binStep / 10000;
+        // Existing liquidity in the bins you'd use, valued in SOL at each bin's price.
+        const binLiquiditySol = Array.from({ length: bins }, (_, k) => {
+          const id = liq.activeId - 1 - k;
+          const b = liq.bins.get(id);
+          return b ? (Number(b.y) + Number(b.x) * Math.pow(step, id)) / 1e9 : 0;
+        });
+        const lastHour = pace.candles.filter((c) => c.t > pace.candles[pace.candles.length - 1].t - 3600);
+        const fit = fitDecay(pace.candles, pace.resolutionSec, pace.windows?.decayMin ?? 60);
+        const weights = shapeWeights(this.checkShape, bins);
+        planWeights = weights;
+        planShares = sidedBins(depositSol, bins, p.binStep, binLiquiditySol, weights).map((b) => Math.round(b.share * 1e5) / 1e5);
+        // Volume trend: a rising pace stretches the hold and the volume used for the TP, a fading one shortens them.
+        const paceRatio = momentum(pool, pace)?.ratio;
+        const paceBoost = Math.sqrt(Math.min(2, Math.max(0.5, paceRatio ?? 1)));
+        sided = sidedPlan({
+          weights,
+          fadeMin: fadeMinutes(fit?.halfLifeMin, paceRatio),
+          depositSol,
+          bins,
+          binStep: p.binStep,
+          binLiquiditySol,
+          volumeSolPerMin: (fit?.nowPerMin ?? pace.recentPerMin) / solUsd,
+          halfLifeMin: fit?.halfLifeMin,
+          lpFeePct: pool.lpFeePct,
+          sigmaPerMin: volatilityPerMin(lastHour, pace.resolutionSec) ?? 0,
+          horizonMin: this.settings.thresholds().tpHorizonHours * 60,
+          slBufferPct: this.settings.thresholds().slBufferPct,
+          slExit: this.settings.thresholds().assumeSl > 0,
+          // SL support: the nearer of the chart's swing-low support and the nearest Fib/ATH level below.
+          ...nearerSupport(levels, a.outlook?.refs?.below),
+        });
+        if (!sided) sidedNote = "Price hasn't moved in the recent candles, so volatility, time in range, TP and SL can't be estimated.";
+        const t = this.settings.thresholds();
+        peak = peakTp({
+          bins: sidedBins(depositSol, bins, p.binStep, binLiquiditySol, weights),
+          binStep: p.binStep,
+          volumeSolPerMin: ((fit?.nowPerMin ?? pace.recentPerMin) / solUsd) * paceBoost,
+          halfLifeMin: fit?.halfLifeMin,
+          lpFeePct: pool.lpFeePct,
+          sigmaPerMin: volatilityPerMin(lastHour, pace.resolutionSec) ?? 0,
+          trendPerMin: trendPerMin(pace),
+          windowMin: t.tpWindowMin,
+          percentile: t.tpPercentile,
+          slRatio: t.assumeSl > 0 ? sided?.slPriceRatio : undefined,
+        });
+      } catch (e: any) {
+        sidedNote = `Could not read the pool's bins: ${e?.message ?? e}`;
+      }
+    }
+    // Shapes over the planned range: same deposit and bins, each shape on the same price paths.
+    let checkShapes: ShapeReport | undefined;
+    if (sided && pool && pace && planShares && planWeights) {
+      const ratios = planWeights.map((_, k) => Math.pow(1 + p.binStep / 10000, -(k + 1)));
+      const others = planWeights.map((w, k) => {
+        const mine = depositSol * w;
+        const sh = planShares![k] ?? 0;
+        return sh > 0 ? mine * (1 / sh - 1) : 0;
+      });
+      const lastHour = pace.candles.filter((c) => c.t > pace!.candles[pace!.candles.length - 1].t - 3600);
+      const fit = fitDecay(pace.candles, pace.resolutionSec, pace.windows?.decayMin ?? 60);
+      const compared = compareShapes({
+        ratios,
+        binStep: p.binStep,
+        othersSol: others,
+        valueSol: depositSol,
+        volumeSolPerMin: (fit?.nowPerMin ?? pace.recentPerMin) / solUsd,
+        halfLifeMin: fit?.halfLifeMin,
+        lpFeePct: pool.lpFeePct,
+        sigmaPerMin: volatilityPerMin(lastHour, pace.resolutionSec) ?? 0,
+        trendPerMin: trendPerMin(pace),
+        horizonMin: 240,
+        slRatio: this.settings.thresholds().assumeSl > 0 ? sided.slPriceRatio : undefined,
+      });
+      // Not open yet, so no switching cost: just the best for today's hold.
+      if (compared) checkShapes = { current: this.checkShape as ShapeName, results: compared, advice: shapeAdvice(compared, this.checkShape as ShapeName, 0) };
+    }
+    // Quick (20 min) and Hold (1-4h) calls, each with its own gain and entry model.
+    const th = this.settings.thresholds();
+    const em = this.journal.entryModels();
+    const feats = a.outlook?.features;
+    const calls = horizonCalls(a, {
+      likely: th.recoveryLikelyScore,
+      unlikely: th.recoveryUnlikelyScore,
+      quickTpPct: peak?.tpGainPct,
+      tpWindowMin: th.tpWindowMin,
+      holdPnlPct: sided ? (sided.expectedPnlSol / depositSol) * 100 : undefined,
+      holdPProfit: sided?.pProfit,
+      holdMin: sided ? (sided.holdP25 + sided.holdP75) / 2 : undefined,
+      holdMinPProfit: th.holdMinPProfit,
+      holdMaxAvgLossPct: th.holdMaxAvgLossPct,
+      quickEntry: feats ? { score: Math.round(predict(em.quick.model, feats) * 100), active: em.quick.active } : undefined,
+      holdEntry: feats ? { score: Math.round(predict(em.hold.model, feats) * 100), active: em.hold.active } : undefined,
+    });
+    const v = calls.best;
+    const mcap = risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
+    if (!opts.silent) this.checkResult.set({ a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source });
+    const checkPlan: CheckPlan | undefined = sided
+      ? {
+          depositSol,
+          bins: sided.bins,
+          shape: this.checkShape,
+          binStep: p.binStep,
+          baseFeePct: p.baseFeePct ?? pool?.baseFeePct,
+          lpFeePct: pool?.lpFeePct,
+          shares: planShares,
+          weights: planWeights,
+          solUsd,
+          tpPct: peak?.tpGainPct,
+          slPct: sided.slPct,
+          slPriceRatio: sided.slPriceRatio,
+          mcap,
+          source: opts.source,
+        }
+      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source };
+    const checkPos =
+      checkPlan?.shares && checkPlan.weights && pool
+        ? posModel(
+            checkPlan.weights.map((w, k) => ({ ratio: Math.pow(1 + p.binStep / 10000, -(k + 1)), liquiditySol: depositSol * w, share: checkPlan.shares![k] ?? 0 })),
+            p.binStep,
+            pool.lpFeePct,
+            solUsd,
+          )
+        : undefined;
+    this.journal
+      .recordPredictions([a], now, { call: v.call, calls: { quick: calls.quick.call, hold: calls.hold.call }, reasons: [...calls.quick.reasons, ...calls.hold.reasons].filter((r, i, all) => all.indexOf(r) === i), plan: checkPlan, pos: checkPos })
+      .catch(() => undefined);
+    this.refreshReplays().catch(() => undefined);
+    return v;
+  }
+
+  // ---- Ting alerts (@tiiding_bot)
+
+  private readonly tingSeenKey = 'lp-close-advisor-ting-seen';
+  /** Last pool check per token/pool from a Ting alert, to skip repeats within 15 minutes. */
+  private readonly tingRecent = new Map<string, number>();
+  private tingBusy = false;
+  /** What each processed alert turned into, for the sidebar. */
+  protected readonly tingResults = signal<Map<number, { pool?: string; symbol?: string; call?: string; held?: boolean; note?: string }>>(new Map());
+
+  protected tingState(): string {
+    const s = this.ting.status();
+    if (s.state === 'unavailable') return 'journal server not running';
+    if (!s.enabled) return 'off';
+    return s.state === 'connected' ? 'connected' : s.state === 'not-signed-in' ? 'not signed in' : s.state === 'error' ? 'error' : 'stopped';
+  }
+
+  async toggleTing(): Promise<void> {
+    await this.ting.setEnabled(!this.ting.status().enabled);
+  }
+
+  /** The token mint of an alert target, if we know it, to flag tokens you already hold. */
+  private heldMint(mint: string | undefined): boolean {
+    return !!mint && this.assessments().some((a) => a.holding.tokenXMint === mint || a.holding.tokenYMint === mint);
+  }
+
+  /**
+   * Polls the Ting reader and turns each new alert into a Pool check (your last-used size, bins and
+   * shape), tagged "Ting". The first time, existing alerts are only marked as seen, so a backlog
+   * isn't checked all at once. Repeats of the same token/pool within 15 minutes are skipped.
+   */
+  private async tingTick(): Promise<void> {
+    if (this.tingBusy) return;
+    this.tingBusy = true;
+    try {
+      const s = await this.ting.refresh();
+      if (!s.alerts.length) return;
+      let seen = -1;
+      try {
+        seen = Number(localStorage.getItem(this.tingSeenKey) ?? -1);
+      } catch {}
+      const newest = Math.max(...s.alerts.map((a) => a.id));
+      if (seen < 0) {
+        try {
+          localStorage.setItem(this.tingSeenKey, String(newest));
+        } catch {}
+        return;
+      }
+      for (const alert of s.alerts.filter((a) => a.id > seen).sort((a, b) => a.id - b.id)) {
+        await this.handleTingAlert(alert);
+        try {
+          localStorage.setItem(this.tingSeenKey, String(alert.id));
+        } catch {}
+      }
+    } finally {
+      this.tingBusy = false;
+    }
+  }
+
+  private async handleTingAlert(alert: TingAlert): Promise<void> {
+    const set = (r: { pool?: string; symbol?: string; call?: string; held?: boolean; note?: string }) =>
+      this.tingResults.update((m) => new Map(m).set(alert.id, r));
+    try {
+      let target: PoolSummary | undefined;
+      for (const a of alert.addresses) {
+        if (a.kind !== 'token') {
+          const d = await this.meteora.poolDetail(a.address);
+          if (d) {
+            target = d.summary;
+            break;
+          }
+        }
+        if (a.kind !== 'pool') {
+          // Token: its busiest Meteora DLMM pool.
+          const pools = await this.meteora.poolsForToken(a.address);
+          const best = [...pools].sort((x, y) => y.volume24h - x.volume24h)[0];
+          if (best) {
+            target = best;
+            break;
+          }
+        }
+      }
+      if (!target) return set({ note: alert.addresses.length ? 'No Meteora DLMM pool found for this alert.' : 'No token or pool address in this alert.' });
+      const key = target.address;
+      const mint = this.tokenMint(target);
+      const held = this.heldMint(mint);
+      if (Date.now() - (this.tingRecent.get(key) ?? 0) < 15 * 60_000) {
+        return set({ pool: target.address, symbol: `${target.tokenX}-${target.tokenY}`, held, note: 'Repeat within 15 minutes; not re-checked.' });
+      }
+      this.tingRecent.set(key, Date.now());
+      // Same as a manual Pool check: fill the form and show the result in the Pool check panel.
+      // A check you're running by hand finishes first.
+      while (this.checkBusy()) await new Promise((r) => setTimeout(r, 500));
+      this.checkInput = target.address;
+      this.checkMessage.set('');
+      this.checkChoices.set([]);
+      this.checkBusy.set(true);
+      let v: EntryVerdict;
+      try {
+        v = await this.runCheck(target, { source: 'ting' });
+      } finally {
+        this.checkBusy.set(false);
+      }
+      set({ pool: target.address, symbol: `${target.tokenX}-${target.tokenY}`, call: v.call, held });
+      if (v.call === 'Go') {
+        this.notify(`ting:${key}`, 'returning', `Ting: ${target.tokenX}-${target.tokenY} looks like an Open`, `${v.reasons[0] ?? ''}${held ? ' (you already hold this token)' : ''}`);
+      }
+    } catch (e: any) {
+      set({ note: `Couldn't check this alert: ${e?.message ?? e}` });
+    }
+  }
+
+  /** Runs a Pool check for a Ting alert's target, shown in the Pool check panel. */
+  async checkTingAlert(pool: string): Promise<void> {
+    this.checkInput = pool;
+    await this.poolCheck();
+  }
+
+  protected readonly tingAccuracy = computed(() => {
+    const out: Record<string, { right: number; total: number }> = { Go: { right: 0, total: 0 }, Caution: { right: 0, total: 0 }, Skip: { right: 0, total: 0 } };
+    for (const p of this.journal.checkRows()) {
+      if (p.plan?.source !== 'ting') continue;
+      const m = this.bestMark(p);
+      if (m === '~' || !out[p.verdict]) continue;
+      out[p.verdict].total++;
+      if (m === '✓') out[p.verdict].right++;
+    }
+    return out;
+  });
+
+  // ---- Recent pool checks
+
+  private readonly prefsKey = 'lp-close-advisor-checks';
+  protected readonly checkPrefs = signal<{ pinned: string[]; hidden: Record<string, number> }>(this.loadPrefs());
+  /** Replays of past checks against real candles, by prediction id. */
+  protected readonly replays = signal<Map<string, Replay>>(new Map());
+  protected readonly markOf = (call: string, id: string, depositSol?: number, atMin?: number): Mark =>
+    markVerdict(call as any, this.replays().get(id), depositSol ?? 1, atMin);
+  /** Quick calls judged at 20 minutes (TP/SL exits count), Hold calls at 4h on the net result. */
+  protected readonly quickMark = (p: { id: string; calls?: { quick: string }; plan?: CheckPlan }): Mark =>
+    p.calls ? markVerdict(p.calls.quick as any, this.replays().get(p.id), p.plan?.depositSol ?? 1, 20) : '~';
+  protected readonly holdMark = (p: { id: string; calls?: { hold: string }; plan?: CheckPlan }): Mark =>
+    p.calls ? markHold(p.calls.hold as any, this.replays().get(p.id), p.plan?.depositSol ?? 1, 240, this.settings.thresholds().assumeSl > 0) : '~';
+
+  /** Hit rate per horizon and call, over checks that have both calls and have reached that horizon. */
+  protected readonly horizonAccuracy = computed(() => {
+    const blank = () => ({ Go: { right: 0, total: 0 }, Caution: { right: 0, total: 0 }, Skip: { right: 0, total: 0 } }) as Record<string, { right: number; total: number }>;
+    const out = { quick: blank(), hold: blank(), checks: 0 };
+    for (const p of this.journal.checkRows() as any[]) {
+      if (!p.calls) continue;
+      out.checks++;
+      for (const [k, m] of [['quick', this.quickMark(p)], ['hold', this.holdMark(p)]] as const) {
+        const call = p.calls[k];
+        if (m === '~' || !out[k][call]) continue;
+        out[k][call].total++;
+        if (m === '✓') out[k][call].right++;
+      }
+    }
+    return out;
+  });
+
+  /** A check's verdict judged at 24h once reached, else at 4h. */
+  private bestMark(p: { id: string; verdict: string; plan?: CheckPlan }): Mark {
+    const m24 = this.markOf(p.verdict, p.id, p.plan?.depositSol, 1440);
+    return m24 !== '~' ? m24 : this.markOf(p.verdict, p.id, p.plan?.depositSol, 240);
+  }
+  private readonly replayFetchedAt = new Map<string, number>();
+  protected readonly replayText = (id: string) => replayLine(this.replays().get(id));
+
+  /** One row per pool: its latest check, the verdict before that, pinned rows first, capped at 50. */
+  protected readonly recentChecks = computed(() => {
+    const prefs = this.checkPrefs();
+    const byPool = new Map<string, { latest: any; previous?: any; count: number }>();
+    for (const p of this.journal.checkRows()) {
+      if (prefs.hidden[p.pool] && p.t <= prefs.hidden[p.pool]) continue;
+      const row = byPool.get(p.pool);
+      if (!row) byPool.set(p.pool, { latest: p, count: 1 });
+      else {
+        row.count++;
+        row.previous ??= p;
+      }
+    }
+    const rows = [...byPool.values()].map((r) => ({ ...r, pinned: prefs.pinned.includes(r.latest.pool) }));
+    rows.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.latest.t - a.latest.t);
+    return [...rows.filter((r) => r.pinned), ...rows.filter((r) => !r.pinned).slice(0, 50)];
+  });
+
+  /** Verdict accuracy so far, per call, from replays with at least 15 minutes of data. */
+  protected readonly checkAccuracy = computed(() => {
+    const out: Record<string, { right: number; total: number }> = { Go: { right: 0, total: 0 }, Caution: { right: 0, total: 0 }, Skip: { right: 0, total: 0 } };
+    for (const p of this.journal.checkRows()) {
+      const m = this.bestMark(p);
+      if (m === '~' || !out[p.verdict]) continue;
+      out[p.verdict].total++;
+      if (m === '✓') out[p.verdict].right++;
+    }
+    return out;
+  });
+
+  private loadPrefs(): { pinned: string[]; hidden: Record<string, number> } {
+    try {
+      const v = JSON.parse(localStorage.getItem(this.prefsKey) ?? '{}');
+      return { pinned: v.pinned ?? [], hidden: v.hidden ?? {} };
+    } catch {
+      return { pinned: [], hidden: {} };
+    }
+  }
+
+  private savePrefs(p: { pinned: string[]; hidden: Record<string, number> }): void {
+    this.checkPrefs.set(p);
+    try {
+      localStorage.setItem(this.prefsKey, JSON.stringify(p));
+    } catch {
+      // Storage unavailable: the change lasts for this session.
+    }
+  }
+
+  togglePin(pool: string): void {
+    const p = this.checkPrefs();
+    this.savePrefs({ ...p, pinned: p.pinned.includes(pool) ? p.pinned.filter((x) => x !== pool) : [...p.pinned, pool] });
+  }
+
+  /** Hides a pool's checks up to now; a new check of it brings the row back. */
+  removeCheck(pool: string): void {
+    const p = this.checkPrefs();
+    this.savePrefs({ pinned: p.pinned.filter((x) => x !== pool), hidden: { ...p.hidden, [pool]: Date.now() } });
+  }
+
+  /** Puts a past check's inputs back into the form. */
+  loadCheck(row: { latest: any }): void {
+    this.checkInput = row.latest.pool;
+    const plan: CheckPlan | undefined = row.latest.plan;
+    if (plan) {
+      this.checkDepositSol = plan.depositSol;
+      this.checkBins = plan.bins;
+      this.checkShape = plan.shape;
+    }
+  }
+
+  async recheck(row: { latest: any }): Promise<void> {
+    this.loadCheck(row);
+    await this.poolCheck();
+  }
+
+  async recheckPinned(): Promise<void> {
+    for (const row of this.recentChecks().filter((r) => r.pinned)) await this.recheck(row);
+  }
+
+  /**
+   * Replays the listed checks against Meteora candles since each check (up to 24h): 5m candles for
+   * the first 6h, 30m after that. At most 12 checks per call, each re-fetched at most every 10
+   * minutes, and checks older than 24h are only fetched once.
+   */
+  private async refreshReplays(): Promise<void> {
+    const next = new Map(this.replays());
+    const rows = this.recentChecks().map((r) => r.latest);
+    const now = Date.now();
+    let fetches = 0;
+    for (const p of rows) {
+      const done = next.get(p.id);
+      if (done && done.minutes >= 1440) continue;
+      if (done && now - (this.replayFetchedAt.get(p.id) ?? 0) < 10 * 60_000) continue;
+      if (now - p.t < 10 * 60_000 || fetches >= 12) continue;
+      fetches++;
+      const t0 = Math.floor(p.t / 1000);
+      const end = Math.min(Math.floor(now / 1000), t0 + 24 * 3600 + 1800);
+      const sixH = t0 + 6 * 3600;
+      try {
+        const get = async (tf: string, from: number, to: number) =>
+          ((await getJson<any>(`https://dlmm.datapi.meteora.ag/pools/${p.pool}/ohlcv?timeframe=${tf}&start_time=${from}&end_time=${to}`)).data ?? []).map((c: any) => ({
+            t: Number(c.timestamp), close: Number(c.close), high: Number(c.high), low: Number(c.low), volume: Number(c.volume) || 0,
+          }));
+        const early = await get('5m', t0 - 300, Math.min(end, sixH));
+        const late = end > sixH ? (await get('30m', sixH, end)).filter((c: { t: number }) => c.t >= sixH) : [];
+        const candles = [...early, ...late];
+        this.replayFetchedAt.set(p.id, now);
+        const plan: CheckPlan = p.plan ?? { depositSol: 1, bins: 60, shape: 'Spot', binStep: 100 };
+        const r = replayCheck(plan, t0, candles);
+        if (r) next.set(p.id, r);
+      } catch {
+        // Try again on the next refresh.
+      }
+    }
+    this.replays.set(next);
+  }
+
+  async resetLearning(): Promise<void> {
+    if (!this.confirmReset()) {
+      this.confirmReset.set(true);
+      return;
+    }
+    this.confirmReset.set(false);
+    await this.journal.resetLearning(Date.now());
+  }
+
+  exportJournal(): void {
+    const url = URL.createObjectURL(new Blob([this.journal.exportJson()], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lp-advisor-journal-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  toggle(id: string): void {
+    this.expanded.update((s) => {
+      const n = new Set(s);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+  }
+
+  rowId(a: Assessment): string {
+    return `${a.holding.wallet.address}:${a.holding.poolAddress}`;
+  }
+
+  async analyze(): Promise<void> {
+    const wallets = this.settings.wallets();
+    if (!wallets.length || this.loading()) return;
+    this.loading.set(true);
+    this.walletErrors.set([]);
+    const now = Date.now();
+    try {
+      // A pasted position address (e.g. a HawkFi position) is looked up by its owner instead.
+      // If the RPC is unreachable, fall back to asking Meteora about the address as entered.
+      const resolved = await Promise.all(
+        wallets.map(async (w): Promise<ResolvedAddress> => {
+          const r = await this.solana
+            .resolve(w.address)
+            .catch((): ResolvedAddress => ({ owner: w.address, kind: 'wallet', hawkfi: false }));
+          // A position address whose account is gone (closed by a rebalance): use the owner seen before.
+          if (r.kind === 'wallet' && w.owner) return { owner: w.owner, kind: 'position', hawkfi: w.hawkfi };
+          return r;
+        }),
+      );
+      wallets.forEach((w, i) => {
+        if (resolved[i].kind === 'position' && w.owner !== resolved[i].owner) this.settings.updateWallet(w.address, { owner: resolved[i].owner });
+      });
+      this.resolved.set(new Map(wallets.map((w, i) => [w.address, resolved[i]] as const)));
+      const ownerFirstSeen = new Map<string, number>();
+      resolved.forEach((r, i) => ownerFirstSeen.has(r.owner) || ownerFirstSeen.set(r.owner, i));
+      this.duplicates.set(new Set(wallets.filter((_, i) => ownerFirstSeen.get(resolved[i].owner) !== i).map((w) => w.address)));
+      wallets.forEach((w, i) => {
+        if (resolved[i].hawkfi && !w.hawkfi) this.settings.updateWallet(w.address, { hawkfi: true });
+      });
+      const perWallet = await Promise.allSettled(
+        wallets.map((w, i) =>
+          // Two entries with the same owner would list the same positions twice.
+          ownerFirstSeen.get(resolved[i].owner) === i
+            ? this.meteora.openHoldings(w, resolved[i].owner)
+            : Promise.resolve([]),
+        ),
+      );
+      this.walletCounts.set(
+        new Map(
+          perWallet.flatMap((r, i) =>
+            r.status === 'fulfilled' && ownerFirstSeen.get(resolved[i].owner) === i
+              ? [[wallets[i].address, r.value.reduce((n, h) => n + h.positions.length, 0)] as const]
+              : [],
+          ),
+        ),
+      );
+      const fetched = perWallet.flatMap((r, i) => {
+        if (r.status === 'fulfilled') {
+          const hawkfi = resolved[i].hawkfi || wallets[i].hawkfi;
+          return hawkfi ? r.value.map((h) => ({ ...h, pnlReliable: false })) : r.value;
+        }
+        this.walletErrors.update((e) => [...e, { wallet: wallets[i], message: r.reason?.message ?? String(r.reason) }]);
+        return [];
+      });
+
+      // Which side of the range fully out-of-range holdings are on (read-only RPC lookups).
+      const holdings = await Promise.all(
+        fetched.map(async (h) => {
+          const opened = (await Promise.all(h.positions.map((p) => this.meteora.positionOpened(p)))).map((o) => o.openedAt).filter((x): x is number => !!x);
+          const hawk = h.wallet.hawkfi || !h.pnlReliable;
+          const changes = hawk ? (await Promise.all(h.positions.map((p) => this.meteora.lastLiquidityChange(p)))).filter((x): x is number => !!x) : [];
+          const withAge = {
+            ...h,
+            openedAt: opened.length ? Math.min(...opened) : undefined,
+            runStart: this.runStarts.get(`${h.wallet.address}:${h.poolAddress}`),
+            lastRebalance: changes.length ? Math.max(...changes) : undefined,
+          };
+          const allOut = h.positions.length > 0 && h.positionsOutOfRange.length === h.positions.length;
+          if (!allOut) return withAge;
+          const side = await this.solana.rangeSide(h.positions[0], h.poolAddress).catch(() => undefined);
+          return { ...withAge, rangeSide: side };
+        }),
+      );
+      // HawkFi runs: walk back through rebalances in the background (cached), then re-assess.
+      this.updateRuns(holdings, resolved, wallets).catch(() => undefined);
+
+      this.settings.trackOutOfRange(
+        holdings.flatMap((h) => h.positionsOutOfRange),
+        holdings.flatMap((h) => h.positions),
+        now,
+      );
+
+      const poolAddrs = [...new Set(holdings.map((h) => h.poolAddress))];
+      const pools = new Map(
+        await Promise.all(
+          poolAddrs.map(async (a) => [a, await this.meteora.pool(a).catch(() => undefined)] as const),
+        ),
+      );
+      const paces = new Map<string, VolumePace | undefined>();
+      await Promise.all(
+        poolAddrs.map(async (a) => {
+          const h = holdings.find((x) => x.poolAddress === a)!;
+          const token = [h.tokenXMint, h.tokenYMint].find((m) => this.tokenRisk.shouldCheck(m));
+          paces.set(a, await this.candles.pace(a, token, now));
+        }),
+      );
+      const mints = [...new Set(holdings.flatMap((h) => [h.tokenXMint, h.tokenYMint]))].filter((m) =>
+        this.tokenRisk.shouldCheck(m),
+      );
+      const [risks, longs] = await Promise.all([
+        Promise.all(mints.map(async (m) => [m, await this.tokenRisk.get(m)] as const)).then((e) => new Map(e)),
+        Promise.all(
+          mints.map(async (m) => [m, await this.candles.longHistory(m, holdings.find((h) => h.tokenXMint === m || h.tokenYMint === m)?.poolAddress)] as const),
+        ).then((e) => new Map(e)),
+      ]);
+
+      // Established tokens (big or old) are judged on longer windows: swap in their 12h 5m pace.
+      // A brand-new pool of an older token borrows price history from the token's main pool.
+      await Promise.all(
+        poolAddrs.map(async (addr) => {
+          const h = holdings.find((x) => x.poolAddress === addr)!;
+          const established = this.tierFor([h.tokenXMint, h.tokenYMint].map((m) => risks.get(m)), now) === 'established';
+          if (established) {
+            const est = await this.candles.establishedPace(addr, now).catch(() => undefined);
+            if (est) paces.set(addr, est);
+          }
+          const mint = this.tokenMint(h);
+          if (historyMinutes(paces.get(addr)) < MIN_HISTORY_MIN && mint) {
+            const borrowed = await this.candles.tokenMainPace(mint, pools.get(addr)?.tvl, now, established).catch(() => undefined);
+            if (borrowed && historyMinutes(borrowed) >= MIN_HISTORY_MIN) paces.set(addr, borrowed);
+          }
+        }),
+      );
+
+      this.raw = { holdings, pools, risks, paces, longs };
+      this.reassess(now);
+      this.lastRun.set(new Date(now));
+      const tpPass = this.updatePositionTps(holdings, paces, pools).catch(() => undefined);
+      this.liveTick().catch(() => undefined);
+      this.refreshReplays().catch(() => undefined);
+      // Journal the outlooks and score earlier ones in the background; never blocks the check.
+      const snapshot = this.assessments();
+      tpPass
+        .then(() => this.journal.recordPredictions(snapshot, now, undefined, this.posModels))
+        .then(() => this.journal.scoreDue(snapshot, now, this.settings.thresholds().recoverPct))
+        .catch(() => undefined);
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  private raw?: {
+    holdings: Assessment['holding'][];
+    pools: Map<string, Assessment['pool']>;
+    risks: Map<string, Assessment['risks'][number]>;
+    paces: Map<string, VolumePace | undefined>;
+    longs: Map<string, LongHistory | undefined>;
+  };
+
+  /** Re-applies criteria to the last fetched data, e.g. after a threshold change. */
+  private reassess(now = Date.now()): void {
+    if (!this.raw) return;
+    const { holdings, pools, risks, paces, longs } = this.raw;
+    const since = this.settings.outOfRangeSince();
+    const t = this.settings.thresholds();
+    this.assessments.set(
+      holdings.map((h) => {
+        const firstSeen = h.positionsOutOfRange.map((p) => since[p]).filter((x) => x !== undefined);
+        const oldest = firstSeen.length ? Math.min(...firstSeen) : undefined;
+        // Holder clusters only from the cache (Pool checks fill it): too many RPC calls for every refresh.
+        const tokenRisks = [h.tokenXMint, h.tokenYMint]
+          .map((m) => risks.get(m))
+          .filter((r) => !!r)
+          .map((r) => ({ ...r, holderCluster: this.holders.peek(r.mint) ?? r.holderCluster, groupExits: this.holders.exits(r.mint, now), watchedFlows: this.holders.flows(r.mint, now) }));
+        const long = [h.tokenXMint, h.tokenYMint].map((m) => longs.get(m)).find((x) => x);
+        const pace = withNormal(paces.get(h.poolAddress), this.rhythm.rhythm(), now);
+        return assess(h, pools.get(h.poolAddress), tokenRisks, t, oldest, now, pace, this.journal.activeModel(), long, this.journal.activeModel15(), undefined, this.rhythm.rhythm()?.nowVsNormal);
+      }),
+    );
+    this.notifyNewCloses();
+  }
+
+  /** Bumped when the sell-off watch has new samples, so the sidebar re-reads them. */
+  protected readonly exitVersion = signal(0);
+  private readonly exitLevels = new Map<string, string>();
+  protected readonly groupLabel = GROUP_LABEL;
+
+  // ---- Watched wallets (KOLs, market makers...): stored in this browser, shown by name only.
+  protected readonly watchAddOpen = signal(false);
+  protected watchAddress = '';
+  protected watchName = '';
+  protected readonly watchMessage = signal('');
+
+  addWatched(): void {
+    const address = this.watchAddress.trim();
+    const name = this.watchName.trim();
+    if (!isSolanaAddress(address)) return this.watchMessage.set("That isn't a Solana wallet address.");
+    if (!name) return this.watchMessage.set('Give it a name or tag, e.g. KOL or MM.');
+    if (this.settings.watched().some((w) => w.address === address)) return this.watchMessage.set('Already watched.');
+    this.settings.watched.update((ws) => [...ws, { address, name }]);
+    this.watchAddress = '';
+    this.watchName = '';
+    this.watchMessage.set(`Watching ${name}.`);
+    this.watchAddOpen.set(false);
+  }
+
+  removeWatched(address: string): void {
+    this.settings.watched.update((ws) => ws.filter((w) => w.address !== address));
+  }
+
+  protected readonly exitsOf = (mint: string | undefined) => {
+    this.exitVersion();
+    return this.holders.exits(mint).filter((x) => x.level !== 'none');
+  };
+
+  /** Polls watched cluster / sniper groups; alerts on held positions when a group starts selling. */
+  private async exitTick(): Promise<void> {
+    const held = new Map<string, number | undefined>();
+    for (const h of this.raw?.holdings ?? []) {
+      const mint = this.tokenMint(h);
+      if (mint) held.set(mint, this.raw?.risks.get(mint)?.tokenCreatedAt);
+    }
+    const polled = await this.holders.tick(held);
+    if (!polled.length) return;
+    this.exitVersion.update((v) => v + 1);
+    for (const a of this.assessments()) {
+      const mint = this.tokenMint(a.holding);
+      if (!mint || !polled.includes(mint)) continue;
+      for (const x of this.holders.exits(mint)) {
+        const key = `${this.rowId(a)}|${x.kind}`;
+        if (x.level === this.exitLevels.get(key)) continue;
+        this.exitLevels.set(key, x.level);
+        const pair = `${a.holding.tokenX}-${a.holding.tokenY}`;
+        if (x.level === 'close') this.notify(key, 'close', `${GROUP_LABEL[x.kind]} selling: ${pair}`, x.text);
+        else if (x.level === 'watch') this.notify(key, 'close-soon', `${GROUP_LABEL[x.kind]} starting to sell: ${pair}`, x.text);
+      }
+    }
+    this.reassess();
+  }
+
+  /** Browser notification when a position newly turns Close. */
+  private notifyNewCloses(): void {
+    const next = new Map(this.assessments().map((a) => [this.rowId(a), a.verdict] as const));
+    for (const a of this.assessments()) {
+      const before = this.previousVerdicts.get(this.rowId(a));
+      if (a.verdict === 'Close' && before && before !== 'Close') {
+        this.notify(this.rowId(a), 'close', `Close ${a.holding.tokenX}-${a.holding.tokenY}`, a.reasons.find((r) => r.level === 'Close')?.text ?? '');
+      }
+    }
+    this.previousVerdicts = next;
+  }
+
+  // ---- Wallet removal: confirm in place, then Undo
+
+  protected readonly confirmRemove = signal<string | null>(null);
+  protected readonly undo = signal<{ wallet: TrackedWallet; index: number } | null>(null);
+  private confirmTimer?: ReturnType<typeof setTimeout>;
+  private undoTimer?: ReturnType<typeof setTimeout>;
+
+  /** First click asks "Remove? Yes / No" in the row (cancels itself after 5s). */
+  askRemove(address: string): void {
+    this.confirmRemove.set(address);
+    clearTimeout(this.confirmTimer);
+    this.confirmTimer = setTimeout(() => this.confirmRemove.set(null), 5000);
+  }
+
+  /** Removes the wallet and offers Undo for 10 seconds. */
+  doRemove(address: string): void {
+    const index = this.settings.wallets().findIndex((w) => w.address === address);
+    const wallet = this.settings.wallets()[index];
+    this.confirmRemove.set(null);
+    if (!wallet) return;
+    this.settings.removeWallet(address);
+    this.undo.set({ wallet, index });
+    clearTimeout(this.undoTimer);
+    this.undoTimer = setTimeout(() => this.undo.set(null), 10_000);
+  }
+
+  undoRemove(): void {
+    const u = this.undo();
+    if (!u) return;
+    this.settings.restoreWallet(u.wallet, u.index);
+    this.undo.set(null);
+    this.analyze();
+  }
+
+  // ---- Position age
+
+  /** Ticks every 30 seconds so ages on the cards stay current between refreshes. */
+  protected readonly clock = signal(Date.now());
+  /** Header market clock: session, and market volume vs normal for the hour. */
+  protected readonly marketClock = computed(() => {
+    const now = new Date(this.clock());
+    const r = this.rhythm.rhythm();
+    const level = r?.hours[now.getUTCHours()];
+    return {
+      session: sessionName(now.getUTCHours(), now.getUTCDay()),
+      usual: level === undefined ? undefined : level >= 1.2 ? 'usually busy' : level <= 0.8 ? 'usually quiet' : 'usually average',
+      level,
+      nowVsNormal: r?.nowVsNormal,
+      busyAhead: r ? busyHourAhead(r, this.clock()) : undefined,
+    };
+  });
+  private readonly runStarts = new Map<string, number>();
+
+  protected age(ms: number | undefined): string {
+    if (ms === undefined) return '';
+    const m = Math.max(0, Math.floor((this.clock() - ms) / 60_000));
+    return m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
+  }
+
+  /**
+   * For HawkFi holdings, follow each position back through the positions it replaced (closed in the
+   * same pool within 10 minutes before it opened) to the start of the continuous run. At most 40
+   * steps; every step is cached, so later refreshes only look at new rebalances.
+   */
+  private async updateRuns(holdings: Assessment['holding'][], resolved: ResolvedAddress[], wallets: TrackedWallet[]): Promise<void> {
+    let changed = false;
+    for (const h of holdings) {
+      if (!(h.wallet.hawkfi || !h.pnlReliable) || !h.positions.length) continue;
+      const owner = resolved[wallets.findIndex((w) => w.address === h.wallet.address)]?.owner ?? h.wallet.address;
+      let pos = h.positions[0];
+      let opened = (await this.meteora.positionOpened(pos)).openedAt;
+      let start = opened;
+      for (let step = 0; step < 40 && opened; step++) {
+        const prev = await this.solana.previousPosition(owner, h.poolAddress, pos, opened, async (a) => (await this.meteora.positionOpened(a)).pool);
+        if (!prev) break;
+        const prevOpened = (await this.meteora.positionOpened(prev)).openedAt;
+        if (!prevOpened) break;
+        pos = prev;
+        opened = prevOpened;
+        start = prevOpened;
+      }
+      const key = `${h.wallet.address}:${h.poolAddress}`;
+      if (start && this.runStarts.get(key) !== start) {
+        this.runStarts.set(key, start);
+        changed = true;
+      }
+    }
+    if (changed && this.raw) {
+      this.raw.holdings = this.raw.holdings.map((h) => ({ ...h, runStart: this.runStarts.get(`${h.wallet.address}:${h.poolAddress}`) }));
+      this.reassess();
+    }
+  }
+
+  // ---- Fast volume monitoring ---------------------------------------------------------------
+
+  /** Live stay-or-close call per card, from the fast volume check. */
+  protected readonly liveByRow = signal<Map<string, LiveCall & { at: number }>>(new Map());
+  private liveBusy = false;
+  private readonly lastAlert = new Map<string, number>();
+  protected readonly secondsAgo = (at: number) => Math.max(0, Math.round((Date.now() - at) / 1000));
+
+  /**
+   * Refreshes volume for each open position (one pool at a time, cached for 10s), updates the live
+   * call and raises alerts when it changes. Uses only candle data; the full check keeps its own pace.
+   */
+  private async liveTick(): Promise<void> {
+    if (this.liveBusy || !this.assessments().length) return;
+    this.liveBusy = true;
+    try {
+      const t = this.settings.thresholds();
+      const next = new Map(this.liveByRow());
+      for (const a of this.assessments()) {
+        const id = this.rowId(a);
+        const pace = await this.candles.quickPace(a.holding.poolAddress, Date.now());
+        const ratio = livePaceRatio(pace);
+        const call = liveCall(a, ratio, volumeTrend(pace), t);
+        const alert = alertFor(`${a.holding.tokenX}-${a.holding.tokenY}`, next.get(id), call);
+        if (alert) this.notify(id, alert.kind, alert.title, alert.body);
+        next.set(id, { ...call, at: Date.now() });
+        this.liveByRow.set(new Map(next));
+        // Stagger pools so GeckoTerminal isn't hit in a burst.
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    } finally {
+      this.liveBusy = false;
+    }
+  }
+
+  /** Desktop notification (and optional sound), at most once per position and kind per 5 minutes. */
+  private notify(rowId: string, kind: AlertKind, title: string, body: string): void {
+    const key = `${rowId}|${kind}`;
+    const now = Date.now();
+    if (now - (this.lastAlert.get(key) ?? 0) < 5 * 60_000) return;
+    this.lastAlert.set(key, now);
+    if (!this.alertsOn()) return;
+    new Notification(title, { body });
+    if (this.settings.thresholds().alertSound) beep(kind === 'close' || kind === 'close-soon' ? 440 : kind === 'returning' ? 880 : 660);
+  }
+}
+
+/** Recent drift (last 30 minutes) as log price change per minute. */
+function trendPerMin(pace: VolumePace): number {
+  const pct = trendPctPerHour(pace.candles, 30);
+  return pct === undefined ? 0 : Math.log(1 + pct / 100) / 60;
+}
+
+/** HawkFi's default reshape trigger (Reshape Liquidity, 5 bins) and an assumed cost per rebalance. */
+const HAWKFI_RESHAPE_BINS = 5;
+const HAWKFI_REBALANCE_COST_PCT = 0.1;
+
+interface TpRow {
+  tp?: PeakTp;
+  note?: string;
+  solUsd: number;
+  /** Detected shape from the on-chain shares, e.g. "Curve-like (…), 62% SOL / 38% token, 69 bins". */
+  shape?: string;
+  /** Why the shape couldn't be read, when it was assumed Spot. */
+  assumedSpot?: string;
+  /** Modelled as HawkFi re-centring on the price. */
+  follows?: boolean;
+  /** Suggested SL under the range bottom: price move from now, the position's value change there (before fees), MC. */
+  sl?: { pricePct: number; positionPct: number; mcap?: number; basis: string };
+  shapeReport?: ShapeReport;
+}
+
+/** A position's (or planned position's) shape now, the four shapes compared, and the advice. */
+interface ShapeReport {
+  current?: ShapeName;
+  matchPct?: number;
+  results: ShapeResult[];
+  advice: ShapeAdvice;
+  follows?: boolean;
+}
+
+/** A logged switch suggestion, with what's needed to replay both shapes on real candles. */
+interface ShapeLogEntry {
+  t: number;
+  pool: string;
+  pair: string;
+  current: ShapeName;
+  suggested: ShapeName;
+  ratios: number[];
+  othersSol: number[];
+  valueSol: number;
+  binStep: number;
+  lpFeePct: number;
+  solUsd: number;
+  result?: { currentPct: number; suggestedPct: number };
+}
+
+/** Net result (% of value) of a shape held along real 5m candles for 4h: value change plus fees. */
+function replayShape(shape: ShapeName, e: ShapeLogEntry, candles: { t: number; close: number; volume: number }[]): number | undefined {
+  const t0 = Math.floor(e.t / 1000);
+  const pts = candles.filter((c) => c.t >= t0 - 300 && c.close > 0).sort((a, b) => a.t - b.t);
+  if (pts.length < 2 || pts.at(-1)!.t - t0 < 4 * 3600 - 600) return undefined;
+  const w = weightsByDistance(shape, distancesOf(e.ratios, e.binStep));
+  const m = w.map((x) => x * e.valueSol);
+  const share = m.map((x, k) => x / (x + Math.max(0, e.othersSol[k] ?? 0)));
+  const ln = Math.log(1 + e.binStep / 10000);
+  const byIdx = new Map(e.ratios.map((r, k) => [Math.round(Math.log(r) / ln), k]));
+  const p0 = pts[0].close;
+  let fees = 0;
+  let x = 1;
+  for (const c of pts.slice(1)) {
+    if (c.t > t0 + 4 * 3600) break;
+    x = c.close / p0;
+    const k = byIdx.get(Math.round(Math.log(x) / ln));
+    if (k !== undefined) fees += (c.volume / e.solUsd) * (e.lpFeePct / 100) * share[k];
+  }
+  const value = m.reduce((s, mk, k) => s + (e.ratios[k] <= 1 ? mk * Math.min(1, x / e.ratios[k]) : mk * Math.min(x, e.ratios[k])), 0);
+  return ((value + fees - e.valueSol) / e.valueSol) * 100;
+}
+
+/** Short tone through Web Audio (no sound files needed). */
+function beep(freq: number): void {
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.4);
+    osc.onended = () => ctx.close();
+  } catch {
+    // Audio can be blocked until the page has been clicked; the notification still shows.
+  }
+}
+
+/** The nearer (higher) of chart support and a Fib/ATH level below, as an SL reference. */
+function nearerSupport(levels: ChartLevels | undefined, fib: RefLevel | undefined): { supportRatio?: number; supportFrom?: string } {
+  const chart = levels?.support ? { supportRatio: levels.support.price / levels.price, supportFrom: levels.support.from } : undefined;
+  const f = fib ? { supportRatio: fib.ratio, supportFrom: fib.label } : undefined;
+  if (chart && f) return chart.supportRatio >= f.supportRatio ? chart : f;
+  return chart ?? f ?? {};
+}

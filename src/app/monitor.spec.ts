@@ -1,0 +1,64 @@
+import { alertFor, liveCall, livePaceRatio, volumeTrend } from './monitor';
+import { Assessment, DEFAULT_THRESHOLDS, RecoveryOutlook, VolumePace } from './models';
+
+const END = 1_800_000_000;
+/** 30 one-minute candles: `before` per minute, then `after` per minute for the last `n` minutes. */
+const pace = (before: number, after: number, n = 10): VolumePace => ({
+  source: 't', resolutionSec: 60, recentMinutes: 2, recentPerMin: after, basePerMin: before, baseMinutes: 30, staleSec: 0, spark: [],
+  candles: Array.from({ length: 30 }, (_, i) => ({ t: END - (29 - i) * 60, volume: i >= 30 - n ? after : before })),
+});
+const outlook = (patch: Partial<RecoveryOutlook> = {}): RecoveryOutlook => ({
+  score: 50, handScore: 50, features: {} as any, label: 'Uncertain', signals: [], downtrend: false, holdersShrinking: false,
+  netSellers: false, recovering: false, seriousRisk: false, ...patch,
+});
+const card = (verdict: Assessment['verdict'], o?: RecoveryOutlook): Assessment =>
+  ({ verdict, reasons: [{ level: verdict, criterion: 'Volume', text: `${verdict} reason` }], outlook: o, risks: [], holding: {} as any } as Assessment);
+const t = DEFAULT_THRESHOLDS;
+
+describe('live monitoring', () => {
+  it('describes the short volume trend', () => {
+    expect(volumeTrend(pace(100, 60))!.text).toBe('volume down 40% in the last 10 min');
+    expect(volumeTrend(pace(100, 210, 5))!.text).toBe('volume back up 2.1× in 5 min');
+    expect(volumeTrend(pace(100, 100))!.text).toContain('steady');
+  });
+
+  it('never closes on volume alone', () => {
+    expect(liveCall(card('Hold', outlook({ label: 'Likely', score: 70 })), 0.2, undefined, t).level).toBe('Watch');
+  });
+
+  it('says Close soon when volume leaves and the rest is borderline', () => {
+    expect(liveCall(card('Hold', outlook()), 0.2, undefined, t).level).toBe('Close soon');
+  });
+
+  it('closes when volume leaves and price or holders agree', () => {
+    const c = liveCall(card('Hold', outlook({ holdersShrinking: true })), 0.2, undefined, t);
+    expect(c.level).toBe('Close');
+    expect(c.reason).toContain('holders leaving');
+  });
+
+  it('follows the card when the card already says Close or Watch', () => {
+    expect(liveCall(card('Close'), 1.2, undefined, t).level).toBe('Close');
+    expect(liveCall(card('Watch'), 1.2, undefined, t).level).toBe('Watch');
+    expect(liveCall(card('Hold'), 1.2, undefined, t).level).toBe('Stay');
+  });
+
+  it('warns early, escalates, and announces volume returning', () => {
+    const stay = liveCall(card('Hold'), 1, undefined, t);
+    const fading = liveCall(card('Hold'), 0.6, volumeTrend(pace(100, 60)), t);
+    expect(fading.level).toBe('Watch');
+    expect(alertFor('KIM-SOL', stay, fading)!.kind).toBe('fading');
+    const soon = liveCall(card('Hold', outlook()), 0.2, undefined, t);
+    expect(alertFor('KIM-SOL', fading, soon)!.kind).toBe('close-soon');
+    const back = liveCall(card('Hold'), 1.3, volumeTrend(pace(100, 210, 5)), t);
+    expect(alertFor('KIM-SOL', soon, back)!.kind).toBe('returning');
+    expect(alertFor('KIM-SOL', back, back)).toBeUndefined();
+  });
+});
+
+describe('live pace', () => {
+  it('compares the last 5 minutes with the 30 before', () => {
+    // 40 minutes: 100/min, then 50/min for the last 5.
+    const p = { ...pace(100, 50, 5), candles: Array.from({ length: 40 }, (_, i) => ({ t: END - (39 - i) * 60, volume: i >= 35 ? 50 : 100 })) };
+    expect(livePaceRatio(p)).toBeCloseTo(0.5, 6);
+  });
+});

@@ -1,0 +1,127 @@
+// Prediction journal for LP Close Advisor. A tiny local HTTP server (no dependencies) that keeps
+// recovery-outlook predictions, their scored outcomes and the learned model in ./data, so they
+// survive browser changes and can be analysed. Listens on 127.0.0.1 only; the Angular dev server
+// proxies /api/journal to it (proxy.conf.mjs).
+//
+//   GET  /api/journal/predictions        all predictions (JSON array)
+//   POST /api/journal/predictions        append one or more predictions
+//   GET  /api/journal/outcomes           all outcomes
+//   POST /api/journal/outcomes           append one or more outcomes
+//   GET  /api/journal/model              learned model state ({} if none)
+//   PUT  /api/journal/model              replace learned model state
+import { createServer } from 'node:http';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const PORT = Number(process.env.JOURNAL_PORT ?? 4310);
+const DATA = process.env.JOURNAL_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
+const FILES = { predictions: join(DATA, 'predictions.jsonl'), outcomes: join(DATA, 'outcomes.jsonl') };
+const MODEL = join(DATA, 'model.json');
+const MAX_BODY = 5 * 1024 * 1024;
+
+async function readJsonl(file) {
+  try {
+    const text = await readFile(file, 'utf8');
+    return text
+      .split('\n')
+      .filter((l) => l.trim())
+      .flatMap((l) => {
+        try {
+          return [JSON.parse(l)];
+        } catch {
+          return []; // A torn last line from a crash: skip it.
+        }
+      });
+  } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  }
+}
+
+function body(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        reject(new Error('body too large'));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || 'null'));
+      } catch (e) {
+        reject(e);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function send(res, status, data) {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(data));
+}
+
+await mkdir(DATA, { recursive: true });
+
+createServer(async (req, res) => {
+  try {
+    const path = new URL(req.url, 'http://x').pathname.replace(/^\/api\/journal/, '');
+    const kind = path.slice(1);
+    if (kind in FILES) {
+      if (req.method === 'GET') return send(res, 200, await readJsonl(FILES[kind]));
+      if (req.method === 'POST') {
+        const data = await body(req);
+        const rows = (Array.isArray(data) ? data : [data]).filter((r) => r && typeof r === 'object' && r.id);
+        if (rows.length) await appendFile(FILES[kind], rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+        return send(res, 200, { appended: rows.length });
+      }
+    }
+    if (kind === 'model') {
+      if (req.method === 'GET') {
+        try {
+          return send(res, 200, JSON.parse(await readFile(MODEL, 'utf8')));
+        } catch {
+          return send(res, 200, {});
+        }
+      }
+      if (req.method === 'PUT') {
+        await writeFile(MODEL, JSON.stringify(await body(req), null, 2));
+        return send(res, 200, { ok: true });
+      }
+    }
+    // Ting reader (server/ting.mjs): status, recent alerts, and the on/off switch.
+    if (kind === 'ting' && req.method === 'GET') {
+      let status = { state: 'stopped' };
+      try {
+        status = JSON.parse(await readFile(join(DATA, 'ting-status.json'), 'utf8'));
+      } catch {}
+      let enabled = false;
+      try {
+        enabled = !!JSON.parse(await readFile(join(DATA, 'ting-config.json'), 'utf8')).enabled;
+      } catch {}
+      const alerts = (await readJsonl(join(DATA, 'ting-alerts.jsonl'))).slice(-50);
+      return send(res, 200, { ...status, enabled, alerts });
+    }
+    if (kind === 'ting-config' && req.method === 'PUT') {
+      const b = await body(req);
+      await writeFile(join(DATA, 'ting-config.json'), JSON.stringify({ enabled: !!b?.enabled }));
+      return send(res, 200, { ok: true });
+    }
+    if (kind === 'health') return send(res, 200, { ok: true, data: DATA });
+    send(res, 404, { error: 'not found' });
+  } catch (e) {
+    send(res, 500, { error: String(e?.message ?? e) });
+  }
+})
+  .on('error', (e) => {
+    if (e.code === 'EADDRINUSE') {
+      console.error(`Prediction journal: port ${PORT} is already in use (another copy of the app or journal is running). Close it, or the app will journal to the browser instead.`);
+    } else console.error('Prediction journal failed:', e.message);
+    process.exit(1);
+  })
+  .listen(PORT, '127.0.0.1', () => console.log(`Prediction journal on http://127.0.0.1:${PORT}, writing to ${DATA}`));

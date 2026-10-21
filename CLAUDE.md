@@ -1,0 +1,53 @@
+# LP Close Advisor
+
+A local, recommend-only advisor for Meteora DLMM liquidity positions (mostly run through HawkFi):
+when to close, whether to open a pool, TP/SL levels, liquidity shapes and sell-off alerts. Angular 20
+(standalone components, signals), hand-written CSS with IBM Plex fonts, no UI library. README.md
+describes the features and data sources.
+
+## Ground rules (hard)
+
+- Read-only. Never sign, build or send a blockchain transaction, or call a trading endpoint.
+- Never put wallet or position addresses in reports, logs or chat output: use names, counts or
+  percentages. In the UI, respect privacy mode (addresses masked by default).
+- Never ask for, print, log or store private keys, seed phrases, passwords, Telegram codes,
+  api_hash or session strings. GMGN uses a read-only API key only, never a private key.
+- The Ting reader is read-only: only the chat with @tiiding_bot, never send.
+- `data/`, `.env.local`, `public/wallet-restore.json` and wallet lists stay git-ignored and are never
+  printed or committed.
+- Not financial advice: explain the maths and the tool's output, not what to do with the money.
+
+## How Corey works
+
+- Questions get answers. Build only on a clear go-ahead; otherwise propose and wait.
+- Lead with the answer, then the detail.
+- Results are fee-inclusive (net SOL), not price alone.
+- Report backtests honestly: false Opens, sample sizes, and when a threshold was chosen with
+  hindsight. Never tune thresholds silently.
+
+## Commands
+
+- `npm start`: app (4200), journal server (127.0.0.1:4310, data in `data/`) and the Ting reader.
+- Tests: `npx ng test --watch=false --browsers=ChromeHeadlessCI` and `npm run test:server`.
+- Build check: `npx ng build --configuration development`.
+- Telegram: `npm run ting-login` (the user signs in in their own terminal), `npm run ting-status`.
+- Test copy that leaves Corey's app and data alone:
+  `JOURNAL_PORT=4320 JOURNAL_DATA=<scratch dir> npm start -- --port 4300 --no-open`; stop it after.
+
+## Architecture (`src/app/` unless noted)
+
+- `advisor.ts`: open-position verdicts (Close / Watch / Hold), volume and risk reasons.
+- `poolcheck.ts`: Pool check calls (Quick 20 min, Hold 1-4h), replays and marks of past checks.
+- `sided.ts`, `shapes.ts`, `tp.ts`: SOL-sided range simulation, TP/SL, shape detection and comparison.
+- `recovery.ts`, `learn.ts`: hand-set outlook score, learned dip models and per-horizon entry models.
+- `monitor.ts`: live volume monitor and alerts.
+- `cluster.ts`, `exitwatch.ts`, `holders.service.ts`: holder clusters, snipers, watched wallets, sell-off watch.
+- `rhythm.ts`, `tier.ts`: market time-of-day volume curve; token tiers and their windows.
+- `gmgn.ts`, `token-risk.service.ts`: token risk sources (RugCheck, Jupiter, GMGN when keyed).
+- `journal.service.ts` + `server/journal.mjs`: prediction journal, outcomes, retraining.
+- `server/ting*.mjs`, `ting.service.ts`: Telegram alert reader.
+- Pure logic lives in plain `.ts` modules with specs; services fetch and wire.
+
+## Coding style
+# Angular Project Rules
+

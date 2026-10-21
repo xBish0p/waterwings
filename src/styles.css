@@ -1,0 +1,41 @@
+/* Instrument-panel look: cool slate neutrals, one cyan accent, semantic close/watch/hold colours. */
+:root {
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --line: #dde2ea;
+  --fg: #16202e;
+  --muted: #5d6b7e;
+  --accent: #0e7c99;
+  --close: #c2412d;
+  --watch: #b7791f;
+  --hold: #2f855a;
+  --close-bg: #fbeae6;
+  --watch-bg: #fbf1df;
+  --hold-bg: #e5f4ec;
+  --font: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d131b;
+    --surface: #141c27;
+    --line: #243042;
+    --fg: #e4e9f0;
+    --muted: #8b99ac;
+    --accent: #3bb4d4;
+    --close: #f0735e;
+    --watch: #e6ad4f;
+    --hold: #5cc28c;
+    --close-bg: #3a1d19;
+    --watch-bg: #33280f;
+    --hold-bg: #133022;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--font); }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
