@@ -49,3 +49,6 @@ Thumbs.db
 
 # Telegram API keys for the Ting reader (session lives in /data)
 /.env.local
+
+# Nx cache (spartan CLI)
+/.nx

@@ -1,41 +1,138 @@
-/* Instrument-panel look: cool slate neutrals, one cyan accent, semantic close/watch/hold colours. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css';
+@import '@spartan-ng/brain/hlm-tailwind-preset.css';
+
+/*
+ * Theme: spartan's semantic tokens mapped onto the app's instrument-panel palette (cool slate
+ * neutrals, one cyan accent, semantic close/watch/hold colours), light and dark. Dark follows the
+ * system setting; app.ts sets the `dark` class spartan's components use.
+ */
 :root {
-  --bg: #f3f5f8;
-  --surface: #ffffff;
-  --line: #dde2ea;
-  --fg: #16202e;
-  --muted: #5d6b7e;
-  --accent: #0e7c99;
-  --close: #c2412d;
-  --watch: #b7791f;
-  --hold: #2f855a;
-  --close-bg: #fbeae6;
-  --watch-bg: #fbf1df;
-  --hold-bg: #e5f4ec;
-  --font: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
   color-scheme: light;
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --radius: 0.5rem;
+  --background: #f3f5f8;
+  --foreground: #16202e;
+  --card: #ffffff;
+  --card-foreground: #16202e;
+  --popover: #ffffff;
+  --popover-foreground: #16202e;
+  --primary: #0e7c99;
+  --primary-foreground: #ffffff;
+  --secondary: #eef1f5;
+  --secondary-foreground: #16202e;
+  --muted: #eef1f5;
+  --muted-foreground: #5d6b7e;
+  --accent: #e4f1f5;
+  --accent-foreground: #0b6880;
+  --destructive: #c2412d;
+  --border: #dde2ea;
+  --input: #dde2ea;
+  --ring: #0e7c99;
+  --chart-1: #0e7c99;
+  --chart-2: #2f855a;
+  --chart-3: #b7791f;
+  --chart-4: #c2412d;
+  --chart-5: #5d6b7e;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #16202e;
+  --sidebar-primary: #0e7c99;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e4f1f5;
+  --sidebar-accent-foreground: #0b6880;
+  --sidebar-border: #dde2ea;
+  --sidebar-ring: #0e7c99;
+  /* Verdict colours (Close / Watch / Hold), used by badges and alerts. */
+  --close: #c2412d;
+  --close-bg: #fbeae6;
+  --watch: #b7791f;
+  --watch-bg: #fbf1df;
+  --hold: #2f855a;
+  --hold-bg: #e5f4ec;
+
+  /* Legacy names for screens not yet moved to spartan; removed as each screen migrates. */
+  --app-bg: var(--background);
+  --app-surface: var(--card);
+  --app-line: var(--border);
+  --app-fg: var(--foreground);
+  --app-muted: var(--muted-foreground);
+  --app-accent: var(--primary);
+  --app-close: var(--close);
+  --app-watch: var(--watch);
+  --app-hold: var(--hold);
+  --app-close-bg: var(--close-bg);
+  --app-watch-bg: var(--watch-bg);
+  --app-hold-bg: var(--hold-bg);
+  --app-font: var(--font-sans);
+  --app-mono: var(--font-mono);
+  --app-pos: var(--hold);
+  --app-neg: var(--close);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d131b;
-    --surface: #141c27;
-    --line: #243042;
-    --fg: #e4e9f0;
-    --muted: #8b99ac;
-    --accent: #3bb4d4;
-    --close: #f0735e;
-    --watch: #e6ad4f;
-    --hold: #5cc28c;
-    --close-bg: #3a1d19;
-    --watch-bg: #33280f;
-    --hold-bg: #133022;
-    color-scheme: dark;
+
+:root.dark {
+  color-scheme: dark;
+  --background: #0d131b;
+  --foreground: #e4e9f0;
+  --card: #141c27;
+  --card-foreground: #e4e9f0;
+  --popover: #141c27;
+  --popover-foreground: #e4e9f0;
+  --primary: #3bb4d4;
+  --primary-foreground: #0d131b;
+  --secondary: #1b2533;
+  --secondary-foreground: #e4e9f0;
+  --muted: #1b2533;
+  --muted-foreground: #8b99ac;
+  --accent: #15303a;
+  --accent-foreground: #7fd3ea;
+  --destructive: #f0735e;
+  --border: #243042;
+  --input: #243042;
+  --ring: #3bb4d4;
+  --chart-1: #3bb4d4;
+  --chart-2: #5cc28c;
+  --chart-3: #e6ad4f;
+  --chart-4: #f0735e;
+  --chart-5: #8b99ac;
+  --sidebar: #141c27;
+  --sidebar-foreground: #e4e9f0;
+  --sidebar-primary: #3bb4d4;
+  --sidebar-primary-foreground: #0d131b;
+  --sidebar-accent: #15303a;
+  --sidebar-accent-foreground: #7fd3ea;
+  --sidebar-border: #243042;
+  --sidebar-ring: #3bb4d4;
+  --close: #f0735e;
+  --close-bg: #3a1d19;
+  --watch: #e6ad4f;
+  --watch-bg: #33280f;
+  --hold: #5cc28c;
+  --hold-bg: #133022;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  button,
+  input,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+  a {
+    color: var(--primary);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }
-* { box-sizing: border-box; }
-html, body { margin: 0; }
-body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--font); }
-button, input, textarea { font: inherit; color: inherit; }
-a { color: var(--accent); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

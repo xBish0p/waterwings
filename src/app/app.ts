@@ -330,6 +330,12 @@ export class App {
       clearInterval(liveTimer);
       if (seconds > 0) liveTimer = setInterval(() => this.liveTick(), Math.max(10, seconds) * 1000);
     });
+    // Dark mode follows the system; spartan's components key off a `dark` class on <html>.
+    const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+    const applyDark = () => document.documentElement.classList.toggle('dark', darkQuery.matches);
+    applyDark();
+    darkQuery.addEventListener('change', applyDark);
+    destroyRef.onDestroy(() => darkQuery.removeEventListener('change', applyDark));
     const clockTimer = setInterval(() => this.clock.set(Date.now()), 30_000);
     // Ctrl+Shift+H toggles privacy mode.
     const onKey = (e: KeyboardEvent) => {
