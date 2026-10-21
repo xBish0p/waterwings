@@ -48,6 +48,15 @@ describes the features and data sources.
 - `server/ting*.mjs`, `ting.service.ts`: Telegram alert reader.
 - Pure logic lives in plain `.ts` modules with specs; services fetch and wire.
 
-## Coding style
-# Angular Project Rules
+## Tech Stack & Coding Standards
+- Angular 21+, Strict TypeScript, Standalone Components
+- ALWAYS use Angular Signals for local state management (no manual RxJS for state)
+- Use modern control flow exclusively (`@if`, `@for`)
+- Prefer the `inject()` function over traditional constructor injection
+- Change Detection: Mandate `changeDetection: ChangeDetectionStrategy.OnPush`
 
+## UI & Styling Constraints
+- DO NOT handcraft raw CSS or write custom design tokens unless explicitly ordered.
+- We use spartan-ui for the UI
+- Existing CSS stays until migrated; new and migrated components use spartan
+- Always search `node_modules/` or check documentation before generating a new component.
