@@ -297,153 +297,176 @@
           @if (expanded().has(rowId(a))) {
             @let m = momentum(a.pool, a.pace);
             <div class="flex flex-wrap gap-x-6 gap-y-1 border-t px-4 py-2 text-sm">
-              <span><span class="text-muted-foreground">Pool</span> {{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · established token }</span>
-              @if (h.pnlReliable) { <span><span class="text-muted-foreground">PnL</span> <span class="font-mono" [class.text-close]="h.pnlUsd < 0" [class.text-hold]="h.pnlUsd > 0">{{ usd(h.pnlUsd) }} ({{ h.pnlPct | number: '1.1-1' }}%)</span></span> }
-              <span [title]="m?.label ?? ''"><span class="text-muted-foreground">Volume pace</span> <span class="font-mono">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : 'n/a' }}</span>@if (m?.normal !== undefined) { <span class="text-muted-foreground"> · {{ m!.raw! / m!.normal! | number: '1.2-2' }}× normal</span> }</span>
-              <span><span class="text-muted-foreground">Range</span> <span class="font-mono" [class.text-close]="h.positionsOutOfRange.length">{{ h.positions.length - h.positionsOutOfRange.length }}/{{ h.positions.length }} in</span></span>
-              @if (h.lastRebalance) { <span><span class="text-muted-foreground">Last rebalance</span> {{ age(h.lastRebalance) }} ago</span> }
+              <span><span class="mr-1 text-muted-foreground">Pool</span> {{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · established token }</span>
+              @if (h.pnlReliable) { <span><span class="mr-1 text-muted-foreground">PnL</span> <span class="font-mono" [class.text-close]="h.pnlUsd < 0" [class.text-hold]="h.pnlUsd > 0">{{ usd(h.pnlUsd) }} ({{ h.pnlPct | number: '1.1-1' }}%)</span></span> }
+              <span [title]="m?.label ?? ''"><span class="mr-1 text-muted-foreground">Volume pace</span> <span class="font-mono">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : 'n/a' }}</span>@if (m?.normal !== undefined) { <span class="mr-1 text-muted-foreground"> · {{ m!.raw! / m!.normal! | number: '1.2-2' }}× normal</span> }</span>
+              <span><span class="mr-1 text-muted-foreground">Range</span> <span class="font-mono" [class.text-close]="h.positionsOutOfRange.length">{{ h.positions.length - h.positionsOutOfRange.length }}/{{ h.positions.length }} in</span></span>
+              @if (h.lastRebalance) { <span><span class="mr-1 text-muted-foreground">Last rebalance</span> {{ age(h.lastRebalance) }} ago</span> }
             </div>
           }
 
           @if (expanded().has(rowId(a))) {
-          @if (liveByRow().get(rowId(a)); as lv) {
-            <div class="live" [class]="'live lv-' + lv.level.replace(' ', '-')">
-              <span class="pill" [class]="'pill lv-' + lv.level.replace(' ', '-')">{{ lv.level }}</span>
-              <span>{{ lv.reason }}</span>
-              @if (lv.trend) { <span class="mono small">{{ lv.trend.text }}</span> }
-              <span class="muted small">live volume · {{ secondsAgo(lv.at) }}s ago</span>
-            </div>
-          }
-          @if (tpByRow().get(rowId(a)); as row) {
-            <div class="tp">
-              <span class="k">TP · next {{ settings.thresholds().tpWindowMin }}m</span>
-              @if (row.tp; as pt) {
-                @if (h.pnlReliable) {
-                  <span>TP <b class="mono">{{ ((h.pnlUsd + pt.tpGainSol * row.solUsd) / h.totalDepositUsd) * 100 | number: '1.1-1' }}%</b> total PnL
-                    <span class="mono">(+{{ sol(pt.tpGainSol) }} from now, {{ usd(pt.tpGainSol * row.solUsd) }})</span></span>
-                } @else {
-                  <span>TP <b class="mono">+{{ pt.tpGainPct | number: '1.1-1' }}%</b> from now
-                    <span class="mono">(+{{ sol(pt.tpGainSol) }}, {{ usd(pt.tpGainSol * row.solUsd) }})</span></span>
-                }
-                <span>Cautious <b class="mono">+{{ pt.medianGainPct | number: '1.1-1' }}%</b></span>
-                <span>Chance of reaching TP <b class="mono">{{ pt.pReach * 100 | number: '1.0-0' }}%</b></span>
-                @if (row.sl; as sl) { <span [title]="sl.basis">SL (pool price) <b class="mono">{{ sl.pricePct | number: '1.0-0' }}%</b>@if (sl.mcap !== undefined) { · MC {{ usdShort(sl.mcap) }} } · position {{ sl.positionPct | number: '1.0-0' }}% there, before fees</span> }
-                <span class="muted">
-                  The {{ pt.percentile }}th percentile of each simulated path's best PnL in the next {{ pt.windowMin }} minutes:
-                  recent 1m volatility, half the recent trend ({{ pt.driftPctPerMin >= 0 ? '+' : '' }}{{ pt.driftPctPerMin | number: '1.2-2' }}%/min),
-                  fees at today's volume while price is in your bins, and the value change as price crosses them.
-                  @if (!h.pnlReliable) { Add it to HawkFi's current PnL to set the TP there. }
-                  Estimate only.
-                </span>
-                @if (a.outlook?.refs; as rf) {
-                  <span class="small">
-                    @if (rf.above; as up) { Next resistance: {{ up.label }}, <b class="mono">+{{ (up.ratio - 1) * 100 | number: '1.0-0' }}%</b>@if (mcapOf(a); as mc) { at MC {{ usdShort(mc * up.ratio) }} }. }
-                    @if (rf.below; as dn) { Support: {{ dn.label }}, <b class="mono">{{ (dn.ratio - 1) * 100 | number: '1.0-0' }}%</b>@if (mcapOf(a); as mc) { at MC {{ usdShort(mc * dn.ratio) }} }. }
-                    @if (rf.athRatio && mcapOf(a); as mc) { ATH MC ≈ {{ usdShort(mcapOf(a)! * rf.athRatio) }}. }
-                    <span class="muted">References only; the TP above is the simulation.</span>
-                  </span>
-                }
-                @if (row.shapeReport; as sr) {
-                  @let SR = sr;
-                  <span><b>Shape: {{ sr.current }}</b>@if (sr.matchPct !== undefined) { ({{ sr.matchPct | number: '1.0-0' }}% match) } · {{ sr.advice.text }}</span>
-                  <details class="shape-cmp"><summary>Compare shapes</summary>
-                <table class="shapes">
-                  <thead><tr><th>Shape</th>@for (sc of scenarios; track sc) { <th>{{ scenarioLabel[sc] }}</th> }<th>At SL</th></tr></thead>
-                  <tbody>
-                    @for (r of SR.results; track r.shape) {
-                      <tr [class.cur]="r.shape === SR.current" [class.best]="r.shape === SR.advice.best">
-                        <td>{{ r.shape }}@if (r.shape === SR.current) { <span class="muted"> (yours)</span> }</td>
-                        @for (sc of scenarios; track sc) {
-                          <td class="mono" [title]="'fees ' + (r.byScenario[sc].feesPct | number: '1.1-1') + '%, ' + (r.byScenario[sc].pProfit * 100 | number: '1.0-0') + '% chance of profit'">{{ r.byScenario[sc].netPct >= 0 ? '+' : '' }}{{ r.byScenario[sc].netPct | number: '1.1-1' }}%</td>
-                        }
-                        <td class="mono">@if (r.atSlPct !== undefined) { {{ r.atSlPct | number: '1.0-0' }}% } @else { – }</td>
-                      </tr>
+            <div class="flex flex-col gap-4 border-t px-4 py-4 text-sm">
+              @if (liveByRow().get(rowId(a)); as lv) {
+                <div class="flex flex-wrap items-center gap-2">
+                  <span hlmBadge [variant]="lv.level === 'Stay' ? 'secondary' : lv.level === 'Close' || lv.level === 'Close soon' ? 'destructive' : 'outline'">{{ lv.level }}</span>
+                  <span>{{ lv.reason }}</span>
+                  @if (lv.trend) { <span class="font-mono text-xs">{{ lv.trend.text }}</span> }
+                  <span class="text-xs text-muted-foreground">live volume · {{ secondsAgo(lv.at) }}s ago</span>
+                </div>
+              }
+
+              @if (tpByRow().get(rowId(a)); as row) {
+                <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+                  <div class="flex flex-col gap-1 rounded-md bg-muted/50 p-3">
+                    <span class="text-xs uppercase tracking-wider text-muted-foreground">TP · next {{ settings.thresholds().tpWindowMin }}m</span>
+                    @if (row.tp; as pt) {
+                      @if (h.pnlReliable) {
+                        <span class="font-mono text-lg">{{ ((h.pnlUsd + pt.tpGainSol * row.solUsd) / h.totalDepositUsd) * 100 | number: '1.1-1' }}% <span class="text-xs text-muted-foreground">total PnL</span></span>
+                      } @else {
+                        <span class="font-mono text-lg">+{{ pt.tpGainPct | number: '1.1-1' }}% <span class="text-xs text-muted-foreground">from now</span></span>
+                      }
+                      <span class="font-mono text-xs text-muted-foreground">+{{ sol(pt.tpGainSol) }} · {{ usd(pt.tpGainSol * row.solUsd) }} · cautious +{{ pt.medianGainPct | number: '1.1-1' }}% · {{ pt.pReach * 100 | number: '1.0-0' }}% chance</span>
+                    } @else {
+                      <span class="text-muted-foreground">{{ row.note }}</span>
                     }
-                  </tbody>
-                </table>
-                <span class="muted small">Net result (fees plus value change) over 4h, every shape on the same simulated price paths; hover for fees and chance of profit.@if (SR.follows) { HawkFi reshaping is approximated (re-centred every 5 bins, 0.1% each). }</span>
+                  </div>
+                  @if (row.sl; as sl) {
+                    <div class="flex flex-col gap-1 rounded-md bg-muted/50 p-3" [title]="sl.basis">
+                      <span class="text-xs uppercase tracking-wider text-muted-foreground">SL · pool price</span>
+                      <span class="font-mono text-lg">{{ sl.pricePct | number: '1.0-0' }}%@if (sl.mcap !== undefined) { <span class="text-xs text-muted-foreground"> MC {{ usdShort(sl.mcap) }}</span> }</span>
+                      <span class="text-xs text-muted-foreground">position {{ sl.positionPct | number: '1.0-0' }}% there, before fees</span>
+                    </div>
+                  }
+                  @if (row.shapeReport; as sr) {
+                    <div class="flex flex-col gap-1 rounded-md bg-muted/50 p-3">
+                      <span class="text-xs uppercase tracking-wider text-muted-foreground">Shape</span>
+                      <span class="text-lg">{{ sr.current }}@if (sr.matchPct !== undefined) { <span class="text-xs text-muted-foreground"> {{ sr.matchPct | number: '1.0-0' }}% match</span> }</span>
+                      <span class="text-xs" [class.text-hold]="sr.advice.switchTo" [class.text-muted-foreground]="!sr.advice.switchTo">{{ sr.advice.text }}</span>
+                    </div>
+                  }
+                </div>
+              }
+
+              <div class="flex flex-col gap-1.5">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Why</h3>
+                <ul class="flex flex-col gap-1">
+                  @for (r of a.reasons; track $index) {
+                    <li class="flex gap-2">
+                      <span class="mt-1.5 size-2 shrink-0 rounded-full" [class.bg-close]="r.level === 'Close'" [class.bg-watch]="r.level === 'Watch'" [class.bg-hold]="r.level === 'Hold'"></span>
+                      <span><span class="text-xs uppercase tracking-wider text-muted-foreground">{{ r.criterion }}</span> {{ r.text }}</span>
+                    </li>
+                  } @empty {
+                    <li class="text-muted-foreground">Nothing flagged.</li>
+                  }
+                </ul>
+              </div>
+
+              <div class="flex flex-col divide-y rounded-md border">
+                @if (tpByRow().get(rowId(a))?.shapeReport; as sr) {
+                  <details class="group px-3 py-2">
+                    <summary class="cursor-pointer select-none font-medium">Compare shapes</summary>
+                    <div hlmTableContainer class="mt-2">
+                      <table hlmTable>
+                        <thead hlmTHead><tr hlmTr><th hlmTh>Shape</th>@for (sc of scenarios; track sc) { <th hlmTh class="text-right">{{ scenarioLabel[sc] }}</th> }<th hlmTh class="text-right">At SL</th></tr></thead>
+                        <tbody hlmTBody>
+                          @for (r of sr.results; track r.shape) {
+                            <tr hlmTr [class.font-semibold]="r.shape === sr.advice.best">
+                              <td hlmTd>{{ r.shape }}@if (r.shape === sr.current) { <span class="text-muted-foreground"> (yours)</span> }</td>
+                              @for (sc of scenarios; track sc) {
+                                <td hlmTd class="text-right font-mono" [title]="'fees ' + (r.byScenario[sc].feesPct | number: '1.1-1') + '%, ' + (r.byScenario[sc].pProfit * 100 | number: '1.0-0') + '% chance of profit'">{{ r.byScenario[sc].netPct >= 0 ? '+' : '' }}{{ r.byScenario[sc].netPct | number: '1.1-1' }}%</td>
+                              }
+                              <td hlmTd class="text-right font-mono">@if (r.atSlPct !== undefined) { {{ r.atSlPct | number: '1.0-0' }}% } @else { – }</td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                    <p class="mt-2 text-xs text-muted-foreground">Net result (fees plus value change) over 4h, every shape on the same simulated price paths; hover for fees and chance of profit.@if (sr.follows) { HawkFi reshaping is approximated (re-centred every 5 bins, 0.1% each). }</p>
                   </details>
                 }
-                <span class="muted">
-                  Shape: {{ row.assumedSpot ? 'assumed Spot (' + row.assumedSpot + ')' : row.shape }}.
-                  @if (row.follows) {
-                    Assumes HawkFi re-centres this shape on the price every {{ 5 }} bins (about {{ pt.rebalances | number: '1.1-1' }} rebalances in {{ pt.windowMin }}m, 0.1% cost each): optimistic in a fast dump.
-                  }
-                </span>
-              } @else {
-                <span class="muted">{{ row.note }}</span>
-              }
-            </div>
-          }
-
-          @if (a.outlook; as o) {
-            <div class="outlook">
-              <span class="k">Recovery outlook</span>
-              <b [class]="'ol ol-' + o.label">{{ o.label }} · {{ o.score }}/100</b>
-              <span class="muted small">
-                @if (o.learnedScore15 !== undefined) { 15m view {{ o.learnedScore15 }} · }
-                @if (o.learnedScore !== undefined) {
-                  Learned {{ o.learnedScore }} · hand-set {{ o.handScore }}
-                } @else {
-                  Hand-set · learning {{ journal.scoredCount() }}/{{ minExamples }}
+                @if (a.outlook; as o) {
+                  <details class="px-3 py-2">
+                    <summary class="cursor-pointer select-none font-medium">Recovery outlook · <span [class.text-hold]="o.label === 'Likely'" [class.text-watch]="o.label === 'Uncertain'" [class.text-close]="o.label === 'Unlikely'">{{ o.label }} {{ o.score }}/100</span></summary>
+                    <p class="mt-2 text-xs text-muted-foreground">
+                      @if (o.learnedScore15 !== undefined) { 15m view {{ o.learnedScore15 }} · }
+                      @if (o.learnedScore !== undefined) { Learned {{ o.learnedScore }} · hand-set {{ o.handScore }} } @else { Hand-set · learning {{ journal.scoredCount() }}/{{ minExamples }} }
+                    </p>
+                    <div class="mt-2 flex flex-wrap gap-1.5">
+                      @for (s of o.signals; track s.name) {
+                        <span hlmBadge [variant]="s.points > 0 ? 'secondary' : s.points < 0 ? 'destructive' : 'outline'" [title]="s.source">{{ s.name }} <span class="font-mono">{{ s.value }}</span></span>
+                      }
+                    </div>
+                  </details>
                 }
-              </span>
-              <span class="signals">
-                @for (s of o.signals; track s.name) {
-                  <span class="sig" [class.up]="s.points > 0" [class.down]="s.points < 0" [title]="s.source">{{ s.name }} <b class="mono">{{ s.value }}</b></span>
+                @if (a.outlook?.refs; as rf) {
+                  <details class="px-3 py-2">
+                    <summary class="cursor-pointer select-none font-medium">Chart levels</summary>
+                    <ul class="mt-2 flex flex-col gap-1 text-sm">
+                      @if (rf.above; as up) { <li>Next resistance: {{ up.label }}, <span class="font-mono">+{{ (up.ratio - 1) * 100 | number: '1.0-0' }}%</span>@if (mcapOf(a); as mc) { at MC {{ usdShort(mc * up.ratio) }} }</li> }
+                      @if (rf.below; as dn) { <li>Support: {{ dn.label }}, <span class="font-mono">{{ (dn.ratio - 1) * 100 | number: '1.0-0' }}%</span>@if (mcapOf(a); as mc) { at MC {{ usdShort(mc * dn.ratio) }} }</li> }
+                      @if (rf.athRatio && mcapOf(a); as mc) { <li>ATH MC ≈ {{ usdShort(mcapOf(a)! * rf.athRatio) }}</li> }
+                    </ul>
+                    <p class="mt-1 text-xs text-muted-foreground">References only; the TP is the simulation.</p>
+                  </details>
                 }
-              </span>
-            </div>
-          }
-
-          <ul class="reasons">
-            @for (r of a.reasons; track $index) {
-              <li><span class="dot" [class]="'dot v-' + r.level"></span><span class="crit">{{ r.criterion }}</span> {{ r.text }}</li>
-            } @empty {
-              <li class="muted">Nothing flagged.</li>
-            }
-          </ul>
-
-          @if (expanded().has(rowId(a))) {
-            <div class="detail">
-              @if (a.pace; as p) {
-                <p><span class="k">Candles</span> {{ p.source }}. Recent {{ usd(p.recentPerMin) }}/min, baseline {{ usd(p.basePerMin) }}/min. Newest candle closed {{ p.staleSec }}s ago.</p>
-              }
-              @if (a.pool; as p) {
-                <p><span class="k">Pool</span> TVL {{ usd(p.tvl) }}, 24h volume {{ usd(p.volume['24h']) }}, 30m volume {{ usd(p.volume['30m']) }}, 24h APR {{ p.apr | number: '1.0-1' }}%.</p>
-              }
-              @for (r of a.risks; track r.mint) {
-                <p>
-                  <span class="k">{{ r.symbol || short(r.mint) }}</span>
-                  @if (r.rugScore !== undefined) { RugCheck {{ r.rugScore }}/100. }
-                  @if (r.topHoldersPct !== undefined) { Top holders {{ r.topHoldersPct | number: '1.0-1' }}%. }
-                  @if (r.insiderClusters !== undefined) { Insider clusters {{ r.insiderClusters }}. }
-                  @if (r.bundlersPct !== undefined) { Bundlers {{ r.bundlersPct | number: '1.0-1' }}%. }
-                  @if (r.snipersPct !== undefined) { Snipers {{ r.snipersPct | number: '1.0-1' }}%. }
-                  @if (r.organicScore !== undefined) { Organic score {{ r.organicScore | number: '1.0-0' }}. }
-                  @if (r.jupTrendRank !== undefined) { Jupiter trending #{{ r.jupTrendRank }} (1h). }
-                  @if (r.gmgn; as g) {
-                    GMGN:
-                    @if (g.trendRank !== undefined) { trending #{{ g.trendRank }} (1h), }
-                    @if (g.smartWallets !== undefined) { smart money {{ g.smartWallets }}, }
-                    @if (g.kolWallets !== undefined) { KOLs {{ g.kolWallets }}, }
-                    @if (g.freshWalletPct !== undefined) { fresh wallets {{ g.freshWalletPct | number: '1.0-0' }}%, }
-                    @if (g.ratTraderPct !== undefined) { rat traders {{ g.ratTraderPct | number: '1.0-0' }}% of volume, }
-                    @if (g.bundlerTraderPct !== undefined) { bundlers {{ g.bundlerTraderPct | number: '1.0-0' }}% of volume, }
-                    @if (g.sniperWallets !== undefined) { snipers {{ g.sniperWallets }}, }
-                    @if (g.rugRatio !== undefined) { rug ratio {{ g.rugRatio | number: '1.2-2' }}. }
+                <details class="px-3 py-2">
+                  <summary class="cursor-pointer select-none font-medium">Token risk and pool data</summary>
+                  <div class="mt-2 flex flex-col gap-2">
+                    @if (a.pace; as p) {
+                      <p><span class="text-muted-foreground">Candles</span> {{ p.source }}. Recent {{ usd(p.recentPerMin) }}/min, baseline {{ usd(p.basePerMin) }}/min. Newest candle closed {{ p.staleSec }}s ago.</p>
+                    }
+                    @if (a.pool; as p) {
+                      <p><span class="text-muted-foreground">Pool</span> TVL {{ usd(p.tvl) }}, 24h volume {{ usd(p.volume['24h']) }}, 30m volume {{ usd(p.volume['30m']) }}, 24h APR {{ p.apr | number: '1.0-1' }}%.</p>
+                    }
+                    @for (r of a.risks; track r.mint) {
+                      <p>
+                        <span class="font-medium">{{ r.symbol || short(r.mint) }}</span>
+                        @if (r.rugScore !== undefined) { RugCheck {{ r.rugScore }}/100. }
+                        @if (r.topHoldersPct !== undefined) { Top holders {{ r.topHoldersPct | number: '1.0-1' }}%. }
+                        @if (r.insiderClusters !== undefined) { Insider clusters {{ r.insiderClusters }}. }
+                        @if (r.bundlersPct !== undefined) { Bundlers {{ r.bundlersPct | number: '1.0-1' }}%. }
+                        @if (r.snipersPct !== undefined) { Snipers {{ r.snipersPct | number: '1.0-1' }}%. }
+                        @if (r.organicScore !== undefined) { Organic score {{ r.organicScore | number: '1.0-0' }}. }
+                        @if (r.jupTrendRank !== undefined) { Jupiter trending #{{ r.jupTrendRank }} (1h). }
+                        @if (r.gmgn; as g) {
+                          GMGN:
+                          @if (g.trendRank !== undefined) { trending #{{ g.trendRank }} (1h), }
+                          @if (g.smartWallets !== undefined) { smart money {{ g.smartWallets }}, }
+                          @if (g.kolWallets !== undefined) { KOLs {{ g.kolWallets }}, }
+                          @if (g.freshWalletPct !== undefined) { fresh wallets {{ g.freshWalletPct | number: '1.0-0' }}%, }
+                          @if (g.ratTraderPct !== undefined) { rat traders {{ g.ratTraderPct | number: '1.0-0' }}% of volume, }
+                          @if (g.bundlerTraderPct !== undefined) { bundlers {{ g.bundlerTraderPct | number: '1.0-0' }}% of volume, }
+                          @if (g.sniperWallets !== undefined) { snipers {{ g.sniperWallets }}, }
+                          @if (g.rugRatio !== undefined) { rug ratio {{ g.rugRatio | number: '1.2-2' }}. }
+                        }
+                        <span class="text-muted-foreground">Sources: {{ r.sources.join(', ') || 'none' }}.</span>
+                        @for (e of r.errors; track e) { <span class="text-muted-foreground"> {{ e }}</span> }
+                      </p>
+                    }
+                    <p class="flex items-center gap-2 text-xs text-muted-foreground">
+                      <a [href]="'https://app.meteora.ag/dlmm/' + h.poolAddress" target="_blank" rel="noopener" title="Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a>
+                      @if (tokenMint(h); as m) { <a [href]="gmgnUrl(m)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a> }
+                      Unclaimed fees {{ usd(h.unclaimedFeesUsd) }} · Deposited {{ usd(h.totalDepositUsd) }}
+                    </p>
+                  </div>
+                </details>
+                @if (tpByRow().get(rowId(a)); as row) {
+                  @if (row.tp; as pt) {
+                    <details class="px-3 py-2">
+                      <summary class="cursor-pointer select-none font-medium">How this is worked out</summary>
+                      <p class="mt-2 text-muted-foreground">
+                        TP: the {{ pt.percentile }}th percentile of each simulated path's best PnL in the next {{ pt.windowMin }} minutes, from recent 1m volatility, half the recent trend ({{ pt.driftPctPerMin >= 0 ? '+' : '' }}{{ pt.driftPctPerMin | number: '1.2-2' }}%/min), fees at today's volume while price is in your bins, and the value change as price crosses them.
+                        @if (!h.pnlReliable) { Add it to HawkFi's current PnL to set the TP there. }
+                        Shape read from the chain: {{ row.assumedSpot ? 'assumed Spot (' + row.assumedSpot + ')' : row.shape }}.
+                        @if (row.follows) { Assumes HawkFi re-centres this shape on the price every 5 bins (about {{ pt.rebalances | number: '1.1-1' }} rebalances in {{ pt.windowMin }}m, 0.1% cost each): optimistic in a fast dump. }
+                        Estimate only.
+                      </p>
+                    </details>
                   }
-                  <span class="muted">Sources: {{ r.sources.join(', ') || 'none' }}.</span>
-                  @for (e of r.errors; track e) { <span class="muted"> {{ e }}</span> }
-                </p>
-              }
-              <p class="mono muted small">
-                <a class="ext" [href]="'https://app.meteora.ag/dlmm/' + h.poolAddress" target="_blank" rel="noopener" title="Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /><span hidden>Meteora</span></a>
-                @if (tokenMint(h); as m) { <a class="ext" [href]="gmgnUrl(m)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /><span hidden>GMGN</span></a> }
-                · Unclaimed fees {{ usd(h.unclaimedFeesUsd) }} · Deposited {{ usd(h.totalDepositUsd) }}
-              </p>
+                }
+              </div>
             </div>
-          }
           }
         </article>
       }

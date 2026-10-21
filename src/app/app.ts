@@ -24,6 +24,7 @@ import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
 import { HlmCardImports } from '@spartan-ng/helm/card';
+import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HoldersService } from './holders.service';
 import { GROUP_LABEL } from './exitwatch';
 import { busyHourAhead, sessionName, withNormal } from './rhythm';
@@ -38,7 +39,7 @@ interface WalletError {
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, DecimalPipe, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports],
+  imports: [FormsModule, DecimalPipe, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
   styleUrl: './app.css',
