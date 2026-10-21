@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DecimalPipe } from '@angular/common';
 import { assess, momentum, short, usd } from './advisor';
@@ -20,6 +20,10 @@ import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, Pool
 import { getJson } from './http';
 import { SCENARIOS, SCENARIO_LABEL, ShapeAdvice, ShapeName, ShapeResult, classifyShape, compareShapes, distancesOf, shapeAdvice, weightsByDistance } from './shapes';
 import { RhythmService } from './rhythm.service';
+import { HlmTabsImports } from '@spartan-ng/helm/tabs';
+import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
+import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HoldersService } from './holders.service';
 import { GROUP_LABEL } from './exitwatch';
 import { busyHourAhead, sessionName, withNormal } from './rhythm';
@@ -34,7 +38,8 @@ interface WalletError {
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, DecimalPipe],
+  imports: [FormsModule, DecimalPipe, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -211,6 +216,54 @@ export class App {
   protected readonly editingLabel = signal<string | null>(null);
 
   /** Hover text for a wallet row: label, what the address is, and the empty/last-seen note. */
+  // ---- Shell: tabs and the alerts box
+
+  private readonly tabKey = 'lp-close-advisor-tab';
+  protected readonly tab = signal<string>(this.loadTab());
+
+  private loadTab(): string {
+    try {
+      const t = localStorage.getItem(this.tabKey);
+      return t && ['positions', 'check', 'record', 'settings'].includes(t) ? t : 'positions';
+    } catch {
+      return 'positions';
+    }
+  }
+
+  setTab(t: string): void {
+    this.tab.set(t);
+    try {
+      localStorage.setItem(this.tabKey, t);
+    } catch {
+      // Remembered for this session only.
+    }
+  }
+
+  /** Alerts raised this session (Close, sell-offs, Ting opportunities), newest first. */
+  protected readonly alerts = signal<{ id: number; t: number; kind: AlertKind; title: string; body: string }[]>([]);
+  private alertSeq = 0;
+
+  protected alertLabel(kind: AlertKind): string {
+    return kind === 'close' ? 'Close' : kind === 'close-soon' ? 'Close soon' : kind === 'returning' ? 'Opportunity' : 'Fading';
+  }
+
+  dismissAlert(id: number): void {
+    this.alerts.update((list) => list.filter((a) => a.id !== id));
+  }
+
+  dismissAlerts(): void {
+    this.alerts.set([]);
+  }
+
+  protected verdictBadge(v: Verdict): BadgeVariants['variant'] {
+    return v === 'Close' ? 'destructive' : v === 'Watch' ? 'outline' : 'secondary';
+  }
+
+  /** The most important Close or Watch reason, shown under a collapsed position row. */
+  protected headline(a: Assessment): string | undefined {
+    return (a.reasons.find((r) => r.level === 'Close') ?? a.reasons.find((r) => r.level === 'Watch'))?.text;
+  }
+
   /** Privacy mode (on by default): wallet and position addresses show as •••• everywhere. */
   protected readonly privacy = signal(this.loadPrivacy());
   protected readonly walletText = (a: string) => (this.privacy() ? '••••' : short(a));
@@ -1466,6 +1519,7 @@ export class App {
     const now = Date.now();
     if (now - (this.lastAlert.get(key) ?? 0) < 5 * 60_000) return;
     this.lastAlert.set(key, now);
+    this.alerts.update((list) => [{ id: ++this.alertSeq, t: now, kind, title, body }, ...list].slice(0, 30));
     if (!this.alertsOn()) return;
     new Notification(title, { body });
     if (this.settings.thresholds().alertSound) beep(kind === 'close' || kind === 'close-soon' ? 440 : kind === 'returning' ? 880 : 660);

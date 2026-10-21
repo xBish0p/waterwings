@@ -113,6 +113,16 @@
   --hold-bg: #133022;
 }
 
+/* Verdict colours as Tailwind colours: text-close, bg-hold-bg, ... */
+@theme inline {
+  --color-close: var(--close);
+  --color-close-bg: var(--close-bg);
+  --color-watch: var(--watch);
+  --color-watch-bg: var(--watch-bg);
+  --color-hold: var(--hold);
+  --color-hold-bg: var(--hold-bg);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
