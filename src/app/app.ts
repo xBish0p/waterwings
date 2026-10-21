@@ -44,7 +44,6 @@ interface WalletError {
   imports: [FormsModule, DecimalPipe, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
-  styleUrl: './app.css',
 })
 export class App {
   protected readonly settings = inject(SettingsService);
@@ -391,6 +390,22 @@ export class App {
     { key: 'recoveryUnlikelyScore', label: 'Recovery outlook is Unlikely at a score of', unit: '/100 or less' },
     { key: 'recoverPct', label: 'Track record counts a dip as recovered at a return of at least', unit: '%' },
   ];
+
+  /** Settings sections; anything not listed lands under Advanced. */
+  protected readonly thresholdGroups = (() => {
+    const groups: { title: string; keys: string[]; open?: boolean }[] = [
+      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'interestingVolumePerMin'], open: true },
+      { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct'] },
+      { title: 'Exit: SL and sell-offs', keys: ['slBufferPct', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
+      { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'rugScoreClose', 'concentrationPct'] },
+    ];
+    const listed = new Set(groups.flatMap((g) => g.keys));
+    const byKey = new Map(this.thresholdFields.map((f) => [f.key as string, f]));
+    return [
+      ...groups.map((g) => ({ title: g.title, open: !!g.open, fields: g.keys.map((k) => byKey.get(k)).filter((f) => !!f) })),
+      { title: 'Advanced', open: false, fields: this.thresholdFields.filter((f) => !listed.has(f.key)) },
+    ];
+  })();
 
   private previousVerdicts = new Map<string, Verdict>();
 

@@ -231,11 +231,11 @@
     </div>
 
     @for (e of walletErrors(); track e.wallet.address) {
-      <p class="error">{{ e.wallet.label || walletText(e.wallet.address) }}: {{ e.message }}</p>
+      <p class="text-sm text-close">{{ e.wallet.label || walletText(e.wallet.address) }}: {{ e.message }}</p>
     }
 
     @if (!assessments().length) {
-      <div class="placeholder">
+      <div hlmCard class="items-center py-10 text-center text-sm text-muted-foreground">
         @if (loading()) {
           <p>Fetching positions, pool stats, candles and token risk…</p>
         } @else if (lastRun()) {
@@ -678,67 +678,99 @@
     }
     </div>
     <div hlmTabsContent="record" class="flex flex-col gap-4">
-    <section class="panel">
-      <h2>Track record</h2>
       @if (journal.where() === 'unavailable') {
-        <p class="hint">Journal unavailable. Start the app with <code>npm start</code> to run the journal server.</p>
+        <section hlmCard class="py-4"><p class="px-4 text-sm text-muted-foreground">Journal unavailable. Start the app with <code>npm start</code> to run the journal server.</p></section>
       } @else {
         @let r = journal.record();
-        <p class="hint">
-          {{ journal.predictions().length }} predictions journaled
-          ({{ journal.where() === 'server' ? 'data/predictions.jsonl' : 'this browser only, journal server not running' }}).
-          Recovered = net result (fees minus value change) ≥ {{ settings.thresholds().recoverPct }}% where the position's bins were saved; price return otherwise. Fees are an estimate (other LPs' liquidity changes aren't known).
-        </p>
-        <div class="tr-wrap">
-          <table class="tr">
-            <thead><tr><th>Outlook</th><th>15m</th><th>1h</th><th>4h</th><th>8h</th><th>24h</th></tr></thead>
-            <tbody>
-              @for (b of journal.byHorizon(); track b.label) {
-                <tr>
-                  <td [class]="'ol-' + b.label">{{ b.label }}</td>
-                  @for (c of b.cells; track c.h) {
-                    <td class="mono" [title]="c.recovered + ' of ' + c.count + ' recovered'">{{ pct(c.recovered, c.count) }}<span class="muted"> /{{ c.count }}</span></td>
-                  }
+        @let ha = horizonAccuracy();
+        @let acc = checkAccuracy();
+        @let ta = tingAccuracy();
+        @let shr = shapeRecord();
+        <section hlmCard class="gap-3 py-4">
+          <div class="flex items-center justify-between px-4">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">How the calls did</h2>
+            <span class="text-xs text-muted-foreground">right / scored</span>
+          </div>
+          <div hlmTableContainer class="px-4">
+            <table hlmTable>
+              <thead hlmTHead><tr hlmTr><th hlmTh>Call</th><th hlmTh class="text-right">Open</th><th hlmTh class="text-right">Wait</th><th hlmTh class="text-right">Don't open</th><th hlmTh>Judged on</th></tr></thead>
+              <tbody hlmTBody>
+                <tr hlmTr>
+                  <td hlmTd>Quick</td>
+                  @for (k of ['Go', 'Caution', 'Skip']; track k) { <td hlmTd class="text-right font-mono">{{ ha.quick[k].right }}/{{ ha.quick[k].total }}</td> }
+                  <td hlmTd class="text-muted-foreground">20 min, TP/SL count</td>
                 </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-        <p class="muted small">Share recovered at each horizon after the outlook was given / number scored. Checkpoints are 5, 10, 15, 30 min, every 30 min to 8h, then hourly to 32h; missed ones are filled in from candles.</p>
-        <p class="small">
-          Close calls right (price fell further within 1h): <b class="mono">{{ pct(r.closeCorrect, r.closeCalls) }}</b> of {{ r.closeCalls }}.
-          @if (r.brier4h !== undefined) { Brier score (4h) <b class="mono">{{ r.brier4h | number: '1.3-3' }}</b>, lower is better, 0.25 is a coin flip. }
-        </p>
-        <p class="small">
-          4h model:
-          @if (journal.activeModel()) { learned from {{ journal.state().examples }} outcomes. } @else { hand-set, learning {{ journal.scoredCount() }}/{{ minExamples }}. }
-          15m model (volume plays):
-          @if (journal.activeModel15()) { learned from {{ journal.state().examples15 }} outcomes. } @else { learning {{ journal.scoredCount15() }}/{{ minExamples }}. }
-          These two are for held positions.
+                <tr hlmTr>
+                  <td hlmTd>Hold</td>
+                  @for (k of ['Go', 'Caution', 'Skip']; track k) { <td hlmTd class="text-right font-mono">{{ ha.hold[k].right }}/{{ ha.hold[k].total }}</td> }
+                  <td hlmTd class="text-muted-foreground">4h net result</td>
+                </tr>
+                <tr hlmTr>
+                  <td hlmTd>All checks</td>
+                  @for (k of ['Go', 'Caution', 'Skip']; track k) { <td hlmTd class="text-right font-mono">{{ acc[k].right }}/{{ acc[k].total }}</td> }
+                  <td hlmTd class="text-muted-foreground">24h, or 4h until then</td>
+                </tr>
+                <tr hlmTr>
+                  <td hlmTd>Ting checks</td>
+                  @for (k of ['Go', 'Caution', 'Skip']; track k) { <td hlmTd class="text-right font-mono">{{ ta[k].right }}/{{ ta[k].total }}</td> }
+                  <td hlmTd class="text-muted-foreground">checks started by a Ting alert</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="flex flex-wrap gap-x-6 gap-y-1 px-4 text-sm">
+            <span><span class="mr-1 text-muted-foreground">Close calls right</span><span class="font-mono">{{ pct(r.closeCorrect, r.closeCalls) }}</span> of {{ r.closeCalls }}</span>
+            <span><span class="mr-1 text-muted-foreground">Shape suggestions right</span><span class="font-mono">{{ shr.right }}/{{ shr.scored }}</span>@if (shr.waiting) { <span class="text-muted-foreground"> · {{ shr.waiting }} waiting</span> }</span>
+            @if (r.brier4h !== undefined) { <span title="Lower is better; 0.25 is a coin flip"><span class="mr-1 text-muted-foreground">Brier score (4h)</span><span class="font-mono">{{ r.brier4h | number: '1.3-3' }}</span></span> }
+            <span class="text-muted-foreground">{{ ha.checks }} checks with both calls · {{ journal.predictions().length }} predictions journaled</span>
+          </div>
+        </section>
+
+        <section hlmCard class="gap-3 py-4">
+          <h2 class="px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recovery outlook on held positions</h2>
+          <div hlmTableContainer class="px-4">
+            <table hlmTable>
+              <thead hlmTHead><tr hlmTr><th hlmTh>Outlook</th><th hlmTh class="text-right">15m</th><th hlmTh class="text-right">1h</th><th hlmTh class="text-right">4h</th><th hlmTh class="text-right">8h</th><th hlmTh class="text-right">24h</th></tr></thead>
+              <tbody hlmTBody>
+                @for (b of journal.byHorizon(); track b.label) {
+                  <tr hlmTr>
+                    <td hlmTd [class.text-hold]="b.label === 'Likely'" [class.text-watch]="b.label === 'Uncertain'" [class.text-close]="b.label === 'Unlikely'">{{ b.label }}</td>
+                    @for (c of b.cells; track c.h) {
+                      <td hlmTd class="text-right font-mono" [title]="c.recovered + ' of ' + c.count + ' recovered'">{{ pct(c.recovered, c.count) }}<span class="text-muted-foreground"> /{{ c.count }}</span></td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="px-4 text-xs text-muted-foreground">Share recovered at each horizon (net of fees ≥ {{ settings.thresholds().recoverPct }}% where the bins were saved; price otherwise) / number scored.</p>
+        </section>
+
+        <section hlmCard class="gap-3 py-4">
+          <h2 class="px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">How it learns</h2>
           @let ems = journal.entryModels();
-          Entry models (Pool checks, net SOL): Quick (15m) {{ ems.quick.n }}/{{ minExamples }}@if (ems.quick.active) { , averaged in } @else if (ems.quick.n >= minExamples) { , shown only: not yet better than the hand-set score on held-out checks } @else { , learning };
-          Hold (4h) {{ ems.hold.n }}/{{ minExamples }}@if (ems.hold.active) { , averaged in } @else if (ems.hold.n >= minExamples) { , shown only: not yet better than the hand-set score on held-out checks } @else { , learning }.
-        </p>
-        @if (journal.checkCount()) {
-          @let shr = shapeRecord();
-          <p class="small">Shape suggestions: the suggested shape beat yours at 4h (replayed on real candles) {{ shr.right }}/{{ shr.scored }}@if (shr.waiting) { · {{ shr.waiting }} waiting for 4h }.</p>
-          <p class="small">Pool checks: {{ journal.checkCount() }}. Price up after 4h:
-            @for (c of journal.checks(); track c.call) { <span class="mono">{{ c.call }} {{ pct(c.up4h, c.count4h) }} of {{ c.count4h }}</span>@if (!$last) {, } }
-          </p>
-        }
-        @if (topWeights().length) {
-          <p class="small">Strongest signals now:
-            @for (w of topWeights(); track w.name) { <span class="mono">{{ w.name }} {{ w.weight > 0 ? '+' : '' }}{{ w.weight | number: '1.2-2' }}</span>@if (!$last) {, } }
-          </p>
-        }
-        @if (journal.error()) { <p class="error">{{ journal.error() }}</p> }
-        <div class="row">
-          <button type="button" class="ghost" (click)="resetLearning()">{{ confirmReset() ? 'Click again to reset' : 'Reset learning' }}</button>
-          <button type="button" class="ghost" (click)="exportJournal()">Export</button>
-        </div>
+          <ul class="flex flex-col gap-1 px-4 text-sm">
+            <li><span class="mr-1 text-muted-foreground">Held positions, 4h:</span>@if (journal.activeModel()) { learned from {{ journal.state().examples }} outcomes } @else { hand-set, learning {{ journal.scoredCount() }}/{{ minExamples }} }</li>
+            <li><span class="mr-1 text-muted-foreground">Held positions, 15m:</span>@if (journal.activeModel15()) { learned from {{ journal.state().examples15 }} outcomes } @else { learning {{ journal.scoredCount15() }}/{{ minExamples }} }</li>
+            <li><span class="mr-1 text-muted-foreground">Pool checks, Quick:</span>{{ ems.quick.n }}/{{ minExamples }}@if (ems.quick.active) { , averaged in } @else if (ems.quick.n >= minExamples) { , shown only: not yet better than the hand-set score } @else { , learning }</li>
+            <li><span class="mr-1 text-muted-foreground">Pool checks, Hold:</span>{{ ems.hold.n }}/{{ minExamples }}@if (ems.hold.active) { , averaged in } @else if (ems.hold.n >= minExamples) { , shown only: not yet better than the hand-set score } @else { , learning }</li>
+          </ul>
+          @if (topWeights().length) {
+            <div class="flex flex-wrap gap-1.5 px-4">
+              <span class="mr-1 text-xs text-muted-foreground">Strongest signals now:</span>
+              @for (w of topWeights(); track w.name) { <span hlmBadge [variant]="w.weight > 0 ? 'secondary' : 'destructive'">{{ w.name }} <span class="font-mono">{{ w.weight > 0 ? '+' : '' }}{{ w.weight | number: '1.2-2' }}</span></span> }
+            </div>
+          }
+          @if (journal.error()) { <p class="px-4 text-sm text-close">{{ journal.error() }}</p> }
+          <div class="flex gap-2 px-4">
+            <button hlmBtn [variant]="confirmReset() ? 'destructive' : 'outline'" size="sm" type="button" (click)="resetLearning()">{{ confirmReset() ? 'Click again to reset' : 'Reset learning' }}</button>
+            <button hlmBtn variant="outline" size="sm" type="button" (click)="exportJournal()">Export journal</button>
+          </div>
+          <p class="px-4 text-xs text-muted-foreground">Journal: {{ journal.where() === 'server' ? 'data/predictions.jsonl' : 'this browser only (journal server not running)' }}. Checkpoints from 5 minutes to 32 hours; missed ones are filled in from candles.</p>
+        </section>
       }
-    </section>
     </div>
+
     <div hlmTabsContent="settings" class="flex flex-col gap-4">
       <section hlmCard class="gap-3 py-4">
         <div class="flex flex-wrap items-center gap-3 px-4">
@@ -751,39 +783,50 @@
           <span class="text-xs text-muted-foreground">System follows your computer's light or dark setting.</span>
         </div>
       </section>
-      <div class="settings-row">
-      <section class="panel">
-        <h2>Data keys</h2>
-        <p class="hint">Optional. Without keys you get RugCheck, keyless Jupiter, GeckoTerminal 1m candles and Meteora.</p>
-        <label for="key-st" class="lbl">Solana Tracker API key (15s candles, bundlers, snipers, insiders)</label>
-        <input id="key-st" type="password" [ngModel]="settings.keys().solanaTracker" (ngModelChange)="setKey('solanaTracker', $event)" />
-        <label for="key-jup" class="lbl">Jupiter API key (organic score, holder %, dev %)</label>
-        <input id="key-jup" type="password" [ngModel]="settings.keys().jupiter" (ngModelChange)="setKey('jupiter', $event)" />
-        <label for="key-gmgn" class="lbl">GMGN API key (smart money, KOL, fresh wallets, rat traders, trending)</label>
-        <input id="key-gmgn" type="password" [ngModel]="settings.keys().gmgn" (ngModelChange)="setKey('gmgn', $event)" />
-        <p class="hint">Create it at gmgn.ai/ai without trading permissions. Only the API key goes here; never paste a private key.</p>
-        <label for="key-rpc" class="lbl">Solana RPC URL (resolves pasted position addresses to their owner)</label>
-        <input id="key-rpc" type="text" [ngModel]="settings.keys().solanaRpc" (ngModelChange)="setKey('solanaRpc', $event)" placeholder="Blank = public RPC via the dev server" />
-        <p class="hint">Keys stay in this browser.</p>
+
+      <section hlmCard class="gap-3 py-4">
+        <h2 class="px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Data keys</h2>
+        <p class="px-4 text-xs text-muted-foreground">Optional. Without keys you get RugCheck, keyless Jupiter, GeckoTerminal candles and Meteora. Keys stay in this browser.</p>
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3 px-4">
+          <div class="flex flex-col gap-1.5">
+            <label hlmLabel for="key-st">Solana Tracker API key</label>
+            <input hlmInput id="key-st" type="password" [ngModel]="settings.keys().solanaTracker" (ngModelChange)="setKey('solanaTracker', $event)" />
+            <span class="text-xs text-muted-foreground">15s candles, bundlers, snipers, insiders</span>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <label hlmLabel for="key-jup">Jupiter API key</label>
+            <input hlmInput id="key-jup" type="password" [ngModel]="settings.keys().jupiter" (ngModelChange)="setKey('jupiter', $event)" />
+            <span class="text-xs text-muted-foreground">Organic score, holder %, dev %</span>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <label hlmLabel for="key-gmgn">GMGN API key</label>
+            <input hlmInput id="key-gmgn" type="password" [ngModel]="settings.keys().gmgn" (ngModelChange)="setKey('gmgn', $event)" />
+            <span class="text-xs text-muted-foreground">Read-only key from gmgn.ai/ai, no trading permissions. Never paste a private key.</span>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <label hlmLabel for="key-rpc">Solana RPC URL</label>
+            <input hlmInput id="key-rpc" type="text" [ngModel]="settings.keys().solanaRpc" (ngModelChange)="setKey('solanaRpc', $event)" placeholder="Blank = public RPC via the dev server" />
+            <span class="text-xs text-muted-foreground">Resolves pasted position addresses; holder checks</span>
+          </div>
+        </div>
       </section>
-      <section class="panel">
-        <h2>Thresholds</h2>
-        @for (f of thresholdFields; track f.key) {
-          <label class="thr" [for]="'thr-' + f.key">
-            <span>{{ f.label }}</span>
-            <span class="thr-in">
-              <input
-                type="number"
-                [id]="'thr-' + f.key"
-                [ngModel]="settings.thresholds()[f.key]"
-                (ngModelChange)="setThreshold(f.key, +$event)"
-              />
-              <span class="muted">{{ f.unit }}</span>
-            </span>
-          </label>
-        }
-      </section>
-      </div>
+
+      @for (g of thresholdGroups; track g.title) {
+        <details hlmCard class="gap-0 py-0" [open]="g.open">
+          <summary class="cursor-pointer select-none px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{{ g.title }}</summary>
+          <div class="flex flex-col divide-y border-t">
+            @for (f of g.fields; track f.key) {
+              <label class="flex items-center justify-between gap-4 px-4 py-2 text-sm" [for]="'thr-' + f.key">
+                <span>{{ f.label }}</span>
+                <span class="flex shrink-0 items-center gap-2">
+                  <input hlmInput class="h-8 w-24 text-right font-mono" type="number" [id]="'thr-' + f.key" [ngModel]="settings.thresholds()[f.key]" (ngModelChange)="setThreshold(f.key, +$event)" />
+                  <span class="w-36 text-xs text-muted-foreground">{{ f.unit }}</span>
+                </span>
+              </label>
+            }
+          </div>
+        </details>
+      }
     </div>
   </main>
 </div>
