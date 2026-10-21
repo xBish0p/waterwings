@@ -1,15 +1,16 @@
+/* Styles for screens not yet moved to spartan (inside .panel); removed as each screen migrates. */
 :host { display: block; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px; }
 .top { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid var(--app-line); padding-bottom: 16px; }
-h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
-h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--app-muted); margin: 0 0 10px; font-weight: 600; }
+.panel h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+.panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--app-muted); margin: 0 0 10px; font-weight: 600; }
 .sub { margin: 4px 0 0; color: var(--app-muted); max-width: 60ch; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .mono { font-family: var(--app-mono); font-variant-numeric: tabular-nums; }
 .muted { color: var(--app-muted); }
 .small { font-size: 12px; }
 
-button { cursor: pointer; border-radius: 6px; border: 1px solid var(--app-line); background: var(--app-surface); padding: 7px 12px; }
-button:disabled { opacity: 0.5; cursor: default; }
+.panel button:not([data-slot]) { cursor: pointer; border-radius: 6px; border: 1px solid var(--app-line); background: var(--app-surface); padding: 7px 12px; }
+.panel button:disabled { opacity: 0.5; cursor: default; }
 .primary { background: var(--app-accent); border-color: var(--app-accent); color: #fff; font-weight: 500; }
 .ghost { background: transparent; }
 .wide { width: 100%; }
@@ -27,8 +28,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .side { display: flex; flex-direction: column; gap: 16px; }
 .panel { background: var(--app-surface); border: 1px solid var(--app-line); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .lbl { font-size: 12px; color: var(--app-muted); }
-textarea, input[type='text'], input[type='password'], input[type='number'] { width: 100%; background: var(--app-bg); border: 1px solid var(--app-line); border-radius: 6px; padding: 7px 9px; }
-textarea { font-family: var(--app-mono); font-size: 12px; resize: vertical; }
+.panel :is(textarea, input[type='text'], input[type='password'], input[type='number']):not([data-slot]) { width: 100%; background: var(--app-bg); border: 1px solid var(--app-line); border-radius: 6px; padding: 7px 9px; }
+.panel textarea { font-family: var(--app-mono); font-size: 12px; resize: vertical; }
 .row { display: flex; gap: 8px; align-items: center; }
 .check { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
 .note { margin: 0; font-size: 12px; }

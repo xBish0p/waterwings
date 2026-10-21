@@ -26,203 +26,177 @@
 
 <div class="flex flex-wrap items-start gap-5 px-6 py-5">
   <aside class="flex w-full max-w-[320px] flex-[1_1_260px] flex-col gap-4">
-    <section class="panel">
-      <div class="panel-head">
-        <h2>Wallets</h2>
+    <section hlmCard class="gap-3 py-4">
+      <div class="flex items-center justify-between px-4">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Wallets</h2>
         @if (!addOpen()) {
-          <button type="button" class="ghost small add-toggle" (click)="openAdd()" title="Add wallets" aria-label="Add wallets">+ Add</button>
+          <button hlmBtn variant="outline" size="sm" type="button" (click)="openAdd()" aria-label="Add wallets">+ Add</button>
         }
       </div>
       @if (addOpen()) {
-      <div class="add-form" (keydown.escape)="closeAdd()">
-      <label for="paste" class="lbl">Paste one or more addresses, separated by spaces, commas or new lines</label>
-      <textarea id="paste" rows="4" [(ngModel)]="pasteText" placeholder="7xKX…"></textarea>
-      <div class="row">
-        <input id="paste-label" type="text" [(ngModel)]="pasteLabel" placeholder="Label (optional)" />
-        <label class="check"><input id="paste-hawkfi" type="checkbox" [(ngModel)]="pasteHawkfi" /> HawkFi</label>
-      </div>
-      <div class="row">
-        <button type="button" class="primary wide" (click)="addPasted()" [disabled]="!pasteText.trim()">Add wallets</button>
-        @if (settings.wallets().length) {
-          <button type="button" class="ghost" (click)="closeAdd()">Cancel</button>
-        }
-      </div>
-      @if (pasteHawkfi) {
-        <p class="hint">Use your HFI wallet or any HawkFi position address, not your personal wallet.</p>
-      }
-      </div>
-      }
-      @if (pasteMessage()) {
-        <p class="note">{{ pasteMessage() }}</p>
-      }
-      <div class="panel-head watched-head">
-        <h2>Watched wallets</h2>
-        @if (!watchAddOpen()) {
-          <button type="button" class="ghost small add-toggle" (click)="watchAddOpen.set(true)" title="Watch a wallet (KOL, market maker...)" aria-label="Add a watched wallet">+ Add</button>
-        }
-      </div>
-      @if (watchAddOpen()) {
-        <div class="add-form" (keydown.escape)="watchAddOpen.set(false)">
-          <input id="watch-addr" type="text" [(ngModel)]="watchAddress" placeholder="Wallet address" autocomplete="off" />
-          <div class="row">
-            <input id="watch-name" type="text" [(ngModel)]="watchName" placeholder="Name or tag (KOL, MM...)" (keydown.enter)="addWatched()" />
-            <button type="button" class="primary" (click)="addWatched()" [disabled]="!watchAddress.trim()">Watch</button>
-            <button type="button" class="ghost" (click)="watchAddOpen.set(false)">Cancel</button>
+        <div class="flex flex-col gap-2 px-4" (keydown.escape)="closeAdd()">
+          <label hlmLabel for="paste">Paste one or more addresses, separated by spaces, commas or new lines</label>
+          <textarea hlmInput id="paste" rows="3" class="h-auto font-mono" [(ngModel)]="pasteText" placeholder="7xKX…"></textarea>
+          <div class="flex items-center gap-2">
+            <input hlmInput id="paste-label" type="text" class="flex-1" [(ngModel)]="pasteLabel" placeholder="Label (optional)" aria-label="Label" />
+            <label class="flex items-center gap-1.5 text-sm"><input id="paste-hawkfi" type="checkbox" [(ngModel)]="pasteHawkfi" /> HawkFi</label>
           </div>
+          <div class="flex gap-2">
+            <button hlmBtn class="flex-1" type="button" (click)="addPasted()" [disabled]="!pasteText.trim()">Add wallets</button>
+            @if (settings.wallets().length) { <button hlmBtn variant="ghost" type="button" (click)="closeAdd()">Cancel</button> }
+          </div>
+          @if (pasteHawkfi) { <p class="text-xs text-muted-foreground">Use your HFI wallet or any HawkFi position address, not your personal wallet.</p> }
         </div>
       }
-      @if (watchMessage()) { <p class="note">{{ watchMessage() }}</p> }
-      @if (settings.watched().length) {
-        <ul class="watched">
-          @for (w of settings.watched(); track w.address) {
-            <li><span>👀 {{ w.name }}</span> <span class="muted mono small">{{ walletText(w.address) }}</span> <button type="button" class="x" (click)="removeWatched(w.address)" [attr.aria-label]="'Stop watching ' + w.name">×</button></li>
-          }
-        </ul>
-      } @else if (!watchAddOpen()) {
-        <p class="hint">KOLs or market makers you follow: flagged when they hold, buy or sell a token you check or hold.@if (settings.keys().gmgn) { GMGN KOL and smart-money holders are watched automatically. }</p>
-      }
-
+      @if (pasteMessage()) { <p class="px-4 text-xs text-muted-foreground">{{ pasteMessage() }}</p> }
       @if (undo(); as u) {
-        <p class="undo">Removed {{ u.wallet.label || walletText(u.wallet.address) }}. <button type="button" class="ghost small" (click)="undoRemove()">Undo</button></p>
+        <p class="flex items-center gap-2 px-4 text-sm">Removed {{ u.wallet.label || walletText(u.wallet.address) }}. <button hlmBtn variant="link" size="sm" type="button" (click)="undoRemove()">Undo</button></p>
       }
-      <ul class="wallets">
+      <ul class="flex flex-col px-2">
         @for (w of settings.wallets(); track w.address) {
-          <li>
-            <div class="w-main">
+          <li class="flex items-center gap-1.5 rounded-md px-2 py-1.5 hover:bg-muted/50">
+            <div class="min-w-0 flex-1">
               @if (editingLabel() === w.address) {
                 <input
-                  class="w-label-edit"
+                  hlmInput
+                  class="h-7"
                   [id]="'label-' + w.address"
                   [ngModel]="w.label"
                   (ngModelChange)="settings.updateWallet(w.address, { label: $event })"
                   (keydown.enter)="editingLabel.set(null)"
                   (blur)="editingLabel.set(null)"
                   placeholder="Label"
+                  aria-label="Wallet label"
                 />
               } @else {
-                <span class="w-line" [title]="'Click to copy
-' + walletTip(w)" (click)="copyAddress(w.address)" role="button" tabindex="0" (keydown.enter)="copyAddress(w.address)">
-                  <span class="w-addr mono">{{ copied() === w.address ? 'Copied' : walletText(w.address) }}</span>
-                  <span class="w-count mono">({{ walletCounts().get(w.address) ?? (duplicates().has(w.address) ? 'same' : '–') }})</span>
-                  @if (walletError(w.address); as err) { <span class="w-err" [title]="err">!</span> }
-                </span>
+                <button type="button" class="flex w-full min-w-0 items-baseline gap-1.5 text-left" [title]="'Click to copy\n' + walletTip(w)" (click)="copyAddress(w.address)">
+                  <span class="truncate">{{ w.label || '' }}</span>
+                  <span class="font-mono text-xs text-muted-foreground">{{ copied() === w.address ? 'Copied' : walletText(w.address) }}</span>
+                  <span class="font-mono text-xs text-muted-foreground">({{ walletCounts().get(w.address) ?? (duplicates().has(w.address) ? 'same' : '–') }})</span>
+                  @if (walletError(w.address); as err) { <span class="text-close" [title]="err">!</span> }
+                </button>
               }
             </div>
-            <button type="button" class="icon" (click)="editingLabel.set(w.address)" [attr.aria-label]="'Edit label for ' + (w.label || walletText(w.address))" title="Edit label">✎</button>
-            <button
-              type="button"
-              class="tag"
-              [class.on]="w.hawkfi"
-              (click)="settings.updateWallet(w.address, { hawkfi: !w.hawkfi })"
-              [attr.aria-pressed]="w.hawkfi"
-            >HawkFi</button>
+            <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="editingLabel.set(w.address)" [attr.aria-label]="'Edit label for ' + (w.label || walletText(w.address))" title="Edit label">✎</button>
+            <button hlmBtn [variant]="w.hawkfi ? 'secondary' : 'ghost'" size="xs" type="button" (click)="settings.updateWallet(w.address, { hawkfi: !w.hawkfi })" [attr.aria-pressed]="w.hawkfi">HawkFi</button>
             @if (confirmRemove() === w.address) {
-              <span class="confirm">Remove?
-                <button type="button" class="ghost small danger" (click)="doRemove(w.address)">Yes</button>
-                <button type="button" class="ghost small" (click)="confirmRemove.set(null)">No</button>
+              <span class="flex items-center gap-1 text-xs">Remove?
+                <button hlmBtn variant="destructive" size="xs" type="button" (click)="doRemove(w.address)">Yes</button>
+                <button hlmBtn variant="ghost" size="xs" type="button" (click)="confirmRemove.set(null)">No</button>
               </span>
             } @else {
-              <button type="button" class="x" (click)="askRemove(w.address)" [attr.aria-label]="'Remove ' + (w.label || walletText(w.address))">×</button>
+              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="askRemove(w.address)" [attr.aria-label]="'Remove ' + (w.label || walletText(w.address))">×</button>
             }
           </li>
         } @empty {
-          <li class="empty">No wallets yet.</li>
+          <li class="px-2 text-sm text-muted-foreground">No wallets yet.</li>
         }
       </ul>
     </section>
-    <section class="panel recent-aside">
-      <div class="ting">
-        <div class="ting-head">
-          <span class="k">Ting</span>
-          <span class="small">{{ tingState() }}@if (ting.status().lastAlertAt; as la) { · last alert {{ age(la) }} ago }</span>
-          @if (ting.status().state !== 'unavailable') {
-            <button type="button" class="ghost small" (click)="toggleTing()">{{ ting.status().enabled ? 'Turn off' : 'Turn on' }}</button>
-          }
-        </div>
-        @if (ting.status().state === 'not-signed-in' && ting.status().enabled) {
-          <p class="muted small">Run <code>npm run ting-login</code> in a terminal once to sign in (see README).</p>
-        }
-        @if (ting.status().state === 'error' && ting.status().message) { <p class="error small">{{ ting.status().message }}</p> }
-        @if (ting.status().alerts.length) {
-          <ul class="ting-list">
-            @for (al of ting.status().alerts.slice(-5).reverse(); track al.id) {
-              @let res = tingResults().get(al.id);
-              <li>
-                <span class="muted small">{{ age(al.t) }} ago</span>
-                <span class="small ting-text" [title]="al.text">{{ al.text.split('\n')[0] }}</span>
-                @if (res?.symbol) { <b class="small">{{ res!.symbol }}</b> }
-                @if (res?.call) { <span class="pill" [class]="'pill e-' + res!.call">{{ labelOf(res!.call!) }}</span> }
-                @if (res?.held) { <span class="small held">you hold this</span> }
-                @if (res?.note) { <span class="muted small">{{ res!.note }}</span> }
-                @if (res?.pool) { <button type="button" class="ghost small" (click)="checkTingAlert(res!.pool!)">Check</button> }
-              </li>
-            }
-          </ul>
-          @let ta = tingAccuracy();
-          @if (ta['Go'].total + ta['Caution'].total + ta['Skip'].total) {
-            <p class="muted small">Ting-sourced verdicts right: Open {{ ta['Go'].right }}/{{ ta['Go'].total }}, Wait {{ ta['Caution'].right }}/{{ ta['Caution'].total }}, Don't open {{ ta['Skip'].right }}/{{ ta['Skip'].total }}</p>
-          }
+
+    <section hlmCard class="gap-3 py-4">
+      <div class="flex items-center justify-between px-4">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Watched wallets</h2>
+        @if (!watchAddOpen()) {
+          <button hlmBtn variant="outline" size="sm" type="button" (click)="watchAddOpen.set(true)" title="Watch a wallet (KOL, market maker...)" aria-label="Add a watched wallet">+ Add</button>
         }
       </div>
-      <h2>Recent pool checks</h2>
-      @if (recentChecks().length) {
-        <div class="recent">
-          <div class="recent-head">
-            @let acc = checkAccuracy();
-            <span class="muted small">
-              Verdicts right so far (at 24h, or 4h until then): Open {{ acc['Go'].right }}/{{ acc['Go'].total }}, Wait {{ acc['Caution'].right }}/{{ acc['Caution'].total }}, Don't open {{ acc['Skip'].right }}/{{ acc['Skip'].total }}
-              @let ha = horizonAccuracy();
-              @if (ha.checks) {
-                <br />Quick (20m): Open {{ ha.quick['Go'].right }}/{{ ha.quick['Go'].total }}, Wait {{ ha.quick['Caution'].right }}/{{ ha.quick['Caution'].total }}, Don't {{ ha.quick['Skip'].right }}/{{ ha.quick['Skip'].total }}
-                · Hold (4h): Open {{ ha.hold['Go'].right }}/{{ ha.hold['Go'].total }}, Wait {{ ha.hold['Caution'].right }}/{{ ha.hold['Caution'].total }}, Don't {{ ha.hold['Skip'].right }}/{{ ha.hold['Skip'].total }}
-                · {{ ha.checks }} checks with both calls so far
-              }
-            </span>
-            @if (checkPrefs().pinned.length) {
-              <button type="button" class="ghost small" (click)="recheckPinned()" [disabled]="checkBusy()">Re-check pinned</button>
-            }
+      @if (watchAddOpen()) {
+        <div class="flex flex-col gap-2 px-4" (keydown.escape)="watchAddOpen.set(false)">
+          <input hlmInput id="watch-addr" type="text" class="font-mono" [(ngModel)]="watchAddress" placeholder="Wallet address" autocomplete="off" aria-label="Wallet address" />
+          <input hlmInput id="watch-name" type="text" [(ngModel)]="watchName" placeholder="Name or tag (KOL, MM...)" (keydown.enter)="addWatched()" aria-label="Name or tag" />
+          <div class="flex gap-2">
+            <button hlmBtn class="flex-1" type="button" (click)="addWatched()" [disabled]="!watchAddress.trim()">Watch</button>
+            <button hlmBtn variant="ghost" type="button" (click)="watchAddOpen.set(false)">Cancel</button>
           </div>
-          <ul class="recent-list">
-            @for (r of recentChecks(); track r.latest.pool) {
-              @let p = r.latest;
-              @let mark = markOf(p.verdict, p.id, p.plan?.depositSol, 240);
-              @let mark24 = markOf(p.verdict, p.id, p.plan?.depositSol, 1440);
-              <li [class.pinned]="r.pinned">
-                <button type="button" class="star" (click)="togglePin(p.pool)" [attr.aria-pressed]="r.pinned" [title]="r.pinned ? 'Unpin' : 'Pin to the top'">{{ r.pinned ? '★' : '☆' }}</button>
-                <button type="button" class="recent-main" (click)="loadCheck(r)" title="Load into the form">
-                  <b>{{ p.symbol }}</b>
-                  @if (p.plan?.source === 'ting') { <span class="badge-ting" title="Checked automatically from a Ting alert">⚡ Ting</span> }
-                  @for (x of exitsOf(p.mint); track x.kind) {
-                    <span class="badge-exit" [class.bad]="x.level !== 'adding'" [title]="x.text">{{ groupLabel[x.kind] }} {{ x.level === 'adding' ? 'adding' : 'selling' }}</span>
-                  }
-                  <span class="pill" [class]="'pill e-' + p.verdict">{{ labelOf(p.verdict) }}</span>
-                  @if (r.previous && r.previous.verdict !== p.verdict) {
-                    <span class="muted small">was {{ labelOf(r.previous.verdict) }}</span>
-                  }
-                  <span class="muted small">{{ age(p.t) }} ago@if (r.count > 1) { · {{ r.count }} checks }</span>
-                  @if (p.plan; as pl) {
-                    <span class="muted small">{{ poolLabel(pl.binStep, pl.baseFeePct) }} · {{ pl.depositSol }} SOL · {{ pl.bins }} bins · {{ pl.shape }}@if (pl.tpPct !== undefined) { · TP +{{ pl.tpPct | number: '1.1-1' }}% }@if (pl.mcap) { · MC then {{ usdShort(pl.mcap) }}@if (replays().get(p.id); as rp) { → {{ usdShort(pl.mcap * (1 + rp.pricePct / 100)) }} } }</span>
-                  }
-                  <span class="small replay">
-                    @if (p.calls) {
-                      @let qm = quickMark(p);
-                      @let hm = holdMark(p);
-                      <span class="marks" title="Quick judged at 20 min (TP/SL count), Hold at 4h on the net result">Quick {{ callName(p.calls.quick) }} <span class="mark" [class]="'mark m-' + (qm === '✓' ? 'ok' : qm === '✗' ? 'bad' : 'wait')">{{ qm }}</span> · Hold {{ callName(p.calls.hold) }} <span class="mark" [class]="'mark m-' + (hm === '✓' ? 'ok' : hm === '✗' ? 'bad' : 'wait')">{{ hm }}</span></span>
-                    } @else {
-                    <span class="marks">4h <span class="mark" [class]="'mark m-' + (mark === '✓' ? 'ok' : mark === '✗' ? 'bad' : 'wait')">{{ mark }}</span> · 24h <span class="mark" [class]="'mark m-' + (mark24 === '✓' ? 'ok' : mark24 === '✗' ? 'bad' : 'wait')">{{ mark24 }}</span></span>
-                    }
-                    {{ mark === '~' && !replays().get(p.id) ? 'Too early to tell.' : replayText(p.id) }}
-                  </span>
-                </button>
-                @if (p.mint) { <a class="ext" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /><span hidden>GMGN</span></a> }
-                <button type="button" class="ghost small" (click)="recheck(r)" [disabled]="checkBusy()">Re-check</button>
-                <button type="button" class="x" (click)="removeCheck(p.pool)" [attr.aria-label]="'Remove ' + p.symbol">×</button>
-              </li>
-            }
-          </ul>
         </div>
+      }
+      @if (watchMessage()) { <p class="px-4 text-xs text-muted-foreground">{{ watchMessage() }}</p> }
+      @if (settings.watched().length) {
+        <ul class="flex flex-col px-2">
+          @for (w of settings.watched(); track w.address) {
+            <li class="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50">
+              <span class="min-w-0 flex-1 truncate">{{ w.name }}</span>
+              <span class="font-mono text-xs text-muted-foreground">{{ walletText(w.address) }}</span>
+              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="removeWatched(w.address)" [attr.aria-label]="'Stop watching ' + w.name">×</button>
+            </li>
+          }
+        </ul>
+      } @else if (!watchAddOpen()) {
+        <p class="px-4 text-xs text-muted-foreground">KOLs or market makers you follow: flagged when they hold, buy or sell a token you check or hold.@if (settings.keys().gmgn) { GMGN KOL and smart-money holders are watched automatically. }</p>
+      }
+    </section>
+
+    <section hlmCard class="gap-3 py-4">
+      <div class="flex items-center justify-between px-4">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Ting alerts</h2>
+        <span class="flex items-center gap-2 text-xs text-muted-foreground">
+          {{ tingState() }}
+          @if (ting.status().state !== 'unavailable') {
+            <button hlmBtn variant="outline" size="xs" type="button" (click)="toggleTing()">{{ ting.status().enabled ? 'Turn off' : 'Turn on' }}</button>
+          }
+        </span>
+      </div>
+      @if (ting.status().state === 'not-signed-in' && ting.status().enabled) {
+        <p class="px-4 text-xs text-muted-foreground">Run <code>npm run ting-login</code> in a terminal once to sign in (see README).</p>
+      }
+      @if (ting.status().state === 'error' && ting.status().message) { <p class="px-4 text-xs text-close">{{ ting.status().message }}</p> }
+      @if (ting.status().alerts.length) {
+        <ul class="flex flex-col px-2">
+          @for (al of ting.status().alerts.slice(-5).reverse(); track al.id) {
+            @let res = tingResults().get(al.id);
+            <li class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50" [title]="al.text">
+              <span class="min-w-0 flex-1 truncate">@if (res?.symbol) { <b>{{ res!.symbol }}</b> } @else { {{ al.text.split('\n')[0] }} }@if (res?.held) { <span class="text-xs text-muted-foreground"> · you hold it</span> }</span>
+              @if (res?.call) { <span hlmBadge [variant]="res!.call === 'Go' ? 'default' : res!.call === 'Skip' ? 'destructive' : 'outline'">{{ labelOf(res!.call!) }}</span> }
+              <span class="text-xs text-muted-foreground">{{ age(al.t) }}</span>
+              @if (res?.pool) { <button hlmBtn variant="ghost" size="xs" type="button" (click)="checkTingAlert(res!.pool!)">Check</button> }
+            </li>
+          }
+        </ul>
+      } @else if (ting.status().lastAlertAt; as la) {
+        <p class="px-4 text-xs text-muted-foreground">Last alert {{ age(la) }} ago.</p>
+      }
+    </section>
+
+    <section hlmCard class="gap-3 py-4">
+      <div class="flex items-center justify-between px-4">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recent checks</h2>
+        <span class="flex items-center gap-2">
+          <span class="text-xs text-muted-foreground" title="Quick judged at 20 min, Hold at 4h">Quick · Hold</span>
+          @if (checkPrefs().pinned.length) {
+            <button hlmBtn variant="outline" size="xs" type="button" (click)="recheckPinned()" [disabled]="checkBusy()">Re-check pinned</button>
+          }
+        </span>
+      </div>
+      @if (recentChecks().length) {
+        <ul class="flex flex-col px-2">
+          @for (r of recentChecks(); track r.latest.pool) {
+            @let p = r.latest;
+            @let mark = markOf(p.verdict, p.id, p.plan?.depositSol, 240);
+            @let qm = p.calls ? quickMark(p) : mark;
+            @let hm = p.calls ? holdMark(p) : markOf(p.verdict, p.id, p.plan?.depositSol, 1440);
+            <li class="group flex items-center gap-1 rounded-md px-1 py-1 text-sm hover:bg-muted/50">
+              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="togglePin(p.pool)" [attr.aria-pressed]="r.pinned" [attr.aria-label]="r.pinned ? 'Unpin ' + p.symbol : 'Pin ' + p.symbol" [class.text-watch]="r.pinned">{{ r.pinned ? '★' : '☆' }}</button>
+              <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 text-left" (click)="loadCheck(r)" [title]="recentTip(r)">
+                <span class="truncate font-medium">{{ p.symbol.replace('-SOL', '') }}</span>
+                @if (p.plan?.source === 'ting') { <span class="text-xs text-watch" title="Checked from a Ting alert">Ting</span> }
+                @for (x of exitsOf(p.mint); track x.kind) {
+                  <span class="text-xs" [class.text-close]="x.level !== 'adding'" [class.text-hold]="x.level === 'adding'" [title]="x.text">{{ groupLabel[x.kind] }} {{ x.level === 'adding' ? 'adding' : 'selling' }}</span>
+                }
+              </button>
+              <span class="font-mono text-xs" [attr.aria-label]="'Quick ' + qm + ', Hold ' + hm">
+                <span [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'">{{ qm }}</span>
+                <span [class.text-hold]="hm === '✓'" [class.text-close]="hm === '✗'" [class.text-muted-foreground]="hm === '~'">{{ hm }}</span>
+              </span>
+              <span class="w-14 whitespace-nowrap text-right text-xs text-muted-foreground">{{ age(p.t) }}</span>
+              @if (p.mint) { <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener" title="GMGN" [attr.aria-label]="'Open ' + p.symbol + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /></a> }
+              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="recheck(r)" [disabled]="checkBusy()" [attr.aria-label]="'Re-check ' + p.symbol" title="Re-check">↻</button>
+              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="removeCheck(p.pool)" [attr.aria-label]="'Remove ' + p.symbol">×</button>
+            </li>
+          }
+        </ul>
       } @else {
-        <p class="hint">Pool checks you run show up here, with a one-click re-check and how each verdict turned out.</p>
+        <p class="px-4 text-xs text-muted-foreground">Pool checks you run show up here, with a one-click re-check and how each call turned out.</p>
       }
     </section>
   </aside>

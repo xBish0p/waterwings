@@ -25,6 +25,8 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
+import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmLabel } from '@spartan-ng/helm/label';
 import { HoldersService } from './holders.service';
 import { GROUP_LABEL } from './exitwatch';
 import { busyHourAhead, sessionName, withNormal } from './rhythm';
@@ -39,7 +41,7 @@ interface WalletError {
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, DecimalPipe, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports],
+  imports: [FormsModule, DecimalPipe, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
   styleUrl: './app.css',
@@ -942,6 +944,7 @@ export class App {
 
   /** Runs a Pool check for a Ting alert's target, shown in the Pool check panel. */
   async checkTingAlert(pool: string): Promise<void> {
+    this.setTab('check');
     this.checkInput = pool;
     await this.poolCheck();
   }
@@ -1056,8 +1059,27 @@ export class App {
     this.savePrefs({ pinned: p.pinned.filter((x) => x !== pool), hidden: { ...p.hidden, [pool]: Date.now() } });
   }
 
+  /** Hover text for a Recent checks row: the calls, the plan, and how it turned out. */
+  protected recentTip(r: { latest: any; previous?: any; count: number }): string {
+    const p = r.latest;
+    const pl: CheckPlan | undefined = p.plan;
+    const lines = [
+      `${p.symbol}: ${p.calls ? `Quick ${this.callName(p.calls.quick)}, Hold ${this.callName(p.calls.hold)}` : this.labelOf(p.verdict)}`,
+      `${this.age(p.t)} ago${r.count > 1 ? ` · ${r.count} checks` : ''}${r.previous && r.previous.verdict !== p.verdict ? ` · was ${this.labelOf(r.previous.verdict)}` : ''}`,
+    ];
+    if (pl) {
+      const rp = this.replays().get(p.id);
+      const mc = pl.mcap ? ` · MC then ${usdShort(pl.mcap)}${rp ? ` → ${usdShort(pl.mcap * (1 + rp.pricePct / 100))}` : ''}` : '';
+      lines.push(`${this.poolLabel(pl.binStep, pl.baseFeePct)} · ${pl.depositSol} SOL · ${pl.bins} bins · ${pl.shape}${pl.tpPct !== undefined ? ` · TP +${pl.tpPct.toFixed(1)}%` : ''}${mc}`);
+    }
+    const mark = this.markOf(p.verdict, p.id, p.plan?.depositSol, 240);
+    lines.push(mark === '~' && !this.replays().get(p.id) ? 'Too early to tell.' : this.replayText(p.id));
+    return lines.join('\n');
+  }
+
   /** Puts a past check's inputs back into the form. */
   loadCheck(row: { latest: any }): void {
+    this.setTab('check');
     this.checkInput = row.latest.pool;
     const plan: CheckPlan | undefined = row.latest.plan;
     if (plan) {
