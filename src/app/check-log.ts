@@ -1,0 +1,82 @@
+/**
+ * The check log: every Pool check of a token or pool, newest first, and the compact copy of the
+ * displayed result saved with each new check. Pure, so it can be tested without the app.
+ */
+import type { Outcome, Prediction } from './learn';
+
+/** Bumped when the saved result's shape changes, so old snapshots can be told apart. */
+export const SNAPSHOT_VERSION = 1;
+
+/** A saved copy of the Pool check result as shown, compacted (see compactResult). */
+export interface SavedResult {
+  v: number;
+  /** The result object, as the result view reads it, minus what is never shown. */
+  r: any;
+}
+
+/** Keys dropped from the saved copy: raw data the result view doesn't show, or wallet lists. */
+const DROP = new Set([
+  // Raw candles behind the volume pace (the spark and the numbers are kept).
+  'candles',
+  // Wallet addresses in holder clusters (never shown: counts and % are kept).
+  'members',
+  // The check's stand-in "holding": its wallet and position lists aren't shown.
+  'wallet',
+  'positions',
+  'positionsOutOfRange',
+  // Simulated price paths and per-bin arrays: only their summaries are shown.
+  'paths',
+  'shares',
+  'weights',
+]);
+
+/** Addresses kept: the pool and its tokens (the log is per token and pool). Others are dropped. */
+const KEEP_ADDRESS = new Set(['poolAddress', 'tokenXMint', 'tokenYMint', 'mint', 'address', 'pool']);
+const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+/** Numbers to 4 significant figures: plenty for what the screen shows, and much smaller. */
+function round(n: number): number {
+  if (!Number.isFinite(n) || Number.isInteger(n)) return n;
+  return Number(n.toPrecision(4));
+}
+
+/**
+ * A compact copy of the displayed result: numbers rounded, raw series and wallet lists left out,
+ * long arrays cut to their last 120 items. Typically a few KB.
+ */
+export function compactResult(result: unknown): SavedResult {
+  const walk = (v: any, key?: string): any => {
+    if (v === null || v === undefined) return undefined;
+    if (typeof v === 'number') return round(v);
+    if (typeof v === 'string') return ADDRESS.test(v) && !KEEP_ADDRESS.has(key ?? '') ? undefined : v;
+    if (typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.slice(-120).map((x) => walk(x)).filter((x) => x !== undefined);
+    if (v instanceof Map) return walk(Object.fromEntries(v), key);
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) {
+      if (DROP.has(k) || typeof x === 'function') continue;
+      const w = walk(x, k);
+      if (w !== undefined) out[k] = w;
+    }
+    return out;
+  };
+  return { v: SNAPSHOT_VERSION, r: walk(result) };
+}
+
+/** A saved result the result view can show, or undefined for older checks or unknown versions. */
+export function savedResult(p: Pick<Prediction, 'snapshot'>): any | undefined {
+  const s = p.snapshot;
+  return s && s.v === SNAPSHOT_VERSION && s.r?.a && s.r?.v ? s.r : undefined;
+}
+
+/** Every Pool check of this pool or token, newest first. */
+export function checkLog(preds: Prediction[], pool: string | undefined, mint: string | undefined): Prediction[] {
+  return preds
+    .filter((p) => p.kind === 'check' && ((pool && p.pool === pool) || (mint && p.mint === mint)))
+    .sort((a, b) => b.t - a.t);
+}
+
+/** What happened after a check, at each checkpoint scored so far (minutes, ascending). */
+export function outcomesOf(id: string, outcomes: Outcome[]): Outcome[] {
+  return outcomes.filter((o) => o.id === id).sort((a, b) => a.h - b.h);
+}

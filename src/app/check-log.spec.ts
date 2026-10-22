@@ -1,0 +1,79 @@
+import { SNAPSHOT_VERSION, checkLog, compactResult, outcomesOf, savedResult } from './check-log';
+import type { Outcome, Prediction } from './learn';
+
+const POOL = '6o59SycG85bY81wEd8Tf2S8ETj2N6CcHU1XXyPLo59eZ';
+const MINT = 'GWe3TNg1UPxeaSazxK8U49PDAqXCaX9Jc8zbttFLpump';
+const WALLET = 'So11111111111111111111111111111111111111112';
+
+const pred = (over: Partial<Prediction>): Prediction => ({ id: 'x', t: 0, key: 'k', pool: POOL, symbol: 'A-SOL', inRange: true, label: 'Uncertain', handScore: 50, features: {} as any, verdict: 'Skip', ...over }) as Prediction;
+
+describe('compactResult', () => {
+  const result = {
+    name: 'A-SOL',
+    solUsd: 187.123456,
+    a: {
+      holding: { poolAddress: POOL, tokenXMint: MINT, tokenX: 'A', binStep: 100, wallet: { address: WALLET }, positions: [WALLET] },
+      pace: { ratio: 1.234567, spark: Array.from({ length: 200 }, (_, i) => i), candles: [{ t: 1, close: 2 }] },
+      risks: [{ mint: MINT, holderCluster: { wallets: 6, pct: 12.3456, members: [WALLET] }, watchedFlows: [{ name: WALLET, state: 'selling' }, { name: 'Ansem', state: 'buying' }] }],
+    },
+    v: { call: 'Go', reasons: ['Volume up'] },
+    sided: { paths: [[1, 2, 3]], expectedPnlSol: 0.0123456 },
+  };
+
+  it('keeps what is shown, rounded, and versions it', () => {
+    const s = compactResult(result);
+    expect(s.v).toBe(SNAPSHOT_VERSION);
+    expect(s.r.solUsd).toBe(187.1);
+    expect(s.r.a.pace.ratio).toBe(1.235);
+    expect(s.r.a.holding.poolAddress).toBe(POOL);
+    expect(s.r.a.risks[0].mint).toBe(MINT);
+    expect(s.r.a.risks[0].holderCluster.wallets).toBe(6);
+    expect(s.r.v.reasons).toEqual(['Volume up']);
+    expect(s.r.sided.expectedPnlSol).toBe(0.01235);
+  });
+
+  it('leaves out raw series, wallet lists and other addresses, and cuts long arrays', () => {
+    const s = compactResult(result);
+    expect(s.r.a.pace.candles).toBeUndefined();
+    expect(s.r.a.pace.spark.length).toBe(120);
+    expect(s.r.a.holding.wallet).toBeUndefined();
+    expect(s.r.a.holding.positions).toBeUndefined();
+    expect(s.r.a.risks[0].holderCluster.members).toBeUndefined();
+    expect(s.r.sided.paths).toBeUndefined();
+    expect(s.r.a.risks[0].watchedFlows.map((f: any) => f.name)).toEqual([undefined, 'Ansem']);
+    expect(JSON.stringify(s)).not.toContain(WALLET);
+  });
+
+  it('round-trips through JSON as a result the view can show', () => {
+    const saved = JSON.parse(JSON.stringify(compactResult(result)));
+    expect(savedResult({ snapshot: saved })?.name).toBe('A-SOL');
+  });
+});
+
+describe('savedResult', () => {
+  it('has nothing for older checks or another snapshot version', () => {
+    expect(savedResult({})).toBeUndefined();
+    expect(savedResult({ snapshot: { v: SNAPSHOT_VERSION + 1, r: { a: {}, v: {} } } })).toBeUndefined();
+  });
+});
+
+describe('checkLog', () => {
+  it('lists every check of the pool or token, newest first, and nothing else', () => {
+    const preds = [
+      pred({ id: 'old', t: 1, kind: 'check' }),
+      pred({ id: 'new', t: 3, kind: 'check' }),
+      pred({ id: 'other-pool-same-token', t: 2, kind: 'check', pool: 'P2', mint: MINT }),
+      pred({ id: 'position', t: 4, kind: 'position' }),
+      pred({ id: 'unrelated', t: 5, kind: 'check', pool: 'P3', mint: 'M3' }),
+    ];
+    expect(checkLog(preds, POOL, MINT).map((p) => p.id)).toEqual(['new', 'other-pool-same-token', 'old']);
+    expect(checkLog(preds, POOL, undefined).map((p) => p.id)).toEqual(['new', 'old']);
+  });
+});
+
+describe('outcomesOf', () => {
+  it('gives a check\'s outcomes by checkpoint', () => {
+    const o = (id: string, h: number) => ({ id, h }) as Outcome;
+    expect(outcomesOf('a', [o('a', 240), o('b', 20), o('a', 20)]).map((x) => x.h)).toEqual([20, 240]);
+  });
+});

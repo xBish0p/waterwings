@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { assess, momentum, short, usd } from './advisor';
 import { usdShort } from './poolcheck';
 import { Tier, tierOf } from './tier';
@@ -17,7 +17,8 @@ import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingLine } from './ting-fields';
 import { gmgnUrl, meteoraUrl, poolLink } from './links';
-import { MIN_EXAMPLES, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
+import { checkLog, compactResult, outcomesOf, savedResult } from './check-log';
+import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
 import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
 import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryCall, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
 import { getJson } from './http';
@@ -46,7 +47,7 @@ interface WalletError {
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, DecimalPipe, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports],
+  imports: [FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
 })
@@ -75,9 +76,9 @@ export class App {
   protected readonly checkBusy = signal(false);
   protected readonly checkMessage = signal('');
   protected readonly checkChoices = signal<(PoolSummary & { tvl: number; volume24h: number })[]>([]);
-  protected readonly checkResult = signal<
-    { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats } | undefined
-  >(undefined);
+  protected readonly checkResult = signal<CheckResult | undefined>(undefined);
+  /** The result view's context, typed (a live result, or a saved copy from the check log). */
+  protected readonly asResult = (x: unknown) => x as CheckResult;
   /** 20-minute TP per card (row id), worked out after each check. */
   protected readonly tpByRow = signal<Map<string, TpRow>>(new Map());
   /** Each position's bins at the last refresh, journaled so outcomes can include fees. */
@@ -995,7 +996,11 @@ export class App {
     });
     const v = calls.best;
     const mcap = risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
-    if (!opts.silent) this.checkResult.set({ a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting });
+    const result = { a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting };
+    if (!opts.silent) {
+      this.checkResult.set(result);
+      this.showLog(p.address, this.tokenMint(p));
+    }
     const checkPlan: CheckPlan | undefined = sided
       ? {
           depositSol,
@@ -1025,7 +1030,7 @@ export class App {
           )
         : undefined;
     this.journal
-      .recordPredictions([a], now, { call: v.call, calls: { quick: calls.quick.call, hold: calls.hold.call }, reasons: [...calls.quick.reasons, ...calls.hold.reasons].filter((r, i, all) => all.indexOf(r) === i), plan: checkPlan, pos: checkPos })
+      .recordPredictions([a], now, { call: v.call, calls: { quick: calls.quick.call, hold: calls.hold.call }, reasons: [...calls.quick.reasons, ...calls.hold.reasons].filter((r, i, all) => all.indexOf(r) === i), plan: checkPlan, pos: checkPos, snapshot: compactResult(result) })
       .catch(() => undefined);
     this.refreshReplays().catch(() => undefined);
     return v;
@@ -1219,6 +1224,56 @@ export class App {
   });
 
   /** Verdict accuracy so far, per call, from replays with at least 15 minutes of data. */
+  /** The pool and token whose check log is shown under the Pool check. */
+  protected readonly logFor = signal<{ pool: string; mint?: string } | undefined>(undefined);
+  /** Log rows opened to their details. */
+  protected readonly logOpen = signal<ReadonlySet<string>>(new Set());
+  protected readonly checkLogRows = computed(() => {
+    const f = this.logFor();
+    return f ? checkLog(this.journal.checkRows(), f.pool, f.mint) : [];
+  });
+  protected readonly savedResult = savedResult;
+  protected readonly when = (t: number) => new Date(t).toLocaleString();
+
+  private showLog(pool: string, mint: string | undefined): void {
+    if (this.logFor()?.pool !== pool) this.logOpen.set(new Set());
+    this.logFor.set({ pool, mint });
+    void this.refreshReplays();
+  }
+
+  toggleLogRow(id: string): void {
+    this.logOpen.update((s) => {
+      const next = new Set(s);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  /** A check's scored outcomes, by checkpoint. */
+  protected logOutcomes(id: string): Outcome[] {
+    return outcomesOf(id, this.journal.outcomes());
+  }
+
+  /**
+   * A log row's marks from its replay: Quick at 20 minutes, Hold at 4h, the call at 24h, each with
+   * the replayed net result (% of the deposit) where reached.
+   */
+  protected logMarks(p: Prediction): { k: string; mark: string; netPct?: number }[] {
+    const r = this.replays().get(p.id);
+    const dep = p.plan?.depositSol ?? 1;
+    const net = (h: number) => {
+      if (!r) return undefined;
+      const sol = h >= 1440 ? (r.minutes >= 1440 ? r.pnlSol : undefined) : r.at.find((x) => x.h === h)?.pnlSol;
+      return sol === undefined ? undefined : (sol / dep) * 100;
+    };
+    const out = [
+      { k: '20m', mark: p.calls ? this.quickMark(p) : this.markOf(p.verdict, p.id, dep, 20), netPct: undefined as number | undefined },
+      { k: '4h', mark: p.calls ? this.holdMark(p) : this.markOf(p.verdict, p.id, dep, 240), netPct: net(240) },
+      { k: '24h', mark: this.markOf(p.verdict, p.id, dep, 1440), netPct: net(1440) },
+    ];
+    return out.filter((m) => m.mark !== '~' || m.netPct !== undefined);
+  }
+
   protected readonly checkAccuracy = computed(() => {
     const out: Record<string, { right: number; total: number }> = { Go: { right: 0, total: 0 }, Caution: { right: 0, total: 0 }, Skip: { right: 0, total: 0 } };
     for (const p of this.journal.checkRows()) {
@@ -1280,6 +1335,10 @@ export class App {
   /** Puts a past check's inputs back into the form. */
   loadCheck(row: { latest: any }): void {
     this.setTab('check');
+    // Shows the token's check log without running a new check; the live result stays only if it's
+    // for the same pool.
+    if (this.checkResult()?.a.holding.poolAddress !== row.latest.pool) this.checkResult.set(undefined);
+    this.showLog(row.latest.pool, row.latest.mint);
     this.checkInput = row.latest.pool;
     const plan: CheckPlan | undefined = row.latest.plan;
     if (plan) {
@@ -1305,7 +1364,9 @@ export class App {
    */
   private async refreshReplays(): Promise<void> {
     const next = new Map(this.replays());
-    const rows = this.recentChecks().map((r) => r.latest);
+    // The latest check per pool, then the rest of the open check log.
+    const seen = new Set<string>();
+    const rows = [...this.recentChecks().map((r) => r.latest), ...this.checkLogRows()].filter((p) => !seen.has(p.id) && !!seen.add(p.id));
     const now = Date.now();
     let fetches = 0;
     for (const p of rows) {
@@ -1748,6 +1809,9 @@ export class App {
     if (this.settings.thresholds().alertSound) beep(kind === 'close' || kind === 'close-soon' ? 440 : kind === 'returning' ? 880 : 660);
   }
 }
+
+/** What the Pool check result view shows. */
+type CheckResult = { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats };
 
 type BaseColor = 'stone' | 'slate' | 'zinc' | 'neutral' | 'gray';
 

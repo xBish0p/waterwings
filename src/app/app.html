@@ -608,7 +608,81 @@
     </section>
 
     @if (checkResult(); as cr) {
-      <section hlmCard class="gap-4 py-5">
+      <ng-container [ngTemplateOutlet]="resultView" [ngTemplateOutletContext]="{ $implicit: cr }" />
+    }
+
+    <!-- Check log: every check of this token or pool, newest first. New checks open to the full
+         result as saved; older ones show what was kept. -->
+    @if (logFor() && checkLogRows().length) {
+      <section hlmCard aria-label="Check log" class="gap-2 py-4">
+        <div class="flex flex-wrap items-baseline gap-x-2 px-4">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Check log · {{ checkLogRows().length }}</h2>
+          <span class="text-xs text-muted-foreground">every check of this token, newest first. Marks: Quick at 20m, Hold at 4h, the call at 24h (net % of the deposit).</span>
+        </div>
+        <ul class="flex flex-col px-2">
+          @for (p of checkLogRows(); track p.id) {
+            @let open = logOpen().has(p.id);
+            @let saved = savedResult(p);
+            <li class="flex flex-col border-b last:border-b-0">
+              <button type="button" class="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-2 text-left text-sm hover:bg-muted/50" (click)="toggleLogRow(p.id)" [attr.aria-expanded]="open">
+                <svg aria-hidden="true" class="size-3.5 shrink-0 text-muted-foreground transition-transform" [class.-rotate-90]="!open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg>
+                <span class="w-20 whitespace-nowrap text-xs text-muted-foreground" [title]="when(p.t)">{{ age(p.t) }} ago</span>
+                @if (p.calls; as c) {
+                  <span class="whitespace-nowrap">Quick <b [class.text-hold]="c.quick === 'Go'" [class.text-watch]="c.quick === 'Caution'" [class.text-close]="c.quick === 'Skip'">{{ $any(callLabel)[c.quick] ?? c.quick }}</b> · Hold <b [class.text-hold]="c.hold === 'Go'" [class.text-watch]="c.hold === 'Caution'" [class.text-close]="c.hold === 'Skip'">{{ $any(callLabel)[c.hold] ?? c.hold }}</b></span>
+                } @else {
+                  <b class="whitespace-nowrap" [class.text-hold]="p.verdict === 'Go'" [class.text-watch]="p.verdict === 'Caution'" [class.text-close]="p.verdict === 'Skip'">{{ $any(callLabel)[p.verdict] ?? p.verdict }}</b>
+                }
+                @if (p.plan?.source === 'ting') { <span class="text-xs text-watch">Ting</span> }
+                <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ p.reasons?.[0] ?? '' }}</span>
+                @if (p.plan; as pl) { <span class="whitespace-nowrap font-mono text-xs text-muted-foreground">{{ pl.depositSol }} SOL · {{ pl.bins }} bins · {{ pl.shape }}</span> }
+                <span class="flex gap-2 whitespace-nowrap font-mono text-xs">
+                  @for (m of logMarks(p); track m.k) {
+                    <span [class.text-hold]="m.mark === '✓'" [class.text-close]="m.mark === '✗'" [class.text-muted-foreground]="m.mark === '~'">{{ m.k }} {{ m.mark === '~' ? '' : m.mark }}@if (m.netPct !== undefined) { {{ m.netPct >= 0 ? '+' : '' }}{{ m.netPct | number: '1.1-1' }}% }</span>
+                  }
+                </span>
+              </button>
+              @if (tingOf(p); as ts) {
+                @if (tingLine(ts.fields); as line) { <span class="-mt-1 pb-2 pl-9 font-mono text-xs text-muted-foreground">{{ line }}</span> }
+              }
+              @if (open) {
+                <div class="flex flex-col gap-3 px-2 pb-3">
+                  @if (saved) {
+                    <ng-container [ngTemplateOutlet]="resultView" [ngTemplateOutletContext]="{ $implicit: saved, savedAt: p.t }" />
+                  } @else {
+                    @if (p.reasons?.length) {
+                      <ul class="flex list-disc flex-col gap-0.5 pl-9 text-sm">
+                        @for (r of p.reasons!; track $index) { <li>{{ r }}</li> }
+                      </ul>
+                    }
+                    @if (p.plan; as pl) {
+                      <p class="pl-4 font-mono text-xs text-muted-foreground">
+                        Plan: {{ pl.depositSol }} SOL · {{ pl.bins }} bins · {{ pl.shape }} · bin step {{ pl.binStep }}@if (pl.mcap) { · MC {{ usdShort(pl.mcap) }} }@if (pl.tpPct !== undefined) { · TP +{{ pl.tpPct | number: '1.1-1' }}% }@if (pl.slPct !== undefined) { · SL {{ pl.slPct | number: '1.0-0' }}% }
+                      </p>
+                    }
+                    @if (logOutcomes(p.id); as outs) {
+                      @if (outs.length) {
+                        <div class="flex flex-wrap gap-x-4 gap-y-1 pl-4 font-mono text-xs">
+                          @for (o of outs; track o.h) {
+                            <span [title]="'Price ' + (o.returnPct | number: '1.1-1') + '%' + (o.netPct !== undefined ? ', net ' + (o.netPct | number: '1.1-1') + '% with fees' : '')">{{ mins(o.h) }} <span [class.text-hold]="(o.netPct ?? o.returnPct) > 0" [class.text-close]="(o.netPct ?? o.returnPct) < 0">{{ (o.netPct ?? o.returnPct) >= 0 ? '+' : '' }}{{ (o.netPct ?? o.returnPct) | number: '1.1-1' }}%</span></span>
+                          }
+                        </div>
+                      }
+                    }
+                    <p class="pl-4 text-xs text-muted-foreground">Older check: the full result wasn't saved.</p>
+                  }
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    <!-- The Pool check result: live, or a saved copy from the check log (savedAt set). -->
+    <ng-template #resultView let-raw let-savedAt="savedAt">
+      @let cr = asResult(raw);
+      <section hlmCard class="gap-4 py-5" [class.border-dashed]="savedAt">
+        @if (savedAt) { <p class="px-5 text-xs font-medium text-watch">As saved {{ when(savedAt) }} ({{ age(savedAt) }} ago). Not live.</p> }
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-5">
           <h2 class="text-xl font-semibold">{{ cr.name }}</h2>
           @if (cr.mcap !== undefined) { <span class="font-mono text-sm text-muted-foreground">MC {{ usdShort(cr.mcap) }}</span> }
@@ -806,7 +880,7 @@
           </details>
         </div>
       </section>
-    }
+    </ng-template>
     </div>
     <div hlmTabsContent="record" class="flex flex-col gap-4">
       @if (journal.where() === 'unavailable') {

@@ -278,6 +278,8 @@ export interface Prediction {
   /** Pool checks: the Quick (20 min) and Hold (1-4h) calls, and the reasons shown. */
   calls?: { quick: string; hold: string };
   reasons?: string[];
+  /** Pool checks since the check log: a compact copy of the result as shown (check-log.ts). */
+  snapshot?: import('./check-log').SavedResult;
   features: Features;
   price?: number;
   verdict: string;

@@ -151,6 +151,7 @@ export interface CheckRecordInput {
   reasons?: string[];
   plan?: import('./poolcheck').CheckPlan;
   pos?: PosModel;
+  snapshot?: import('./check-log').SavedResult;
 }
 
 /**
@@ -308,6 +309,7 @@ export class JournalService {
         plan: check?.plan,
         calls: check?.calls,
         reasons: check?.reasons,
+        snapshot: check?.snapshot,
         pos: check ? check.pos : models?.get(key),
       });
     }
