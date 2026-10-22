@@ -147,7 +147,7 @@
             @let res = tingResults().get(al.id);
             <li class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50" [title]="al.text">
               <span class="min-w-0 flex-1 truncate">@if (res?.symbol) { <b>{{ res!.symbol }}</b> } @else { {{ al.text.split('\n')[0] }} }@if (res?.held) { <span class="text-xs text-muted-foreground"> · you hold it</span> }</span>
-              @if (res?.call) { <span hlmBadge [variant]="res!.call === 'Go' ? 'default' : res!.call === 'Skip' ? 'destructive' : 'outline'">{{ labelOf(res!.call!) }}</span> }
+              @if (res?.call) { <span hlmBadge [variant]="verdictBadge(res!.call)">{{ labelOf(res!.call!) }}</span> }
               <span class="text-xs text-muted-foreground">{{ age(al.t) }}</span>
               @if (res?.pool) { <button hlmBtn variant="ghost" size="xs" type="button" (click)="checkTingAlert(res!.pool!)">Check</button> }
             </li>
@@ -232,7 +232,7 @@
     <div class="flex flex-wrap items-center gap-2">
       @for (v of ['All', 'Close', 'Watch', 'Hold']; track v) {
         <button hlmBtn size="sm" [variant]="filter() === v ? 'secondary' : 'ghost'" type="button" [attr.aria-pressed]="filter() === v" (click)="filter.set($any(v))">
-          {{ v }} <span class="font-mono tabular-nums text-muted-foreground">{{ v === 'All' ? assessments().length : $any(counts())[v] }}</span>
+          {{ v }} <span class="font-mono tabular-nums" [class.text-muted-foreground]="v === 'All'" [class.text-close]="v === 'Close'" [class.text-watch]="v === 'Watch'" [class.text-hold]="v === 'Hold'">{{ v === 'All' ? assessments().length : $any(counts())[v] }}</span>
         </button>
       }
       <span class="ml-auto font-mono text-sm text-muted-foreground">{{ usd(totalValue()) }} in open positions</span>
@@ -262,7 +262,7 @@
         @let row = tpByRow().get(rowId(a));
         @let m = momentum(a.pool, a.pace);
         @let open = expanded().has(rowId(a));
-        <article hlmCard class="gap-0 overflow-hidden py-0" [class.col-span-full]="open" [class.border-close]="a.verdict === 'Close'" [class.border-watch]="a.verdict === 'Watch'">
+        <article hlmCard class="gap-0 overflow-hidden border-l-4 py-0" [class.col-span-full]="open" [class.border-l-close]="a.verdict === 'Close'" [class.border-l-watch]="a.verdict === 'Watch'" [class.border-l-hold]="a.verdict === 'Hold'">
           <button type="button" class="flex w-full cursor-pointer flex-col gap-3 px-4 pt-4 pb-3 text-left" (click)="toggle(rowId(a))" [attr.aria-expanded]="open">
             <span class="flex items-start gap-3">
               <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-1">{{ a.verdict }}</span>
@@ -350,7 +350,7 @@
             <div class="flex flex-col gap-4 border-t px-4 py-4 text-sm">
               @if (liveByRow().get(rowId(a)); as lv) {
                 <div class="flex flex-wrap items-center gap-2">
-                  <span hlmBadge [variant]="lv.level === 'Stay' ? 'secondary' : lv.level === 'Close' || lv.level === 'Close soon' ? 'destructive' : 'outline'">{{ lv.level }}</span>
+                  <span hlmBadge [variant]="verdictBadge(lv.level)">{{ lv.level }}</span>
                   <span>{{ lv.reason }}</span>
                   @if (lv.trend) { <span class="font-mono text-xs">{{ lv.trend.text }}</span> }
                   <span class="text-xs text-muted-foreground">live volume · {{ secondsAgo(lv.at) }}s ago</span>
@@ -761,7 +761,7 @@
           </div>
           <div hlmTableContainer class="px-4">
             <table hlmTable>
-              <thead hlmTHead><tr hlmTr><th hlmTh>Call</th><th hlmTh class="text-right">Open</th><th hlmTh class="text-right">Wait</th><th hlmTh class="text-right">Don't open</th><th hlmTh>Judged on</th></tr></thead>
+              <thead hlmTHead><tr hlmTr><th hlmTh>Call</th><th hlmTh class="text-right text-hold">Open</th><th hlmTh class="text-right text-watch">Wait</th><th hlmTh class="text-right text-close">Don't open</th><th hlmTh>Judged on</th></tr></thead>
               <tbody hlmTBody>
                 <tr hlmTr>
                   <td hlmTd>Quick</td>

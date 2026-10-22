@@ -13,6 +13,10 @@ const badgeVariants = cva(
 				outline: 'border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground bg-input/20 dark:bg-input/30',
 				ghost: 'hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50',
 				link: 'text-primary underline-offset-4 hover:underline',
+				// Verdicts: Close / Watch / Hold (and their Pool check and live-volume equivalents).
+				close: 'bg-close-bg text-close',
+				watch: 'bg-watch-bg text-watch',
+				hold: 'bg-hold-bg text-hold',
 			},
 		},
 		defaultVariants: {

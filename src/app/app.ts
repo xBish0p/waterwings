@@ -310,8 +310,12 @@ export class App {
     this.alerts.set([]);
   }
 
-  protected verdictBadge(v: Verdict): BadgeVariants['variant'] {
-    return v === 'Close' ? 'destructive' : v === 'Watch' ? 'outline' : 'secondary';
+  /** The tone of any verdict-like word: red for Close / Don't open, amber for Watch / Wait, green for Hold / Open. */
+  protected tone(v: string | undefined): 'close' | 'watch' | 'hold' {
+    return v === 'Close' || v === 'Skip' || v === "Don't open" ? 'close' : v === 'Watch' || v === 'Close soon' || v === 'Caution' || v === 'Wait' ? 'watch' : 'hold';
+  }
+  protected verdictBadge(v: string | undefined): BadgeVariants['variant'] {
+    return this.tone(v);
   }
 
   /** The most important Close or Watch reason, shown under a collapsed position row. */

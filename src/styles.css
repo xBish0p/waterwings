@@ -28,14 +28,14 @@
   --muted-foreground: #6b6560;
   --accent: #e4f1f5;
   --accent-foreground: #0b6880;
-  --destructive: #c2412d;
+  --destructive: oklch(0.577 0.245 27.325);
   --border: #e7e5e4;
   --input: #e7e5e4;
   --ring: #0e7c99;
   --chart-1: #0e7c99;
-  --chart-2: #2f855a;
-  --chart-3: #b7791f;
-  --chart-4: #c2412d;
+  --chart-2: var(--verdict-hold);
+  --chart-3: var(--verdict-watch);
+  --chart-4: var(--verdict-close);
   --chart-5: #78716c;
   --sidebar: #ffffff;
   --sidebar-foreground: #1c1917;
@@ -45,13 +45,16 @@
   --sidebar-accent-foreground: #0b6880;
   --sidebar-border: #e7e5e4;
   --sidebar-ring: #0e7c99;
-  /* Verdict colours (Close / Watch / Hold), used by badges and alerts. */
-  --close: #c2412d;
-  --close-bg: #fbeae6;
-  --watch: #b7791f;
-  --watch-bg: #fbf1df;
-  --hold: #2f855a;
-  --hold-bg: #e5f4ec;
+  /*
+   * Verdict colours, from the palette: Close = spartan's destructive, Watch = Tailwind amber,
+   * Hold = Tailwind emerald. The -bg variants are the same colours, faded.
+   */
+  --verdict-close: var(--destructive);
+  --verdict-close-bg: color-mix(in oklch, var(--destructive) 12%, transparent);
+  --verdict-watch: var(--color-amber-700);
+  --verdict-watch-bg: color-mix(in oklch, var(--color-amber-500) 14%, transparent);
+  --verdict-hold: var(--color-emerald-700);
+  --verdict-hold-bg: color-mix(in oklch, var(--color-emerald-500) 14%, transparent);
 
 }
 
@@ -71,14 +74,14 @@
   --muted-foreground: #a8a29e;
   --accent: #15303a;
   --accent-foreground: #7fd3ea;
-  --destructive: #f0735e;
+  --destructive: oklch(0.704 0.191 22.216);
   --border: #292524;
   --input: #44403c;
   --ring: #3bb4d4;
   --chart-1: #3bb4d4;
-  --chart-2: #5cc28c;
-  --chart-3: #e6ad4f;
-  --chart-4: #f0735e;
+  --chart-2: var(--verdict-hold);
+  --chart-3: var(--verdict-watch);
+  --chart-4: var(--verdict-close);
   --chart-5: #a8a29e;
   --sidebar: #1c1917;
   --sidebar-foreground: #fafaf9;
@@ -88,22 +91,22 @@
   --sidebar-accent-foreground: #7fd3ea;
   --sidebar-border: #292524;
   --sidebar-ring: #3bb4d4;
-  --close: #f0735e;
-  --close-bg: #3a1d19;
-  --watch: #e6ad4f;
-  --watch-bg: #33280f;
-  --hold: #5cc28c;
-  --hold-bg: #133022;
+  --verdict-close: var(--destructive);
+  --verdict-close-bg: color-mix(in oklch, var(--destructive) 18%, transparent);
+  --verdict-watch: var(--color-amber-400);
+  --verdict-watch-bg: color-mix(in oklch, var(--color-amber-500) 16%, transparent);
+  --verdict-hold: var(--color-emerald-400);
+  --verdict-hold-bg: color-mix(in oklch, var(--color-emerald-500) 16%, transparent);
 }
 
 /* Verdict colours as Tailwind colours: text-close, bg-hold-bg, ... */
 @theme inline {
-  --color-close: var(--close);
-  --color-close-bg: var(--close-bg);
-  --color-watch: var(--watch);
-  --color-watch-bg: var(--watch-bg);
-  --color-hold: var(--hold);
-  --color-hold-bg: var(--hold-bg);
+  --color-close: var(--verdict-close);
+  --color-close-bg: var(--verdict-close-bg);
+  --color-watch: var(--verdict-watch);
+  --color-watch-bg: var(--verdict-watch-bg);
+  --color-hold: var(--verdict-hold);
+  --color-hold-bg: var(--verdict-hold-bg);
 }
 
 @layer base {
