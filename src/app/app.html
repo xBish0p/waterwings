@@ -381,6 +381,9 @@
 
             <span class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
               <span [title]="row?.sl?.basis ?? ''"><span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">SL</span>@if (row?.sl; as sl) { <span class="font-mono">{{ sl.pricePct | number: '1.0-0' }}%</span>@if (sl.mcap !== undefined) { <span class="text-muted-foreground"> · MC {{ usdShort(sl.mcap) }}</span> }<span class="text-muted-foreground"> · position {{ sl.positionPct | number: '1.0-0' }}%</span> } @else { <span class="text-muted-foreground">–</span> }</span>
+              @if (poolAgeOf(a); as pa) {
+                <span title="Time since Meteora created this pool (not how long you've been in it)"><span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Pool age</span><span class="font-mono" [class.text-watch]="pa.isNew">{{ age(a.pool!.createdAt) }}@if (pa.isNew) { · new }</span></span>
+              }
               <span><span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Shape</span>@if (row?.shapeReport; as sr) { {{ sr.current }}@if (sr.advice.switchTo) { <span class="text-hold"> → {{ sr.advice.switchTo }}</span> } } @else { <span class="text-muted-foreground">–</span> }</span>
             </span>
 

@@ -137,6 +137,13 @@ function rangeReasons(h: PoolHolding, t: Thresholds, since: number | undefined, 
   return [{ level: 'Watch', criterion: 'Range', text: `${which} out of range${side}${age}.` }];
 }
 
+/** The pool's own age (since Meteora created it), minutes, and whether it's new (under an hour). */
+export function poolAge(pool: PoolStats | undefined, now: number): { min: number; isNew: boolean } | undefined {
+  if (!pool?.createdAt || pool.createdAt > now) return undefined;
+  const min = (now - pool.createdAt) / 60_000;
+  return { min, isNew: min < 60 };
+}
+
 /** Minutes since the position (HawkFi: its run of rebalanced positions) was opened, if known. */
 export function positionAgeMin(h: PoolHolding, now: number): number | undefined {
   const since = h.runStart ?? h.openedAt;

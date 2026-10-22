@@ -1,4 +1,4 @@
-import { assess, momentum } from './advisor';
+import { assess, momentum, poolAge } from './advisor';
 import { toPace } from './candles.service';
 import { DEFAULT_THRESHOLDS, PoolHolding, PoolStats } from './models';
 
@@ -141,5 +141,20 @@ describe('fee APR watch', () => {
   it('keeps Close signals for a young position', () => {
     const h = holding({ openedAt: now - 4 * 60_000, positionsOutOfRange: ['a'] });
     expect(assess(h, undefined, [], DEFAULT_THRESHOLDS, now - 13 * 3_600_000, now).verdict).toBe('Close');
+  });
+});
+
+describe('poolAge', () => {
+  const now = 1_000_000_000_000;
+  const at = (createdAt?: number): PoolStats => ({ ...pool(0, 0), createdAt });
+
+  it('flags a pool under an hour old as new', () => {
+    expect(poolAge(at(now - 35 * 60_000), now)).toEqual({ min: 35, isNew: true });
+    expect(poolAge(at(now - 2 * 86_400_000), now)?.isNew).toBeFalse();
+  });
+
+  it('has nothing when the creation time is unknown', () => {
+    expect(poolAge(at(undefined), now)).toBeUndefined();
+    expect(poolAge(undefined, now)).toBeUndefined();
   });
 });

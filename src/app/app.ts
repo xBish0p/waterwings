@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
-import { assess, momentum, short, usd } from './advisor';
+import { assess, momentum, poolAge, short, usd } from './advisor';
 import { usdShort } from './poolcheck';
 import { Tier, tierOf } from './tier';
 import { AlertRow, AlertSource, addAlert } from './alerts';
@@ -1235,6 +1235,10 @@ export class App {
   });
   protected readonly savedResult = savedResult;
   protected readonly when = (t: number) => new Date(t).toLocaleString();
+  /** The card's pool age (Meteora's pool creation time), refreshed with the clock. */
+  protected poolAgeOf(a: Assessment): { min: number; isNew: boolean } | undefined {
+    return poolAge(a.pool, this.clock());
+  }
 
   private showLog(pool: string, mint: string | undefined): void {
     if (this.logFor()?.pool !== pool) this.logOpen.set(new Set());
