@@ -4,6 +4,7 @@ import { DecimalPipe } from '@angular/common';
 import { assess, momentum, short, usd } from './advisor';
 import { usdShort } from './poolcheck';
 import { Tier, tierOf } from './tier';
+import { AlertRow, AlertSource, addAlert } from './alerts';
 import { AlertKind, LiveCall, alertFor, liveCall, livePaceRatio, volumeTrend } from './monitor';
 import { Assessment, Thresholds, TrackedWallet, VolumePace, Verdict } from './models';
 import { CandlesService, LongHistory } from './candles.service';
@@ -279,8 +280,8 @@ export class App {
   }
 
   /**
-   * Alerts raised this session (Close, sell-offs, Ting opportunities), newest first. Repeats for the
-   * same position or token merge into one row; the earlier ones are kept in `earlier`, newest first.
+   * Alerts raised this session (Close, sell-offs, Ting opportunities), newest first. Repeats of the
+   * same alert within two minutes merge into one row (see addAlert).
    */
   protected readonly alerts = signal<AlertRow[]>([]);
   /** Rows whose earlier alerts are shown. */
@@ -288,7 +289,11 @@ export class App {
   /** Whether the alerts list is scrolled to its end (hides the fade). */
   protected readonly alertsAtEnd = signal(false);
   /** The newest alert per position (by row id), for the cards. */
-  protected readonly alertByRow = computed(() => new Map(this.alerts().map((a) => [a.key, a] as const)));
+  protected readonly alertByRow = computed(() => {
+    const m = new Map<string, AlertRow>();
+    for (const a of this.alerts()) if (!m.has(a.key)) m.set(a.key, a);
+    return m;
+  });
   private alertSeq = 0;
   /** Close alerts first, then the newest. */
   protected readonly sortedAlerts = computed(() =>
@@ -298,15 +303,9 @@ export class App {
 
   /** Adds an alert, merging repeats for the same position or token into one row with a count. */
   private pushAlert(key: string, t: number, kind: AlertKind, title: string, body: string, source?: AlertSource): void {
-    this.alerts.update((list) => {
-      const prev = list.find((a) => a.key === key);
-      const rest = list.filter((a) => a.key !== key);
-      // A Close stays a Close until dismissed, even if a milder repeat follows.
-      const k = prev?.kind === 'close' && kind !== 'close' ? prev.kind : kind;
-      const earlier = prev ? [{ t: prev.t, kind: prev.latestKind, title: prev.title, body: prev.body, source: prev.source }, ...prev.earlier].slice(0, 20) : [];
-      return [{ id: ++this.alertSeq, key, t, kind: k, latestKind: kind, title, body, source, count: (prev?.count ?? 0) + 1, earlier }, ...rest].slice(0, 50);
-    });
+    this.alerts.update((list) => addAlert(list, ++this.alertSeq, key, { t, kind, title, body, source }));
   }
+
 
   /** The chip for an alert: where it came from for sell-offs and Ting, otherwise what it means. */
   protected alertLabel(kind: AlertKind, source?: AlertSource): string {
@@ -1661,27 +1660,6 @@ export class App {
     new Notification(title, { body });
     if (this.settings.thresholds().alertSound) beep(kind === 'close' || kind === 'close-soon' ? 440 : kind === 'returning' ? 880 : 660);
   }
-}
-
-/** Where an alert came from, when that says more than its kind. */
-type AlertSource = 'sell-off' | 'ting';
-
-interface AlertEntry {
-  t: number;
-  kind: AlertKind;
-  title: string;
-  body: string;
-  source?: AlertSource;
-}
-
-/** One row of the alerts box: the newest alert for a key, its strongest kind and the earlier ones. */
-interface AlertRow extends AlertEntry {
-  id: number;
-  key: string;
-  /** The newest alert's own kind (`kind` stays Close once a Close was raised). */
-  latestKind: AlertKind;
-  count: number;
-  earlier: AlertEntry[];
 }
 
 /** Recent drift (last 30 minutes) as log price change per minute. */
