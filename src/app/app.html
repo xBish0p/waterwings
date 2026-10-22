@@ -905,6 +905,15 @@
           </div>
           <span class="text-xs text-muted-foreground">System follows your computer's light or dark setting.</span>
         </div>
+        <div class="flex flex-wrap items-center gap-3 px-4">
+          <label hlmLabel for="base-color" class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Base colour</label>
+          <hlm-native-select selectId="base-color" class="w-36" [value]="baseColor()" (valueChange)="setBaseColor($event)">
+            @for (c of baseColors; track c) {
+              <option hlmNativeSelectOption [value]="c">{{ c[0].toUpperCase() + c.slice(1) }}</option>
+            }
+          </hlm-native-select>
+          <span class="text-xs text-muted-foreground">spartan's neutral greys for the page, cards and borders. The cyan accent and verdict colours stay the same.</span>
+        </div>
       </section>
 
       <section hlmCard class="gap-3 py-4">

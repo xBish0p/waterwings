@@ -29,6 +29,7 @@ import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmLabel } from '@spartan-ng/helm/label';
+import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HoldersService } from './holders.service';
 import { SolPrice } from './sol-price';
 import { GROUP_LABEL } from './exitwatch';
@@ -44,7 +45,7 @@ interface WalletError {
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, DecimalPipe, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel],
+  imports: [FormsModule, DecimalPipe, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
 })
@@ -310,6 +311,30 @@ export class App {
     }
   }
 
+  private readonly baseKey = 'lp-close-advisor-base';
+  /** spartan's base colours: the neutral greys of the page, cards and borders. */
+  protected readonly baseColors = ['stone', 'slate', 'zinc', 'neutral', 'gray'] as const;
+  protected readonly baseColor = signal<BaseColor>(this.loadBaseColor());
+
+  private loadBaseColor(): BaseColor {
+    try {
+      const b = localStorage.getItem(this.baseKey);
+      return this.baseColors.find((c) => c === b) ?? 'stone';
+    } catch {
+      return 'stone';
+    }
+  }
+
+  setBaseColor(b: string | null | undefined): void {
+    const c = this.baseColors.find((x) => x === b) ?? 'stone';
+    this.baseColor.set(c);
+    try {
+      localStorage.setItem(this.baseKey, c);
+    } catch {
+      // Remembered for this session only.
+    }
+  }
+
   private readonly tabKey = 'lp-close-advisor-tab';
   protected readonly tab = signal<string>(this.loadTab());
 
@@ -552,6 +577,12 @@ export class App {
       document.documentElement.classList.toggle('dark', t === 'dark' || (t === 'system' && darkQuery.matches));
     };
     effect(applyTheme);
+    // Base colour: a data-base attribute on <html> picks the token set in styles.css (Stone has none).
+    effect(() => {
+      const b = this.baseColor();
+      if (b === 'stone') document.documentElement.removeAttribute('data-base');
+      else document.documentElement.setAttribute('data-base', b);
+    });
     darkQuery.addEventListener('change', applyTheme);
     destroyRef.onDestroy(() => darkQuery.removeEventListener('change', applyTheme));
     const clockTimer = setInterval(() => this.clock.set(Date.now()), 30_000);
@@ -1714,6 +1745,8 @@ export class App {
     if (this.settings.thresholds().alertSound) beep(kind === 'close' || kind === 'close-soon' ? 440 : kind === 'returning' ? 880 : 660);
   }
 }
+
+type BaseColor = 'stone' | 'slate' | 'zinc' | 'neutral' | 'gray';
 
 /** Recent drift (last 30 minutes) as log price change per minute. */
 function trendPerMin(pace: VolumePace): number {

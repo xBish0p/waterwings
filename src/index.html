@@ -13,6 +13,11 @@
       try { t = localStorage.getItem('lp-close-advisor-theme') || 'dark'; } catch (e) {}
       var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.classList.toggle('dark', dark);
+      // Base colour (Settings): Stone by default, else spartan's slate / zinc / neutral / gray.
+      try {
+        var b = localStorage.getItem('lp-close-advisor-base');
+        if (b === 'slate' || b === 'zinc' || b === 'neutral' || b === 'gray') document.documentElement.setAttribute('data-base', b);
+      } catch (e) {}
     })();
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
