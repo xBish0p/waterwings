@@ -184,6 +184,44 @@ export class App {
     const level = ((perBar * (p.normal ?? 1)) / this.sparkMax(p.spark)) * 100;
     return level > 0 && level <= 100 ? level : undefined;
   }
+  /**
+   * Places the range bar's parts as % of its width: the range, the price (0%) and the SL, on a
+   * scale that fits all three with a little room at each end.
+   */
+  protected rangeBar(rg: { lowPct: number; highPct: number }, slPct?: number): { lo: number; hi: number; price: number; sl?: number } {
+    const min = Math.min(rg.lowPct, slPct ?? rg.lowPct, 0);
+    const max = Math.max(rg.highPct, 0);
+    const pad = Math.max((max - min) * 0.06, 0.5);
+    const at = (x: number) => ((x - min + pad) / (max - min + 2 * pad)) * 100;
+    return { lo: at(rg.lowPct), hi: at(rg.highPct), price: at(0), sl: slPct === undefined ? undefined : at(slPct) };
+  }
+
+  /**
+   * The facts the recovery outlook is built from, in one line and without its label: time out of
+   * range (or in range), 1h buy/sell and the lows. The move to re-enter or to the bottom edge is on
+   * the range bar just above.
+   */
+  protected facts(a: Assessment): string | undefined {
+    const h = a.holding;
+    const parts: string[] = [];
+    const out = h.positionsOutOfRange.length;
+    if (out && out === h.positions.length) {
+      const since = this.settings.outOfRangeSince();
+      const seen = h.positionsOutOfRange.map((p) => since[p]).filter((x): x is number => x !== undefined);
+      parts.push(seen.length ? `out of range ${this.age(Math.min(...seen))}` : 'out of range');
+    } else if (out) {
+      parts.push(`${out}/${h.positions.length} out of range`);
+    } else {
+      parts.push('in range');
+    }
+    const signal = (name: string) => a.outlook?.signals.find((s) => s.name === name)?.value;
+    const bs = signal('Buy/sell 1h');
+    if (bs) parts.push(`buy/sell ${bs}`);
+    const lows = signal('Lows');
+    if (lows) parts.push(lows.replace(' (basing)', ''));
+    return parts.length > 1 || out ? parts.join(' · ') : undefined;
+  }
+
   /** The holders line under a card: 1h holder change and net buyers, from the outlook signals. */
   protected holderTrend(a: Assessment): string | undefined {
     const sig = (name: string) => a.outlook?.signals.find((s) => s.name.startsWith(name))?.value;

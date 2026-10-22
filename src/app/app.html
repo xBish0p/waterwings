@@ -323,33 +323,45 @@
             </span>
 
             <span class="flex items-end gap-4">
+              <!-- Range: where the price sits in the position's bins, with the % to each edge and the SL. -->
+              <span class="flex min-w-0 flex-1 flex-col gap-1">
+                <span class="flex items-baseline justify-between text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Range <span class="font-mono normal-case tracking-normal" [class.text-close]="h.positionsOutOfRange.length">{{ h.positions.length - h.positionsOutOfRange.length }}/{{ h.positions.length }} in</span></span>
+                @if (row?.range; as rg) {
+                  @let inRange = rg.lowPct <= 0 && rg.highPct >= 0;
+                  @let bar = rangeBar(rg, row?.sl?.pricePct);
+                  <span class="relative my-1 h-3 rounded-full bg-muted" [title]="'Range ' + (rg.lowPct | number: '1.0-0') + '% to +' + (rg.highPct | number: '1.0-0') + '% from the price'">
+                    <i class="absolute top-0 block h-3 rounded-full opacity-50" [class.bg-hold]="inRange" [class.bg-close]="!inRange" [style.left.%]="bar.lo" [style.width.%]="bar.hi - bar.lo"></i>
+                    @if (bar.sl !== undefined) { <i class="absolute -top-1 block h-5 w-0.5 bg-close" [style.left.%]="bar.sl" [title]="'SL ' + (row!.sl!.pricePct | number: '1.0-0') + '%'"></i> }
+                    <i class="absolute -top-1.5 block h-6 w-1 -translate-x-1/2 rounded-full bg-foreground" [style.left.%]="bar.price" title="Price now"></i>
+                  </span>
+                  <span class="flex justify-between gap-2 font-mono text-xs text-muted-foreground">
+                    @if (inRange) {
+                      <span>{{ rg.lowPct | number: '1.0-0' }}% to bottom</span>
+                      @if (row?.sl; as sl) { <span class="whitespace-nowrap text-close">SL {{ sl.pricePct | number: '1.0-0' }}%</span> }
+                      <span>+{{ rg.highPct | number: '1.0-0' }}% to top</span>
+                    } @else {
+                      <span class="truncate text-close" [title]="'Price ' + (rg.highPct < 0 ? 'above' : 'below') + ' the range'">{{ rg.lowPct > 0 ? '+' : '' }}{{ (rg.highPct < 0 ? rg.highPct : rg.lowPct) | number: '1.0-0' }}% to re-enter</span>
+                      @if (row?.sl; as sl) { <span class="whitespace-nowrap text-close">SL {{ sl.pricePct | number: '1.0-0' }}%</span> }
+                    }
+                  </span>
+                } @else {
+                  <span class="text-xs text-muted-foreground">–</span>
+                }
+              </span>
               <!-- Volume over the last hour, with the time-of-day normal as a faint line. -->
               @if (a.pace; as p) {
-                <span class="relative flex h-10 flex-1 items-end gap-px" aria-hidden="true">
+                <span class="relative flex h-8 w-32 shrink-0 items-end gap-px" aria-hidden="true">
                   @for (v of p.spark; track $index) {
                     <i class="block flex-1 rounded-t-sm bg-primary/60" [style.height.%]="(v / sparkMax(p.spark)) * 100"></i>
                   }
                   @if (sparkNormal(p); as n) { <i class="absolute inset-x-0 block border-t border-dashed border-muted-foreground/50" [style.bottom.%]="n"></i> }
                 </span>
-              } @else { <span class="flex-1"></span> }
-              <span class="flex w-36 flex-col gap-1">
-                <span class="flex items-baseline justify-between text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Range <span class="font-mono normal-case tracking-normal" [class.text-close]="h.positionsOutOfRange.length">{{ h.positions.length - h.positionsOutOfRange.length }}/{{ h.positions.length }} in</span></span>
-                @if (row?.range; as rg) {
-                  @let inRange = rg.lowPct <= 0 && rg.highPct >= 0;
-                  <span class="relative h-2 rounded-full bg-muted" [title]="'Range ' + (rg.lowPct | number: '1.0-0') + '% to +' + (rg.highPct | number: '1.0-0') + '% from the price'">
-                    @if (inRange) {
-                      <i class="absolute top-0 block h-2 rounded-full bg-hold/50" [style.left.%]="0" [style.width.%]="100"></i>
-                      <i class="absolute -top-0.5 block h-3 w-0.5 bg-foreground" [style.left.%]="(-rg.lowPct / (rg.highPct - rg.lowPct)) * 100"></i>
-                    } @else {
-                      <i class="absolute top-0 block h-2 w-full rounded-full bg-close/40"></i>
-                    }
-                  </span>
-                  <span class="flex justify-between font-mono text-[11px] text-muted-foreground">
-                    @if (inRange) { <span>{{ rg.lowPct | number: '1.0-0' }}%</span><span>+{{ rg.highPct | number: '1.0-0' }}%</span> } @else { <span class="text-close">price {{ rg.highPct < 0 ? 'above' : 'below' }} range</span> }
-                  </span>
-                }
-              </span>
+              }
             </span>
+
+            @if (facts(a); as f) {
+              <span class="truncate text-xs text-muted-foreground" [title]="f">{{ f }}</span>
+            }
 
             <span class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
               <span [title]="row?.sl?.basis ?? ''"><span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">SL</span>@if (row?.sl; as sl) { <span class="font-mono">{{ sl.pricePct | number: '1.0-0' }}%</span>@if (sl.mcap !== undefined) { <span class="text-muted-foreground"> · MC {{ usdShort(sl.mcap) }}</span> }<span class="text-muted-foreground"> · position {{ sl.positionPct | number: '1.0-0' }}%</span> } @else { <span class="text-muted-foreground">–</span> }</span>
