@@ -208,24 +208,42 @@
         <div class="flex items-center gap-2 px-4">
           <button type="button" class="flex items-center gap-1.5" (click)="alertsCollapsed.set(!alertsCollapsed())" [attr.aria-expanded]="!alertsCollapsed()">
             <svg aria-hidden="true" class="size-3.5 text-muted-foreground transition-transform" [class.-rotate-90]="alertsCollapsed()" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg>
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Alerts · {{ alerts().length }}</h2>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Alerts · {{ alerts().length }}@if (alerts().length > 3 && !alertsCollapsed()) { <span class="normal-case tracking-normal"> · scroll for {{ alerts().length - 3 }} more</span> }</h2>
           </button>
           <span class="flex-1"></span>
           <button hlmBtn variant="link" size="sm" type="button" (click)="dismissAlerts()">Clear all</button>
         </div>
         @if (!alertsCollapsed()) {
-          <!-- Five rows, then the list scrolls inside the box. -->
-          <ul class="flex max-h-[14.5rem] flex-col gap-1.5 overflow-y-auto px-4">
+          <!-- Three rows, then the list scrolls inside the box; a fade shows there is more below. -->
+          <div class="relative">
+          <ul #alertList class="flex max-h-[7.75rem] flex-col gap-1.5 overflow-y-auto overscroll-contain px-4" (scroll)="onAlertsScroll(alertList)">
             @for (al of sortedAlerts(); track al.id) {
-              <li class="flex shrink-0 items-center gap-3 rounded-md px-3 py-2 text-sm" [class.bg-close-bg]="al.kind === 'close'" [class.bg-watch-bg]="al.kind !== 'close'" [title]="al.title + (al.body ? ' · ' + al.body : '')">
-                <span class="font-semibold" [class.text-close]="al.kind === 'close'" [class.text-watch]="al.kind !== 'close'">{{ alertLabel(al.kind) }}</span>
+              @let tone = alertTone(al.kind);
+              <li class="flex shrink-0 items-center gap-3 rounded-md px-3 py-2 text-sm" [class.bg-close-bg]="tone === 'close'" [class.bg-watch-bg]="tone === 'watch'" [class.bg-hold-bg]="tone === 'hold'" [title]="al.title + (al.body ? ' · ' + al.body : '')">
+                <span class="font-semibold" [class.text-close]="tone === 'close'" [class.text-watch]="tone === 'watch'" [class.text-hold]="tone === 'hold'">{{ alertLabel(al.kind, al.source) }}</span>
                 <span class="min-w-0 flex-1 truncate"><b>{{ al.title }}</b>@if (al.body) { · {{ al.body }} }</span>
-                @if (al.count > 1) { <span hlmBadge variant="outline" [title]="al.count + ' alerts for this, newest shown'">×{{ al.count }}</span> }
+                @if (al.count > 1) {
+                  <button hlmBadge variant="outline" type="button" class="cursor-pointer" (click)="toggleAlertHistory(al.id)" [attr.aria-expanded]="alertsOpen().has(al.id)" [title]="alertsOpen().has(al.id) ? 'Hide the earlier alerts' : (al.count > 2 ? 'Show the ' + (al.count - 1) + ' earlier alerts' : 'Show the earlier alert')">×{{ al.count }}</button>
+                }
                 <span class="whitespace-nowrap text-xs text-muted-foreground">{{ age(al.t) }}</span>
                 <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="dismissAlert(al.id)" aria-label="Dismiss">×</button>
               </li>
+              @if (alertsOpen().has(al.id)) {
+                @for (e of al.earlier; track $index) {
+                  @let et = alertTone(e.kind);
+                  <li class="ml-6 flex shrink-0 items-center gap-3 rounded-md border px-3 py-1.5 text-xs" [title]="e.title + (e.body ? ' · ' + e.body : '')">
+                    <span class="font-semibold" [class.text-close]="et === 'close'" [class.text-watch]="et === 'watch'" [class.text-hold]="et === 'hold'">{{ alertLabel(e.kind, e.source) }}</span>
+                    <span class="min-w-0 flex-1 truncate"><b>{{ e.title }}</b>@if (e.body) { · {{ e.body }} }</span>
+                    <span class="whitespace-nowrap text-muted-foreground">{{ age(e.t) }}</span>
+                  </li>
+                }
+              }
             }
           </ul>
+          @if (alerts().length > 3 && !alertsAtEnd()) {
+            <div aria-hidden="true" class="pointer-events-none absolute inset-x-4 bottom-0 h-8 bg-gradient-to-t from-card to-transparent"></div>
+          }
+          </div>
         }
       </section>
     }
@@ -340,6 +358,14 @@
 
             @if (a.verdict !== 'Hold' && headline(a); as line) {
               <span class="line-clamp-2 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'" [title]="line">{{ line }}</span>
+            }
+            @if (cardAlert(rowId(a)); as al) {
+              @let tone = alertTone(al.latestKind);
+              <span class="flex items-center gap-2 text-xs" [title]="al.title + (al.body ? ' · ' + al.body : '')">
+                <span hlmBadge [variant]="tone">{{ alertLabel(al.latestKind, al.source) }}</span>
+                <span class="min-w-0 flex-1 truncate">{{ al.body || al.title }}</span>
+                <span class="whitespace-nowrap text-muted-foreground">{{ age(al.t) }}</span>
+              </span>
             }
             @if (holderTrend(a); as ht) {
               <span class="border-t pt-2 text-xs text-muted-foreground">{{ ht }}</span>

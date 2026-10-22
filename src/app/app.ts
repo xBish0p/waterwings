@@ -278,8 +278,17 @@ export class App {
     }
   }
 
-  /** Alerts raised this session (Close, sell-offs, Ting opportunities), newest first. */
-  protected readonly alerts = signal<{ id: number; key: string; t: number; kind: AlertKind; title: string; body: string; count: number }[]>([]);
+  /**
+   * Alerts raised this session (Close, sell-offs, Ting opportunities), newest first. Repeats for the
+   * same position or token merge into one row; the earlier ones are kept in `earlier`, newest first.
+   */
+  protected readonly alerts = signal<AlertRow[]>([]);
+  /** Rows whose earlier alerts are shown. */
+  protected readonly alertsOpen = signal<ReadonlySet<number>>(new Set());
+  /** Whether the alerts list is scrolled to its end (hides the fade). */
+  protected readonly alertsAtEnd = signal(false);
+  /** The newest alert per position (by row id), for the cards. */
+  protected readonly alertByRow = computed(() => new Map(this.alerts().map((a) => [a.key, a] as const)));
   private alertSeq = 0;
   /** Close alerts first, then the newest. */
   protected readonly sortedAlerts = computed(() =>
@@ -288,18 +297,45 @@ export class App {
   protected readonly alertsCollapsed = signal(false);
 
   /** Adds an alert, merging repeats for the same position or token into one row with a count. */
-  private pushAlert(key: string, t: number, kind: AlertKind, title: string, body: string): void {
+  private pushAlert(key: string, t: number, kind: AlertKind, title: string, body: string, source?: AlertSource): void {
     this.alerts.update((list) => {
       const prev = list.find((a) => a.key === key);
       const rest = list.filter((a) => a.key !== key);
       // A Close stays a Close until dismissed, even if a milder repeat follows.
       const k = prev?.kind === 'close' && kind !== 'close' ? prev.kind : kind;
-      return [{ id: ++this.alertSeq, key, t, kind: k, title, body, count: (prev?.count ?? 0) + 1 }, ...rest].slice(0, 50);
+      const earlier = prev ? [{ t: prev.t, kind: prev.latestKind, title: prev.title, body: prev.body, source: prev.source }, ...prev.earlier].slice(0, 20) : [];
+      return [{ id: ++this.alertSeq, key, t, kind: k, latestKind: kind, title, body, source, count: (prev?.count ?? 0) + 1, earlier }, ...rest].slice(0, 50);
     });
   }
 
-  protected alertLabel(kind: AlertKind): string {
+  /** The chip for an alert: where it came from for sell-offs and Ting, otherwise what it means. */
+  protected alertLabel(kind: AlertKind, source?: AlertSource): string {
+    if (source === 'sell-off') return 'Sell-off';
+    if (source === 'ting') return 'Ting';
     return kind === 'close' ? 'Close' : kind === 'close-soon' ? 'Close soon' : kind === 'returning' ? 'Opportunity' : 'Fading';
+  }
+
+  /** Close is red, warnings amber, opportunities green. */
+  protected alertTone(kind: AlertKind): 'close' | 'watch' | 'hold' {
+    return kind === 'close' ? 'close' : kind === 'returning' ? 'hold' : 'watch';
+  }
+
+  /** A position's latest alert, if it is under an hour old. */
+  protected cardAlert(rowId: string): AlertRow | undefined {
+    const al = this.alertByRow().get(rowId);
+    return al && this.clock() - al.t < 60 * 60_000 ? al : undefined;
+  }
+
+  toggleAlertHistory(id: number): void {
+    this.alertsOpen.update((s) => {
+      const next = new Set(s);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  onAlertsScroll(el: HTMLElement): void {
+    this.alertsAtEnd.set(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
   }
 
   dismissAlert(id: number): void {
@@ -1013,7 +1049,7 @@ export class App {
       }
       set({ pool: target.address, symbol: `${target.tokenX}-${target.tokenY}`, call: v.call, held });
       if (v.call === 'Go') {
-        this.notify(`ting:${key}`, 'returning', `Ting: ${target.tokenX}-${target.tokenY} looks like an Open`, `${v.reasons[0] ?? ''}${held ? ' (you already hold this token)' : ''}`);
+        this.notify(`ting:${key}`, 'returning', `Ting: ${target.tokenX}-${target.tokenY} looks like an Open`, `${v.reasons[0] ?? ''}${held ? ' (you already hold this token)' : ''}`, 'ting');
       }
     } catch (e: any) {
       set({ note: `Couldn't check this alert: ${e?.message ?? e}` });
@@ -1467,8 +1503,8 @@ export class App {
         if (x.level === this.exitLevels.get(key)) continue;
         this.exitLevels.set(key, x.level);
         const pair = `${a.holding.tokenX}-${a.holding.tokenY}`;
-        if (x.level === 'close') this.notify(key, 'close', `${GROUP_LABEL[x.kind]} selling: ${pair}`, x.text);
-        else if (x.level === 'watch') this.notify(key, 'close-soon', `${GROUP_LABEL[x.kind]} starting to sell: ${pair}`, x.text);
+        if (x.level === 'close') this.notify(key, 'close', `${GROUP_LABEL[x.kind]} selling: ${pair}`, x.text, 'sell-off');
+        else if (x.level === 'watch') this.notify(key, 'close-soon', `${GROUP_LABEL[x.kind]} starting to sell: ${pair}`, x.text, 'sell-off');
       }
     }
     this.reassess();
@@ -1615,16 +1651,37 @@ export class App {
   }
 
   /** Desktop notification (and optional sound), at most once per position and kind per 5 minutes. */
-  private notify(rowId: string, kind: AlertKind, title: string, body: string): void {
+  private notify(rowId: string, kind: AlertKind, title: string, body: string, source?: AlertSource): void {
     const key = `${rowId}|${kind}`;
     const now = Date.now();
     if (now - (this.lastAlert.get(key) ?? 0) < 5 * 60_000) return;
     this.lastAlert.set(key, now);
-    this.pushAlert(rowId.split('|')[0], now, kind, title, body);
+    this.pushAlert(rowId.split('|')[0], now, kind, title, body, source);
     if (!this.alertsOn()) return;
     new Notification(title, { body });
     if (this.settings.thresholds().alertSound) beep(kind === 'close' || kind === 'close-soon' ? 440 : kind === 'returning' ? 880 : 660);
   }
+}
+
+/** Where an alert came from, when that says more than its kind. */
+type AlertSource = 'sell-off' | 'ting';
+
+interface AlertEntry {
+  t: number;
+  kind: AlertKind;
+  title: string;
+  body: string;
+  source?: AlertSource;
+}
+
+/** One row of the alerts box: the newest alert for a key, its strongest kind and the earlier ones. */
+interface AlertRow extends AlertEntry {
+  id: number;
+  key: string;
+  /** The newest alert's own kind (`kind` stays Close once a Close was raised). */
+  latestKind: AlertKind;
+  count: number;
+  earlier: AlertEntry[];
 }
 
 /** Recent drift (last 30 minutes) as log price change per minute. */
