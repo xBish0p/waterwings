@@ -74,7 +74,7 @@ export function assess(
   const reasons: Reason[] = [
     ...volumeReasons(pool, pace, t, outlook, tokenVolume, planned),
     ...rangeReasons(holding, t, outOfRangeSince, now, outlook),
-    ...feeReasons(holding, t),
+    ...feeReasons(holding, pool, t, now),
     ...poolReasons(pool),
     ...risks.flatMap((r) => riskReasons(r, t, outlook)),
     ...bookkeepingReasons(holding),
@@ -137,11 +137,32 @@ function rangeReasons(h: PoolHolding, t: Thresholds, since: number | undefined, 
   return [{ level: 'Watch', criterion: 'Range', text: `${which} out of range${side}${age}.` }];
 }
 
-function feeReasons(h: PoolHolding, t: Thresholds): Reason[] {
+/** Minutes since the position (HawkFi: its run of rebalanced positions) was opened, if known. */
+export function positionAgeMin(h: PoolHolding, now: number): number | undefined {
+  const since = h.runStart ?? h.openedAt;
+  return since === undefined ? undefined : (now - since) / 60_000;
+}
+
+/**
+ * The fee APR to judge a position on, or undefined when it's too early to say. The pool's own fees
+ * vs TVL over 24h when the pool is known (a lower bound while the pool is under a day old, so only
+ * trusted when it clears the bar); otherwise the position's own 24h figure, once it has lived a day.
+ */
+export function feeApr(h: PoolHolding, pool: PoolStats | undefined, t: Thresholds, now: number): { apr: number; from: 'pool' | 'position' } | undefined {
+  if (pool && pool.feeTvl['24h'] > 0) {
+    const apr = pool.feeTvl['24h'] * 365;
+    const poolAgeH = pool.createdAt ? (now - pool.createdAt) / 3_600_000 : undefined;
+    if (poolAgeH !== undefined && poolAgeH < 24 && apr < t.minFeeApr) return undefined;
+    return { apr, from: 'pool' };
+  }
+  const age = positionAgeMin(h, now);
+  return age !== undefined && age >= 24 * 60 ? { apr: h.feePerTvl24h * 365, from: 'position' } : undefined;
+}
+
+function feeReasons(h: PoolHolding, pool: PoolStats | undefined, t: Thresholds, now: number): Reason[] {
   if (h.balancesUsd <= 0) return [];
   // feePerTvl24h is a percentage of TVL earned in fees over the last 24h.
   const dailyFeesUsd = (h.feePerTvl24h / 100) * h.balancesUsd;
-  const apr = h.feePerTvl24h * 365;
   const reasons: Reason[] = [];
   // HawkFi holdings: Meteora's PnL is wrong for them (HawkFi rebalances into new positions), so
   // it stays out of the verdict. PnL is read on the HawkFi dashboard instead.
@@ -155,8 +176,12 @@ function feeReasons(h: PoolHolding, t: Thresholds): Reason[] {
         : { level: 'Watch', criterion: 'Fees vs IL', text: `${loss}. Fees recover it in about ${recover}.` },
     );
   }
-  if (apr < t.minFeeApr) {
-    reasons.push({ level: 'Watch', criterion: 'Fees vs IL', text: `Your fee APR over 24h is only ${apr.toFixed(1)}%.` });
+  // Not on a position younger than minAlertAgeMin (or of unknown age): its fees haven't had time.
+  const age = positionAgeMin(h, now);
+  const fee = age !== undefined && age >= t.minAlertAgeMin ? feeApr(h, pool, t, now) : undefined;
+  if (fee && fee.apr < t.minFeeApr) {
+    const what = fee.from === 'pool' ? "The pool's fee APR over 24h" : 'Your fee APR over 24h';
+    reasons.push({ level: 'Watch', criterion: 'Fees vs IL', text: `${what} is only ${fee.apr.toFixed(1)}%.` });
   }
   return reasons;
 }

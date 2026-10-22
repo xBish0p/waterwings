@@ -74,6 +74,8 @@ export interface LiveCall {
   trend?: VolumeTrend;
   /** Recent pace vs the 30-minute baseline (1 = same). */
   paceRatio?: number;
+  /** What the level rests on: live volume, or the last full check's reasons. */
+  cause?: 'volume' | 'check';
 }
 
 /** What, besides volume, says the token is still going down (mirrors the card's rule). */
@@ -91,7 +93,7 @@ function confirmations(o: RecoveryOutlook | undefined): string[] {
  * `paceRatio` is the live recent-vs-baseline volume pace (from the fast check's candles). The card's
  * own verdict and recovery outlook come from the last full check.
  */
-export function liveCall(a: Assessment, paceRatio: number | undefined, trend: VolumeTrend | undefined, t: Thresholds): LiveCall {
+export function liveCall(a: Assessment, paceRatio: number | undefined, trend: VolumeTrend | undefined, t: Thresholds, now = Date.now()): LiveCall {
   const o = a.outlook;
   const drop = paceRatio === undefined ? 0 : (1 - paceRatio) * 100;
   const pace = paceRatio === undefined ? '' : `last 5 min at ${Math.round(paceRatio * 100)}% of the 30-min pace`;
@@ -108,18 +110,21 @@ export function liveCall(a: Assessment, paceRatio: number | undefined, trend: Vo
     }
     return { ...base, level: 'Watch', reason: `Volume leaving (${pace}), but the recovery outlook is Likely (${o.score}/100).` };
   }
-  if (paceRatio !== undefined && drop >= t.volumeFadeWatchPct) {
-    return { ...base, level: 'Watch', reason: `Volume fading (${pace}).` };
+  // A position younger than minAlertAgeMin gets no fading heads-up yet (Close signals above still apply).
+  const since = a.holding.runStart ?? a.holding.openedAt;
+  const young = since !== undefined && now - since < t.minAlertAgeMin * 60_000;
+  if (paceRatio !== undefined && drop >= t.volumeFadeWatchPct && !young) {
+    return { ...base, level: 'Watch', cause: 'volume', reason: `Volume fading (${pace}).` };
   }
   if (a.verdict === 'Watch') {
     const why = a.reasons.find((r) => r.level === 'Watch')?.text ?? 'watch signals on the last full check';
-    return { ...base, level: 'Watch', reason: why };
+    return { ...base, level: 'Watch', cause: 'check', reason: why };
   }
   return { ...base, level: 'Stay', reason: pace ? `Volume holding up (${pace}).` : 'Nothing flagged.' };
 }
 
 /** Kinds of live alert, each with its own cooldown per position. */
-export type AlertKind = 'fading' | 'close-soon' | 'close' | 'returning';
+export type AlertKind = 'fading' | 'watch' | 'close-soon' | 'close' | 'returning';
 
 export interface AlertDecision {
   kind: AlertKind;
@@ -138,6 +143,8 @@ export function alertFor(name: string, prev: LiveCall | undefined, next: LiveCal
   if (now > was) {
     if (next.level === 'Close') return { kind: 'close', title: `Close ${name}`, body: next.reason };
     if (next.level === 'Close soon') return { kind: 'close-soon', title: `Close soon: ${name}`, body: next.reason };
+    // Titled by its cause: a Watch from the last full check isn't "volume fading".
+    if (next.cause === 'check') return { kind: 'watch', title: `Watch: ${name}`, body: next.reason };
     return { kind: 'fading', title: `Volume fading: ${name}`, body: `${next.reason}${next.trend ? ` ${cap(next.trend.text)}.` : ''}` };
   }
   if (prev && now < was && next.trend && next.trend.ratio >= 1.5) {

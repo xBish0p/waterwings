@@ -61,4 +61,23 @@ describe('live pace', () => {
     const p = { ...pace(100, 50, 5), candles: Array.from({ length: 40 }, (_, i) => ({ t: END - (39 - i) * 60, volume: i >= 35 ? 50 : 100 })) };
     expect(livePaceRatio(p)).toBeCloseTo(0.5, 6);
   });
+
+  it('titles a Watch from the last full check as Watch, not volume fading', () => {
+    const steady = volumeTrend(pace(100, 100));
+    const call = liveCall(card('Watch'), 1, steady, t);
+    expect(call.cause).toBe('check');
+    const al = alertFor('A-SOL', liveCall(card('Hold'), 1, steady, t), call)!;
+    expect(al.kind).toBe('watch');
+    expect(al.title).toBe('Watch: A-SOL');
+    expect(al.title).not.toContain('fading');
+  });
+
+  it('gives a position younger than the minimum age no fading heads-up, but still Close signals', () => {
+    const now = 2_000_000_000_000;
+    const young = (v: Assessment['verdict'], o?: RecoveryOutlook) => ({ ...card(v, o), holding: { openedAt: now - 4 * 60_000 } as any }) as Assessment;
+    expect(liveCall(young('Hold'), 0.6, undefined, t, now).level).toBe('Stay');
+    expect(liveCall(young('Hold', outlook({ holdersShrinking: true })), 0.2, undefined, t, now).level).toBe('Close');
+    const older = { ...card('Hold'), holding: { openedAt: now - 60 * 60_000 } as any } as Assessment;
+    expect(liveCall(older, 0.6, undefined, t, now).level).toBe('Watch');
+  });
 });

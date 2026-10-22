@@ -105,3 +105,41 @@ describe('toPace', () => {
     expect(p.basePerMin).toBe(100);
   });
 });
+
+describe('fee APR watch', () => {
+  const now = 1_000_000_000_000;
+  const feePool = (feeTvl24h: number, createdAt?: number): PoolStats => ({ ...pool(1000, 8000), feeTvl: { ...w(feeTvl24h) }, createdAt });
+  const feeWatch = (a: ReturnType<typeof assess>) => a.reasons.find((r) => r.criterion === 'Fees vs IL' && r.level === 'Watch');
+
+  it('says nothing about a position opened minutes ago (the BLACKTOBER case)', () => {
+    // A 4-minute-old position: Meteora's own 24h figure is 0.0%, while the pool is earning well.
+    const h = holding({ feePerTvl24h: 0, openedAt: now - 4 * 60_000 });
+    const a = assess(h, feePool(1.83, now - 30 * 60_000), [], DEFAULT_THRESHOLDS, undefined, now);
+    expect(feeWatch(a)).toBeUndefined();
+    expect(a.verdict).toBe('Hold');
+  });
+
+  it('judges an older position on the pool\'s own 24h fees vs TVL', () => {
+    const h = holding({ feePerTvl24h: 0, openedAt: now - 2 * 3_600_000 });
+    expect(feeWatch(assess(h, feePool(1.83), [], DEFAULT_THRESHOLDS, undefined, now))).toBeUndefined();
+    // 0.01% a day is 3.7% a year: still flagged for a position past the minimum age.
+    expect(feeWatch(assess(h, feePool(0.01), [], DEFAULT_THRESHOLDS, undefined, now))?.text).toContain('pool');
+  });
+
+  it('calls it too early while a young pool is under the bar', () => {
+    const h = holding({ openedAt: now - 2 * 3_600_000 });
+    expect(feeWatch(assess(h, feePool(0.01, now - 3 * 3_600_000), [], DEFAULT_THRESHOLDS, undefined, now))).toBeUndefined();
+  });
+
+  it('uses the position\'s own figure only once it has lived a day', () => {
+    const young = holding({ feePerTvl24h: 0.01, openedAt: now - 3 * 3_600_000 });
+    const old = holding({ feePerTvl24h: 0.01, openedAt: now - 30 * 3_600_000 });
+    expect(feeWatch(assess(young, undefined, [], DEFAULT_THRESHOLDS, undefined, now))).toBeUndefined();
+    expect(feeWatch(assess(old, undefined, [], DEFAULT_THRESHOLDS, undefined, now))?.text).toContain('Your fee APR');
+  });
+
+  it('keeps Close signals for a young position', () => {
+    const h = holding({ openedAt: now - 4 * 60_000, positionsOutOfRange: ['a'] });
+    expect(assess(h, undefined, [], DEFAULT_THRESHOLDS, now - 13 * 3_600_000, now).verdict).toBe('Close');
+  });
+});

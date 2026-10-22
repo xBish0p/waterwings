@@ -392,7 +392,7 @@ export class App {
   protected alertLabel(kind: AlertKind, source?: AlertSource): string {
     if (source === 'sell-off') return 'Sell-off';
     if (source === 'ting') return 'Ting';
-    return kind === 'close' ? 'Close' : kind === 'close-soon' ? 'Close soon' : kind === 'returning' ? 'Opportunity' : 'Fading';
+    return kind === 'close' ? 'Close' : kind === 'close-soon' ? 'Close soon' : kind === 'returning' ? 'Opportunity' : kind === 'watch' ? 'Watch' : 'Fading';
   }
 
   /** Close is red, warnings amber, opportunities green. */
@@ -529,7 +529,8 @@ export class App {
     { key: 'watchedSellBagPct', label: 'A watched wallet selling means Close from', unit: '% of its bag in 10 min' },
     { key: 'watchedSellSupplyPct', label: '...or', unit: '% of supply in 10 min' },
     { key: 'interestingVolumePerMin', label: 'Token volume (all DEXes) is interesting from', unit: 'USD/min' },
-    { key: 'minFeeApr', label: 'Watch when your fee APR is under', unit: '%' },
+    { key: 'minFeeApr', label: 'Watch when the fee APR is under', unit: '%' },
+    { key: 'minAlertAgeMin', label: 'No low-fee or volume-fading Watch on positions younger than', unit: 'minutes' },
     { key: 'rugScoreClose', label: 'Close when RugCheck risk score is at least', unit: '/100' },
     { key: 'concentrationPct', label: 'Watch when holders, insiders, bundlers or snipers hold', unit: '% of supply' },
     { key: 'tpWindowMin', label: 'TP: best reasonable gain within', unit: 'minutes' },
@@ -548,7 +549,7 @@ export class App {
       { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'interestingVolumePerMin'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct'] },
       { title: 'Exit: SL and sell-offs', keys: ['slBufferPct', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
-      { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'rugScoreClose', 'concentrationPct'] },
+      { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rugScoreClose', 'concentrationPct'] },
     ];
     const listed = new Set(groups.flatMap((g) => g.keys));
     const byKey = new Map(this.thresholdFields.map((f) => [f.key as string, f]));

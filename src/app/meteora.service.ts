@@ -113,6 +113,7 @@ export class MeteoraService {
       volume: windows(p.volume),
       feeTvl: windows(p.fee_tvl_ratio),
       apr: num(p.apr),
+      createdAt: num(p.created_at) || undefined,
       isBlacklisted: !!p.is_blacklisted,
       lpFeePct:
         num(p.dynamic_fee_pct || p.pool_config?.base_fee_pct) * (1 - num(p.pool_config?.protocol_fee_pct) / 100),

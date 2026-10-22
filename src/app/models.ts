@@ -60,6 +60,8 @@ export interface Thresholds {
   refreshSeconds: number;
   /** Minimum annualised fee APR (%) worth staying in. */
   minFeeApr: number;
+  /** No low-fee or volume-fading Watch (or its alert) on a position younger than this, minutes. */
+  minAlertAgeMin: number;
   /** Token risk: RugCheck normalised score (0-100, higher is riskier) to flag. */
   rugScoreClose: number;
   /** Token risk: % of supply in top holders / bundlers / insiders to flag. */
@@ -107,6 +109,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   shapeSwitchCostPct: 1,
   refreshSeconds: 60,
   minFeeApr: 10,
+  minAlertAgeMin: 30,
   rugScoreClose: 60,
   concentrationPct: 40,
   tpHorizonHours: 4,
@@ -170,6 +173,8 @@ export interface PoolStats {
   /** Pool's base swap fee %, and the current dynamic fee % (base plus volatility) when known. */
   baseFeePct?: number;
   dynamicFeePct?: number;
+  /** When the pool was created, epoch ms (when known). */
+  createdAt?: number;
 }
 
 /** Token risk signals normalised across providers. Every field is optional: providers differ. */
