@@ -274,14 +274,14 @@
 
     <!-- Cards: one column on narrow screens, two from ~700px of content width, three from ~1150px. -->
     <div class="@container">
-    <div class="grid grid-cols-1 items-start gap-3 @[700px]:grid-cols-2 @[1150px]:grid-cols-3">
+    <div class="grid grid-cols-1 gap-3 @[700px]:grid-cols-2 @[1150px]:grid-cols-3">
       @for (a of visible(); track rowId(a)) {
         @let h = a.holding;
         @let row = tpByRow().get(rowId(a));
         @let m = momentum(a.pool, a.pace);
         @let open = expanded().has(rowId(a));
         <article hlmCard class="gap-0 overflow-hidden border-l-4 py-0" [class.col-span-full]="open" [class.border-l-close]="a.verdict === 'Close'" [class.border-l-watch]="a.verdict === 'Watch'" [class.border-l-hold]="a.verdict === 'Hold'">
-          <button type="button" class="flex w-full cursor-pointer flex-col gap-3 px-4 pt-4 pb-3 text-left" (click)="toggle(rowId(a))" [attr.aria-expanded]="open">
+          <button type="button" class="flex w-full flex-1 cursor-pointer flex-col gap-3 px-4 pt-4 pb-3 text-left" (click)="toggle(rowId(a))" [attr.aria-expanded]="open">
             <span class="flex items-start gap-3">
               <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-1">{{ a.verdict }}</span>
               <span class="min-w-0 flex-1">
@@ -368,6 +368,8 @@
               <span><span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Shape</span>@if (row?.shapeReport; as sr) { {{ sr.current }}@if (sr.advice.switchTo) { <span class="text-hold"> → {{ sr.advice.switchTo }}</span> } } @else { <span class="text-muted-foreground">–</span> }</span>
             </span>
 
+            <!-- Footer lines sit at the bottom, so cards in a row line up whatever they hold. -->
+            <span class="mt-auto flex flex-col gap-3">
             @if (a.verdict !== 'Hold' && headline(a); as line) {
               <span class="line-clamp-2 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'" [title]="line">{{ line }}</span>
             }
@@ -382,6 +384,7 @@
             @if (holderTrend(a); as ht) {
               <span class="border-t pt-2 text-xs text-muted-foreground">{{ ht }}</span>
             }
+            </span>
           </button>
 
           @if (expanded().has(rowId(a))) {
