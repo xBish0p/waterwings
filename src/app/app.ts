@@ -16,6 +16,7 @@ import { ResolvedAddress, SolanaService } from './solana.service';
 import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingLine } from './ting-fields';
+import { gmgnUrl, meteoraUrl, poolLink } from './links';
 import { MIN_EXAMPLES, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
 import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
 import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryCall, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
@@ -162,7 +163,9 @@ export class App {
     const now = dynamic && base && Math.abs(dynamic - base) > 0.005 ? ` (${+dynamic.toFixed(2)}% now)` : '';
     return `${binStep} bin${fee}${now}`;
   }
-  protected readonly gmgnUrl = (mint: string) => `https://gmgn.ai/sol/token/${mint}`;
+  protected readonly gmgnUrl = gmgnUrl;
+  protected readonly poolLink = poolLink;
+  protected readonly meteoraUrl = meteoraUrl;
   /** If an icon image can't load, show its text label instead. */
   protected iconFailed(e: Event): void {
     const img = e.target as HTMLImageElement;

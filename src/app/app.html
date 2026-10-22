@@ -288,12 +288,20 @@
         @let row = tpByRow().get(rowId(a));
         @let m = momentum(a.pool, a.pace);
         @let open = expanded().has(rowId(a));
-        <article hlmCard class="gap-0 overflow-hidden border-l-4 py-0" [class.col-span-full]="open" [class.border-l-close]="a.verdict === 'Close'" [class.border-l-watch]="a.verdict === 'Watch'" [class.border-l-hold]="a.verdict === 'Hold'">
+        <article hlmCard class="relative gap-0 overflow-hidden border-l-4 py-0" [class.col-span-full]="open" [class.border-l-close]="a.verdict === 'Close'" [class.border-l-watch]="a.verdict === 'Watch'" [class.border-l-hold]="a.verdict === 'Hold'">
+          <!-- Links out sit over the header, outside its toggle button, so a click opens the site, not the card. -->
+          @let pl = poolLink(h.poolAddress, h.wallet.hawkfi);
+          <span class="absolute top-3 right-9 z-10 flex gap-0.5">
+            <a hlmBtn variant="ghost" size="icon-xs" [href]="pl.url" target="_blank" rel="noopener noreferrer" [title]="'Open on ' + pl.site" [attr.aria-label]="'Open ' + h.tokenX + '-' + h.tokenY + ' on ' + pl.site"><img [src]="pl.icon" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">{{ pl.site === 'HawkFi' ? 'HF' : 'M' }}</span></a>
+            @if (tokenMint(h); as m) {
+              <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(m)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + h.tokenX + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">G</span></a>
+            }
+          </span>
           <button type="button" class="flex w-full flex-1 cursor-pointer flex-col gap-3 px-4 pt-4 pb-3 text-left" (click)="toggle(rowId(a))" [attr.aria-expanded]="open">
             <span class="flex items-start gap-3">
               <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-1">{{ a.verdict }}</span>
               <span class="min-w-0 flex-1">
-                <span class="block truncate text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}</span>
+                <span class="block truncate pr-14 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}</span>
                 <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi } · {{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · established }</span>
                 <span class="block truncate text-xs text-muted-foreground">
                   @if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { In pool {{ age(h.runStart) }} } @else if (h.openedAt) { Age {{ age(h.openedAt) }} }
@@ -535,7 +543,7 @@
                       </p>
                     }
                     <p class="flex items-center gap-2 text-xs text-muted-foreground">
-                      <a [href]="'https://app.meteora.ag/dlmm/' + h.poolAddress" target="_blank" rel="noopener" title="Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a>
+                      <a [href]="meteoraUrl(h.poolAddress)" target="_blank" rel="noopener" title="Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a>
                       @if (tokenMint(h); as m) { <a [href]="gmgnUrl(m)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a> }
                       Unclaimed fees {{ usd(h.unclaimedFeesUsd) }} · Deposited {{ usd(h.totalDepositUsd) }}
                     </p>
@@ -614,7 +622,7 @@
           }
           <span class="flex-1"></span>
           @if (tokenMint(cr.a.holding); as m) { <a hlmBtn variant="ghost" size="icon-sm" [href]="gmgnUrl(m)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a> }
-          <a hlmBtn variant="ghost" size="icon-sm" [href]="'https://app.meteora.ag/dlmm/' + cr.a.holding.poolAddress" target="_blank" rel="noopener" title="Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a>
+          <a hlmBtn variant="ghost" size="icon-sm" [href]="meteoraUrl(cr.a.holding.poolAddress)" target="_blank" rel="noopener" title="Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a>
         </div>
 
         @if (cr.calls; as cc) {
