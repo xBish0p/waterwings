@@ -264,8 +264,24 @@ export class App {
   }
 
   /** Alerts raised this session (Close, sell-offs, Ting opportunities), newest first. */
-  protected readonly alerts = signal<{ id: number; t: number; kind: AlertKind; title: string; body: string }[]>([]);
+  protected readonly alerts = signal<{ id: number; key: string; t: number; kind: AlertKind; title: string; body: string; count: number }[]>([]);
   private alertSeq = 0;
+  /** Close alerts first, then the newest. */
+  protected readonly sortedAlerts = computed(() =>
+    [...this.alerts()].sort((a, b) => Number(b.kind === 'close') - Number(a.kind === 'close') || b.t - a.t),
+  );
+  protected readonly alertsCollapsed = signal(false);
+
+  /** Adds an alert, merging repeats for the same position or token into one row with a count. */
+  private pushAlert(key: string, t: number, kind: AlertKind, title: string, body: string): void {
+    this.alerts.update((list) => {
+      const prev = list.find((a) => a.key === key);
+      const rest = list.filter((a) => a.key !== key);
+      // A Close stays a Close until dismissed, even if a milder repeat follows.
+      const k = prev?.kind === 'close' && kind !== 'close' ? prev.kind : kind;
+      return [{ id: ++this.alertSeq, key, t, kind: k, title, body, count: (prev?.count ?? 0) + 1 }, ...rest].slice(0, 50);
+    });
+  }
 
   protected alertLabel(kind: AlertKind): string {
     return kind === 'close' ? 'Close' : kind === 'close-soon' ? 'Close soon' : kind === 'returning' ? 'Opportunity' : 'Fading';
@@ -1582,7 +1598,7 @@ export class App {
     const now = Date.now();
     if (now - (this.lastAlert.get(key) ?? 0) < 5 * 60_000) return;
     this.lastAlert.set(key, now);
-    this.alerts.update((list) => [{ id: ++this.alertSeq, t: now, kind, title, body }, ...list].slice(0, 30));
+    this.pushAlert(rowId.split('|')[0], now, kind, title, body);
     if (!this.alertsOn()) return;
     new Notification(title, { body });
     if (this.settings.thresholds().alertSound) beep(kind === 'close' || kind === 'close-soon' ? 440 : kind === 'returning' ? 880 : 660);
