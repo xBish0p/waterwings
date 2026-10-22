@@ -18,6 +18,8 @@ import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingLine } from './ting-fields';
 import { gmgnUrl, meteoraUrl, poolLink } from './links';
 import { checkLog, compactResult, outcomesOf, savedResult } from './check-log';
+import { BACKTEST, RerangeCall, RerangeResult, firmAllowed, moveBins, rerangeCall, rerangeCompare } from './rerange';
+import { RerangeService } from './rerange.service';
 import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
 import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
 import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryCall, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
@@ -59,6 +61,9 @@ export class App {
   private readonly solana = inject(SolanaService);
   protected readonly journal = inject(JournalService);
   protected readonly ting = inject(TingService);
+  protected readonly rerange = inject(RerangeService);
+  protected readonly rerangeBacktest = BACKTEST;
+  protected readonly firmAllowed = firmAllowed;
   protected readonly rhythm = inject(RhythmService);
   private readonly holders = inject(HoldersService);
   private readonly solPrice = new SolPrice((url) => getJson(url));
@@ -531,6 +536,7 @@ export class App {
     { key: 'interestingVolumePerMin', label: 'Token volume (all DEXes) is interesting from', unit: 'USD/min' },
     { key: 'minFeeApr', label: 'Watch when the fee APR is under', unit: '%' },
     { key: 'minAlertAgeMin', label: 'No low-fee or volume-fading Watch on positions younger than', unit: 'minutes' },
+    { key: 'rerangeMarginPct', label: 'Re-range or wait: call it only when one side wins by at least', unit: '% of the position' },
     { key: 'rugScoreClose', label: 'Close when RugCheck risk score is at least', unit: '/100' },
     { key: 'concentrationPct', label: 'Watch when holders, insiders, bundlers or snipers hold', unit: '% of supply' },
     { key: 'tpWindowMin', label: 'TP: best reasonable gain within', unit: 'minutes' },
@@ -549,7 +555,7 @@ export class App {
       { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'interestingVolumePerMin'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct'] },
       { title: 'Exit: SL and sell-offs', keys: ['slBufferPct', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
-      { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rugScoreClose', 'concentrationPct'] },
+      { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
     ];
     const listed = new Set(groups.flatMap((g) => g.keys));
     const byKey = new Map(this.thresholdFields.map((f) => [f.key as string, f]));
@@ -607,6 +613,10 @@ export class App {
     // Cluster / sniper sell-off watch: one pass every 15s (each token polled every 45s held, 2 min checked).
     const exitTimer = setInterval(() => this.exitTick().catch(() => undefined), 15_000);
     destroyRef.onDestroy(() => clearInterval(exitTimer));
+    // Re-range or wait: score logged suggestions once their 1h / 4h have passed.
+    void this.rerange.score();
+    const rerangeTimer = setInterval(() => void this.rerange.score(), 5 * 60_000);
+    destroyRef.onDestroy(() => clearInterval(rerangeTimer));
     const tingTimer = setInterval(() => this.tingTick().catch(() => undefined), 10_000);
     destroyRef.onDestroy(() => clearInterval(tingTimer));
     this.journal.load().then(() => this.tingTick()).catch(() => undefined);
@@ -796,6 +806,40 @@ export class App {
           const range = { lowPct: (Math.min(...bins.map((b) => b.ratio)) / half - 1) * 100, highPct: (Math.max(...bins.map((b) => b.ratio)) * half - 1) * 100 };
           out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport, range, at: Date.now() } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport, range });
           this.posModels.set(id, posModel(bins, h.binStep, pool.lpFeePct, solUsd, follows ? HAWKFI_RESHAPE_BINS : undefined));
+          // Fully out of range: compare staying with moving next to the price (logged and scored).
+          const allOut = h.positions.length > 0 && h.positionsOutOfRange.length === h.positions.length;
+          const oneSide = bins.every((b) => b.ratio > 1) || bins.every((b) => b.ratio < 1);
+          if (allOut && oneSide && !assumedSpot) {
+            const othersSol = (offset: number) => {
+              const raw = liq.bins.get(liq.activeId + offset);
+              return raw ? binValueSol(liq.activeId + offset, raw) : 0;
+            };
+            const move = moveBins(bins, h.binStep, follows ? HAWKFI_REBALANCE_COST_PCT : t.shapeSwitchCostPct, othersSol);
+            const slRatio = t.assumeSl > 0 ? slSug.ratio : undefined;
+            const res = rerangeCompare({ stay: bins, move, binStep: h.binStep, volumeSolPerMin: (fit?.nowPerMin ?? pace.recentPerMin) / solUsd, halfLifeMin: fit?.halfLifeMin, lpFeePct: pool.lpFeePct, sigmaPerMin: sigma, trendPerMin: trendPerMin(pace), slRatio, paths: 1500 });
+            if (res) {
+              const calls = res.at.map((a) => ({ horizonMin: a.horizonMin, call: rerangeCall(a, res.valueSol, t.rerangeMarginPct) }));
+              const pacePct = pace.basePerMin > 0 ? (pace.recentPerMin / pace.basePerMin) * 100 : undefined;
+              const row = out.get(id);
+              if (row) row.rerange = { res, calls, pacePct };
+              const now = Date.now();
+              void this.rerange.log({
+                id: `${id}:${now}`,
+                t: now,
+                key: id,
+                pool: h.poolAddress,
+                symbol: `${h.tokenX}-${h.tokenY}`,
+                stay: posModel(bins, h.binStep, pool.lpFeePct, solUsd),
+                move: posModel(move, h.binStep, pool.lpFeePct, solUsd),
+                calls: res.at.map((a, k) => ({ horizonMin: a.horizonMin, call: calls[k].call, lean: a.diffSol > 0 ? 'Move' : 'Stay', diffSol: a.diffSol, pMoveWins: a.pMoveWins, stayNetSol: a.stay.netSol, moveNetSol: a.move.netSol, pReenter: a.stay.pReenter })),
+                valueSol: res.valueSol,
+                reenterPct: res.reenterPct,
+                moveFeesPerHourSol: res.moveFeesPerHourSol,
+                pacePct,
+                slRatio,
+              });
+            }
+          }
         } catch (e: any) {
           // Keep the last good TP/SL/shape (marked as old) rather than blanking it on a failed refresh.
           const prev = this.tpByRow().get(id);
@@ -1844,7 +1888,9 @@ interface TpRow {
   sl?: { pricePct: number; positionPct: number; mcap?: number; basis: string };
   shapeReport?: ShapeReport;
   /** The position's range edges as % from today's price (negative = below). */
-  range?: { lowPct: number; highPct: number };  /** When these figures were worked out; `stale` when the latest refresh failed and they're older. */
+  range?: { lowPct: number; highPct: number };
+  /** Fully out of range: staying vs moving next to the price (rerange.ts), with the call per horizon. */
+  rerange?: { res: RerangeResult; calls: { horizonMin: number; call: RerangeCall }[]; pacePct?: number };  /** When these figures were worked out; `stale` when the latest refresh failed and they're older. */
   at?: number;
   stale?: boolean;
 }

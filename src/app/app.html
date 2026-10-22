@@ -408,6 +408,49 @@
 
           @if (expanded().has(rowId(a))) {
             <div class="flex flex-col gap-4 border-t px-4 py-4 text-sm">
+              <!-- Re-range or wait (out-of-range positions): both options on the same simulated paths. -->
+              @if (row?.rerange; as rr) {
+                @let rec = rerange.record();
+                @let firm = firmAllowed(rec);
+                <div class="flex flex-col gap-2 rounded-lg border border-dashed p-3">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Re-range or wait</h3>
+                    @if (!firm) { <span hlmBadge variant="watch">Experimental, no firm call yet</span> }
+                    <span class="text-xs text-muted-foreground">Price is {{ rr.res.side === 'below' ? 'below' : 'above' }} your range: {{ rr.res.reenterPct >= 0 ? '+' : '' }}{{ rr.res.reenterPct | number: '1.0-0' }}% to get back in.</span>
+                  </div>
+                  <table class="w-full text-left font-mono text-xs">
+                    <thead class="text-muted-foreground">
+                      <tr><th class="py-1 font-medium">Over</th><th class="font-medium">Stay: back in range · net</th><th class="font-medium">Move: fees · net</th><th class="font-medium">Move − stay</th><th class="font-medium">Recovery given up</th>@if (firm) { <th class="font-medium">Call</th> }</tr>
+                    </thead>
+                    <tbody>
+                      @for (x of rr.res.at; track x.horizonMin; let k = $index) {
+                        <tr class="border-t">
+                          <td class="py-1">{{ mins(x.horizonMin) }}</td>
+                          <td>{{ x.stay.pReenter * 100 | number: '1.0-0' }}% · <span [class.text-hold]="x.stay.netSol > 0" [class.text-close]="x.stay.netSol < 0">{{ sol(x.stay.netSol) }}</span></td>
+                          <td>{{ sol(x.move.feesSol) }} · <span [class.text-hold]="x.move.netSol > 0" [class.text-close]="x.move.netSol < 0">{{ sol(x.move.netSol) }}</span></td>
+                          <td>{{ x.diffSol >= 0 ? '+' : '' }}{{ sol(x.diffSol) }} · move ahead on {{ x.pMoveWins * 100 | number: '1.0-0' }}%</td>
+                          <td>{{ sol(x.recoveryGivenUpSol) }}</td>
+                          @if (firm) { <td><span hlmBadge [variant]="rr.calls[k].call === 'Move' ? 'hold' : rr.calls[k].call === 'Stay' ? 'watch' : 'outline'">{{ rr.calls[k].call }}</span></td> }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                  @if (!firm) {
+                    @let last = rr.res.at[rr.res.at.length - 1];
+                    <p class="text-xs">At {{ mins(last.horizonMin) }} the numbers lean <b>{{ last.diffSol > 0 ? 'Move' : 'Stay' }}</b> by {{ sol(last.diffSol < 0 ? -last.diffSol : last.diffSol) }} ({{ rr.calls[rr.calls.length - 1].call === 'Too close to call' ? 'too close to call at the ' + settings.thresholds().rerangeMarginPct + '% margin' : 'past the ' + settings.thresholds().rerangeMarginPct + '% margin' }}). Not a call: the model hasn't earned one yet.</p>
+                  }
+                  <p class="text-xs text-muted-foreground">
+                    Inputs: {{ rr.res.reenterPct >= 0 ? '+' : '' }}{{ rr.res.reenterPct | number: '1.0-0' }}% to re-enter · moved range ≈ {{ sol(rr.res.moveFeesPerHourSol) }}/h in fees at today's volume@if (rr.pacePct !== undefined) { · volume pace {{ rr.pacePct | number: '1.0-0' }}% } · value {{ sol(rr.res.valueSol) }}.
+                  </p>
+                  <p class="text-xs text-muted-foreground">
+                    Limits: price is a random walk from recent volatility and trend; fees use today's volume and your share of each bin; the move is swapless (what you hold, same shape, next to the price, {{ row?.follows ? '0.1% HawkFi re-range cost' : settings.thresholds().shapeSwitchCostPct + '% close + reopen cost' }}) and neither option follows price afterwards@if (row?.follows) {; HawkFi's own move may place bins differently or keep re-centring}.
+                  </p>
+                  <p class="text-xs text-muted-foreground">
+                    Track record: live {{ rec.right }} of {{ rec.scored }} leans right at 4h over {{ rec.positions }} positions@if (rec.scored < 30 || rec.positions < 10) { (small sample: firm calls need 30 over 10+ positions, right 60%+) }@if (!rerange.available()) { · not logging: restart the app so the journal server can save these }.
+                    Backtest on your journal: the lean was right {{ rerangeBacktest.lean4h }} of {{ rerangeBacktest.cases }} at 4h over {{ rerangeBacktest.positions }} positions (one is {{ rerangeBacktest.biggest }} of them), while moving really did better in {{ rerangeBacktest.moveBetter4h }}: no better than a coin flip yet.
+                  </p>
+                </div>
+              }
               @if (liveByRow().get(rowId(a)); as lv) {
                 <div class="flex flex-wrap items-center gap-2">
                   <span hlmBadge [variant]="verdictBadge(lv.level)">{{ lv.level }}</span>

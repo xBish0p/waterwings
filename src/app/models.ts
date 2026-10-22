@@ -62,6 +62,8 @@ export interface Thresholds {
   minFeeApr: number;
   /** No low-fee or volume-fading Watch (or its alert) on a position younger than this, minutes. */
   minAlertAgeMin: number;
+  /** Re-range or wait: the expected difference (% of the position's value) needed to say Stay or Move. */
+  rerangeMarginPct: number;
   /** Token risk: RugCheck normalised score (0-100, higher is riskier) to flag. */
   rugScoreClose: number;
   /** Token risk: % of supply in top holders / bundlers / insiders to flag. */
@@ -110,6 +112,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   refreshSeconds: 60,
   minFeeApr: 10,
   minAlertAgeMin: 30,
+  rerangeMarginPct: 2,
   rugScoreClose: 60,
   concentrationPct: 40,
   tpHorizonHours: 4,

@@ -17,7 +17,13 @@ import { feeTags, parseFields } from './ting-parse.mjs';
 
 const PORT = Number(process.env.JOURNAL_PORT ?? 4310);
 const DATA = process.env.JOURNAL_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
-const FILES = { predictions: join(DATA, 'predictions.jsonl'), outcomes: join(DATA, 'outcomes.jsonl') };
+const FILES = {
+  predictions: join(DATA, 'predictions.jsonl'),
+  outcomes: join(DATA, 'outcomes.jsonl'),
+  // Re-range or wait suggestions and their scores (append-only, like the journal).
+  rerange: join(DATA, 'rerange.jsonl'),
+  'rerange-outcomes': join(DATA, 'rerange-outcomes.jsonl'),
+};
 const MODEL = join(DATA, 'model.json');
 const MAX_BODY = 5 * 1024 * 1024;
 
