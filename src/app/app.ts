@@ -176,6 +176,19 @@ export class App {
   protected readonly usd = usd;
   protected readonly momentum = momentum;
   protected readonly sparkMax = (s: number[]) => Math.max(1e-9, ...s);
+  /** Where the time-of-day normal sits on a volume sparkline, % of its height (baseline pace × normal). */
+  protected sparkNormal(p: VolumePace): number | undefined {
+    if (!p.spark.length || !(p.basePerMin > 0)) return undefined;
+    const perBar = (p.basePerMin * p.resolutionSec) / 60;
+    const level = ((perBar * (p.normal ?? 1)) / this.sparkMax(p.spark)) * 100;
+    return level > 0 && level <= 100 ? level : undefined;
+  }
+  /** The holders line under a card: 1h holder change and net buyers, from the outlook signals. */
+  protected holderTrend(a: Assessment): string | undefined {
+    const sig = (name: string) => a.outlook?.signals.find((s) => s.name.startsWith(name))?.value;
+    const parts = [sig('Holders 1h') && `Holders ${sig('Holders 1h')} (1h)`, sig('Net buyers') && `net buyers ${sig('Net buyers')}`, a.outlook?.accumulation && 'accumulation'].filter(Boolean);
+    return parts.length ? parts.join(' · ') : undefined;
+  }
   protected readonly sol = (n: number) => `${n >= 0 ? '' : '−'}${Math.abs(n).toFixed(Math.abs(n) < 0.1 ? 4 : 3)} SOL`;
   protected readonly mins = (m: number) => (m < 90 ? `${Math.round(m)}m` : `${(m / 60).toFixed(1)}h`);
 
@@ -652,10 +665,15 @@ export class App {
             percentile: t.tpPercentile,
             follow: follows ? { triggerBins: HAWKFI_RESHAPE_BINS, costPct: HAWKFI_REBALANCE_COST_PCT } : undefined,
           });
-          out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport });
+          const half = Math.sqrt(step);
+          const range = { lowPct: (Math.min(...bins.map((b) => b.ratio)) / half - 1) * 100, highPct: (Math.max(...bins.map((b) => b.ratio)) * half - 1) * 100 };
+          out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport, range, at: Date.now() } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport, range });
           this.posModels.set(id, posModel(bins, h.binStep, pool.lpFeePct, solUsd, follows ? HAWKFI_RESHAPE_BINS : undefined));
         } catch (e: any) {
-          note(`Couldn't work out the TP: ${e?.message ?? e}`);
+          // Keep the last good TP/SL/shape (marked as old) rather than blanking it on a failed refresh.
+          const prev = this.tpByRow().get(id);
+          if (prev?.tp) out.set(id, { ...prev, stale: true, note: `Last refresh failed: ${e?.message ?? e}` });
+          else note(`Couldn't work out the TP: ${e?.message ?? e}`);
         }
         // Show each position as soon as it's done, so one slow pool doesn't hold back the rest.
         this.tpByRow.update((m) => new Map(m).set(id, out.get(id)!));
@@ -1628,6 +1646,10 @@ interface TpRow {
   /** Suggested SL under the range bottom: price move from now, the position's value change there (before fees), MC. */
   sl?: { pricePct: number; positionPct: number; mcap?: number; basis: string };
   shapeReport?: ShapeReport;
+  /** The position's range edges as % from today's price (negative = below). */
+  range?: { lowPct: number; highPct: number };  /** When these figures were worked out; `stale` when the latest refresh failed and they're older. */
+  at?: number;
+  stale?: boolean;
 }
 
 /** A position's (or planned position's) shape now, the four shapes compared, and the advice. */

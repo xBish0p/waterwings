@@ -254,38 +254,97 @@
       </div>
     }
 
-    <div class="flex flex-col gap-3">
+    <!-- Cards: one column on narrow screens, two from ~700px of content width, three from ~1150px. -->
+    <div class="@container">
+    <div class="grid grid-cols-1 items-start gap-3 @[700px]:grid-cols-2 @[1150px]:grid-cols-3">
       @for (a of visible(); track rowId(a)) {
         @let h = a.holding;
-        <article hlmCard class="gap-0 overflow-hidden py-0">
-          <button type="button" class="flex w-full cursor-pointer flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-left" (click)="toggle(rowId(a))" [attr.aria-expanded]="expanded().has(rowId(a))">
-            <span class="flex min-w-[180px] flex-[2_1_200px] items-center gap-3">
-              <span hlmBadge [variant]="verdictBadge(a.verdict)">{{ a.verdict }}</span>
-              <span class="min-w-0">
-                <span class="block truncate font-semibold">{{ h.tokenX }}-{{ h.tokenY }}</span>
-                <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi }@if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { · {{ age(h.runStart) }} } @else if (h.openedAt) { · {{ age(h.openedAt) }} }</span>
+        @let row = tpByRow().get(rowId(a));
+        @let m = momentum(a.pool, a.pace);
+        @let open = expanded().has(rowId(a));
+        <article hlmCard class="gap-0 overflow-hidden py-0" [class.col-span-full]="open" [class.border-close]="a.verdict === 'Close'" [class.border-watch]="a.verdict === 'Watch'">
+          <button type="button" class="flex w-full cursor-pointer flex-col gap-3 px-4 pt-4 pb-3 text-left" (click)="toggle(rowId(a))" [attr.aria-expanded]="open">
+            <span class="flex items-start gap-3">
+              <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-1">{{ a.verdict }}</span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}</span>
+                <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi } · {{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · established }</span>
+                <span class="block truncate text-xs text-muted-foreground">
+                  @if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { In pool {{ age(h.runStart) }} } @else if (h.openedAt) { Age {{ age(h.openedAt) }} }
+                  @if (h.lastRebalance) { · last rebalance {{ age(h.lastRebalance) }} ago }
+                </span>
+              </span>
+              <svg aria-hidden="true" class="mt-1 size-4 shrink-0 text-muted-foreground transition-transform" [class.rotate-180]="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg>
+            </span>
+
+            <span class="grid grid-cols-2 gap-x-4 gap-y-3 @[700px]:grid-cols-4">
+              <span class="flex flex-col">
+                <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Value</span>
+                <span class="font-mono text-base tabular-nums">{{ usd(h.balancesUsd) }}</span>
+                @if (h.pnlReliable) { <span class="font-mono text-xs" [class.text-close]="h.pnlUsd < 0" [class.text-hold]="h.pnlUsd > 0">{{ usd(h.pnlUsd) }} ({{ h.pnlPct | number: '1.1-1' }}%)</span> }
+              </span>
+              <span class="flex flex-col" [title]="row?.tp ? 'Best reasonable gain in the next ' + settings.thresholds().tpWindowMin + ' minutes' : (row?.note ?? 'Working out the TP…')">
+                <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">TP ({{ settings.thresholds().tpWindowMin }}m)</span>
+                @if (row?.tp; as pt) {
+                  <span class="font-mono text-base tabular-nums">+{{ pt.tpGainPct | number: '1.1-1' }}%</span>
+                  <span class="text-xs text-muted-foreground">@if (row?.stale && row?.at) { as of {{ age(row!.at) }} ago } @else { from now }</span>
+                } @else {
+                  <span class="font-mono text-base text-muted-foreground">–</span>
+                  @if (row?.note) { <span class="truncate text-xs text-muted-foreground">{{ row!.note }}</span> }
+                }
+              </span>
+              <span class="flex flex-col" title="Token volume across every DEX pool, last 5 minutes">
+                <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Token vol</span>
+                <span class="font-mono text-base tabular-nums" [class.text-hold]="a.tokenVolume?.interesting">@if (a.tokenVolume; as tv) { @if (tv.interesting) { 🔥 }{{ usdShort(tv.perMin5m) }}/min } @else { – }</span>
+              </span>
+              <span class="flex flex-col" [title]="m?.label ?? ''">
+                <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Volume pace</span>
+                <span class="font-mono text-base tabular-nums" [class.text-close]="m && m.ratio < 0.7" [class.text-hold]="m && m.ratio > 1.3">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : '–' }}</span>
+                @if (m?.normal !== undefined) { <span class="text-xs text-muted-foreground">@if (m!.adjusted) { vs normal · raw {{ m!.raw! | number: '1.2-2' }}× } @else { {{ m!.raw! / m!.normal! | number: '1.2-2' }}× vs normal }</span> }
               </span>
             </span>
-            <span class="flex flex-col"><span class="text-xs text-muted-foreground">Value</span><span class="font-mono tabular-nums">{{ usd(h.balancesUsd) }}</span></span>
-            <span class="flex flex-col" title="Token volume across every DEX pool, last 5 minutes"><span class="text-xs text-muted-foreground">Token vol</span><span class="font-mono tabular-nums" [class.text-hold]="a.tokenVolume?.interesting">@if (a.tokenVolume; as tv) { {{ usdShort(tv.perMin5m) }}/min } @else { – }</span></span>
-            <span class="flex flex-col" [title]="'Best reasonable gain in the next ' + settings.thresholds().tpWindowMin + ' minutes'"><span class="text-xs text-muted-foreground">TP {{ settings.thresholds().tpWindowMin }}m</span><span class="font-mono tabular-nums">@if (tpByRow().get(rowId(a))?.tp; as pt) { +{{ pt.tpGainPct | number: '1.1-1' }}% } @else { – }</span></span>
-            <span class="flex flex-col" title="Suggested SL, pool price"><span class="text-xs text-muted-foreground">SL</span><span class="font-mono tabular-nums">@if (tpByRow().get(rowId(a))?.sl; as sl) { {{ sl.pricePct | number: '1.0-0' }}% } @else { – }</span></span>
-            <span class="flex flex-col"><span class="text-xs text-muted-foreground">Shape</span><span>@if (tpByRow().get(rowId(a))?.shapeReport; as sr) { {{ sr.current }}@if (sr.advice.switchTo) { → <b>{{ sr.advice.switchTo }}</b> } } @else { – }</span></span>
-            <svg aria-hidden="true" class="ml-auto size-4 text-muted-foreground transition-transform" [class.rotate-180]="expanded().has(rowId(a))" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg>
+
+            <span class="flex items-end gap-4">
+              <!-- Volume over the last hour, with the time-of-day normal as a faint line. -->
+              @if (a.pace; as p) {
+                <span class="relative flex h-10 flex-1 items-end gap-px" aria-hidden="true">
+                  @for (v of p.spark; track $index) {
+                    <i class="block flex-1 rounded-t-sm bg-primary/60" [style.height.%]="(v / sparkMax(p.spark)) * 100"></i>
+                  }
+                  @if (sparkNormal(p); as n) { <i class="absolute inset-x-0 block border-t border-dashed border-muted-foreground/50" [style.bottom.%]="n"></i> }
+                </span>
+              } @else { <span class="flex-1"></span> }
+              <span class="flex w-36 flex-col gap-1">
+                <span class="flex items-baseline justify-between text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Range <span class="font-mono normal-case tracking-normal" [class.text-close]="h.positionsOutOfRange.length">{{ h.positions.length - h.positionsOutOfRange.length }}/{{ h.positions.length }} in</span></span>
+                @if (row?.range; as rg) {
+                  @let inRange = rg.lowPct <= 0 && rg.highPct >= 0;
+                  <span class="relative h-2 rounded-full bg-muted" [title]="'Range ' + (rg.lowPct | number: '1.0-0') + '% to +' + (rg.highPct | number: '1.0-0') + '% from the price'">
+                    @if (inRange) {
+                      <i class="absolute top-0 block h-2 rounded-full bg-hold/50" [style.left.%]="0" [style.width.%]="100"></i>
+                      <i class="absolute -top-0.5 block h-3 w-0.5 bg-foreground" [style.left.%]="(-rg.lowPct / (rg.highPct - rg.lowPct)) * 100"></i>
+                    } @else {
+                      <i class="absolute top-0 block h-2 w-full rounded-full bg-close/40"></i>
+                    }
+                  </span>
+                  <span class="flex justify-between font-mono text-[11px] text-muted-foreground">
+                    @if (inRange) { <span>{{ rg.lowPct | number: '1.0-0' }}%</span><span>+{{ rg.highPct | number: '1.0-0' }}%</span> } @else { <span class="text-close">price {{ rg.highPct < 0 ? 'above' : 'below' }} range</span> }
+                  </span>
+                }
+              </span>
+            </span>
+
+            <span class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              <span [title]="row?.sl?.basis ?? ''"><span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">SL</span>@if (row?.sl; as sl) { <span class="font-mono">{{ sl.pricePct | number: '1.0-0' }}%</span>@if (sl.mcap !== undefined) { <span class="text-muted-foreground"> · MC {{ usdShort(sl.mcap) }}</span> }<span class="text-muted-foreground"> · position {{ sl.positionPct | number: '1.0-0' }}%</span> } @else { <span class="text-muted-foreground">–</span> }</span>
+              <span><span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Shape</span>@if (row?.shapeReport; as sr) { {{ sr.current }}@if (sr.advice.switchTo) { <span class="text-hold"> → {{ sr.advice.switchTo }}</span> } } @else { <span class="text-muted-foreground">–</span> }</span>
+            </span>
+
+            @if (a.verdict !== 'Hold' && headline(a); as line) {
+              <span class="line-clamp-2 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'" [title]="line">{{ line }}</span>
+            }
+            @if (holderTrend(a); as ht) {
+              <span class="border-t pt-2 text-xs text-muted-foreground">{{ ht }}</span>
+            }
           </button>
-          @if (a.verdict !== 'Hold' && headline(a); as line) {
-            <p class="px-4 pb-3 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'">{{ line }}</p>
-          }
-          @if (expanded().has(rowId(a))) {
-            @let m = momentum(a.pool, a.pace);
-            <div class="flex flex-wrap gap-x-6 gap-y-1 border-t px-4 py-2 text-sm">
-              <span><span class="mr-1 text-muted-foreground">Pool</span> {{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · established token }</span>
-              @if (h.pnlReliable) { <span><span class="mr-1 text-muted-foreground">PnL</span> <span class="font-mono" [class.text-close]="h.pnlUsd < 0" [class.text-hold]="h.pnlUsd > 0">{{ usd(h.pnlUsd) }} ({{ h.pnlPct | number: '1.1-1' }}%)</span></span> }
-              <span [title]="m?.label ?? ''"><span class="mr-1 text-muted-foreground">Volume pace</span> <span class="font-mono">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : 'n/a' }}</span>@if (m?.normal !== undefined) { <span class="mr-1 text-muted-foreground"> · {{ m!.raw! / m!.normal! | number: '1.2-2' }}× normal</span> }</span>
-              <span><span class="mr-1 text-muted-foreground">Range</span> <span class="font-mono" [class.text-close]="h.positionsOutOfRange.length">{{ h.positions.length - h.positionsOutOfRange.length }}/{{ h.positions.length }} in</span></span>
-              @if (h.lastRebalance) { <span><span class="mr-1 text-muted-foreground">Last rebalance</span> {{ age(h.lastRebalance) }} ago</span> }
-            </div>
-          }
 
           @if (expanded().has(rowId(a))) {
             <div class="flex flex-col gap-4 border-t px-4 py-4 text-sm">
@@ -452,6 +511,7 @@
           }
         </article>
       }
+    </div>
     </div>
     </div>
     <div hlmTabsContent="check" class="flex flex-col gap-4">
