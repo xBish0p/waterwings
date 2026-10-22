@@ -1,4 +1,4 @@
-import { AlertEntry, AlertRow, addAlert } from './alerts';
+import { AlertEntry, AlertRow, addAlert, sortAlerts } from './alerts';
 
 describe('addAlert', () => {
   const at = (min: number, over: Partial<AlertEntry> = {}): AlertEntry => ({ t: min * 60_000, kind: 'fading', title: 'Fading', body: '', ...over });
@@ -36,5 +36,24 @@ describe('addAlert', () => {
     list = add(list, 'pos1', at(0.6, { source: 'sell-off' }));
     list = add(list, 'pos2', at(0.7));
     expect(list.length).toBe(4);
+  });
+});
+
+describe('sortAlerts', () => {
+  const at = (min: number, over: Partial<AlertEntry> = {}): AlertEntry => ({ t: min * 60_000, kind: 'fading', title: '', body: '', ...over });
+  let id = 100;
+  const add = (list: AlertRow[], key: string, e: AlertEntry) => addAlert(list, ++id, key, e);
+
+  it('puts a newer Watch above an older Close', () => {
+    let list = add([], 'pos1', at(0, { kind: 'close' }));
+    list = add(list, 'pos2', at(5, { kind: 'watch' }));
+    expect(sortAlerts(list).map((a) => a.kind)).toEqual(['watch', 'close']);
+  });
+
+  it('moves a merged row with a fresh repeat to the top', () => {
+    let list = add([], 'pos1', at(0));
+    list = add(list, 'pos2', at(1, { kind: 'close' }));
+    list = add(list, 'pos1', at(1.5));
+    expect(sortAlerts(list).map((a) => a.key)).toEqual(['pos1', 'pos2']);
   });
 });

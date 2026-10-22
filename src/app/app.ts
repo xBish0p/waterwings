@@ -4,7 +4,7 @@ import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { assess, momentum, poolAge, short, usd } from './advisor';
 import { usdShort } from './poolcheck';
 import { Tier, tierOf } from './tier';
-import { AlertRow, AlertSource, addAlert } from './alerts';
+import { AlertRow, AlertSource, addAlert, sortAlerts } from './alerts';
 import { AlertKind, LiveCall, alertFor, liveCall, livePaceRatio, volumeTrend } from './monitor';
 import { Assessment, Thresholds, TrackedWallet, VolumePace, Verdict } from './models';
 import { CandlesService, LongHistory } from './candles.service';
@@ -376,9 +376,9 @@ export class App {
     return m;
   });
   private alertSeq = 0;
-  /** Close alerts first, then the newest. */
+  /** Newest first (see sortAlerts). */
   protected readonly sortedAlerts = computed(() =>
-    [...this.alerts()].sort((a, b) => Number(b.kind === 'close') - Number(a.kind === 'close') || b.t - a.t),
+    sortAlerts(this.alerts()),
   );
   protected readonly alertsCollapsed = signal(false);
 

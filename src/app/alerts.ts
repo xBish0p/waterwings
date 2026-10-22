@@ -37,3 +37,8 @@ export function addAlert(list: AlertRow[], id: number, key: string, e: AlertEntr
   const earlier = prev ? [{ t: prev.t, kind: prev.latestKind, title: prev.title, body: prev.body, source: prev.source }, ...prev.earlier].slice(0, 20) : [];
   return [{ ...e, id, key, latestKind: e.kind, count: (prev?.count ?? 0) + 1, earlier }, ...rest].slice(0, 50);
 }
+
+/** Newest first by each row's latest alert; severity shows in colour, not position. */
+export function sortAlerts(list: AlertRow[]): AlertRow[] {
+  return [...list].sort((a, b) => b.t - a.t);
+}
