@@ -13,6 +13,7 @@ import { createServer } from 'node:http';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { feeTags, parseFields } from './ting-parse.mjs';
 
 const PORT = Number(process.env.JOURNAL_PORT ?? 4310);
 const DATA = process.env.JOURNAL_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -104,8 +105,15 @@ createServer(async (req, res) => {
       try {
         enabled = !!JSON.parse(await readFile(join(DATA, 'ting-config.json'), 'utf8')).enabled;
       } catch {}
-      const alerts = (await readJsonl(join(DATA, 'ting-alerts.jsonl'))).slice(-50);
-      return send(res, 200, { ...status, enabled, alerts });
+      // Every stored alert's stats are parsed from its text here (the file itself is never
+      // rewritten), with fees-for-age percentiles taken across all of them.
+      const all = (await readJsonl(join(DATA, 'ting-alerts.jsonl'))).map((a) => ({ ...a, fields: parseFields(a.text) }));
+      const fees = feeTags(all);
+      const withStats = all.map((a) => (fees.has(a.id) ? { ...a, fee: fees.get(a.id) } : a));
+      // The latest stats per pool / token address, so older Ting checks can show theirs too.
+      const byAddress = {};
+      for (const a of withStats) for (const ad of a.addresses ?? []) byAddress[ad.address] = { fields: a.fields, fee: a.fee, t: a.t };
+      return send(res, 200, { ...status, enabled, alerts: withStats.slice(-50), byAddress });
     }
     if (kind === 'ting-config' && req.method === 'PUT') {
       const b = await body(req);

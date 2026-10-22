@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import { TingFee, TingFields, TingStats } from './ting-fields';
 
 export interface TingAlert {
   id: number;
@@ -6,6 +7,9 @@ export interface TingAlert {
   text: string;
   urls: string[];
   addresses: { address: string; kind: 'pool' | 'token' | 'unknown'; from: string }[];
+  /** The token stats in the text, parsed by the journal server. */
+  fields?: TingFields;
+  fee?: TingFee;
 }
 
 export interface TingStatus {
@@ -14,6 +18,8 @@ export interface TingStatus {
   enabled: boolean;
   lastAlertAt?: number;
   alerts: TingAlert[];
+  /** The latest stats per pool or token address across every stored alert. */
+  byAddress?: Record<string, TingStats & { t: number }>;
 }
 
 /**

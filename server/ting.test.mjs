@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseAlert, urlsOf } from './ting-parse.mjs';
+import { feeTags, parseAlert, parseFields, urlsOf } from './ting-parse.mjs';
 import { createWatcher, paths } from './ting.mjs';
 
 const POOL = '6o59SycG85bY81wEd8Tf2S8ETj2N6CcHU1XXyPLo59eZ';
@@ -139,4 +139,42 @@ test('a temporary error at startup retries instead of failing', async () => {
   await flaky.tick();
   assert.equal(await statusOf(files), 'connected');
   await w.stop();
+});
+
+test('parses the stats line of an alert', () => {
+  const text = `🔥 Some Token (SOME)\n\n💰 MCap $183.61K · ⚡ 5m Vol $102.04K · 💸 Fees 96.4 SOL · 💧 Liq $30.08K\n\n${MINT}\n\nlaunchpad pump.fun · age 55m · holders 1.71K\n\n🛡 top 13.22% · bots 60.531% · 👑 1/349`;
+  assert.deepEqual(parseFields(text), {
+    mcapUsd: 183610,
+    vol5mUsd: 102040,
+    feesSol: 96.4,
+    liqUsd: 30080,
+    launchpad: 'pump.fun',
+    ageMin: 55,
+    holders: 1710,
+    botsPct: 60.531,
+    topPct: 13.22,
+    crown: '1/349',
+  });
+});
+
+test('leaves out stats an alert does not have', () => {
+  const f = parseFields('💰 MCap $96.68K · 💸 Fees 13.03 SOL\n🛡 bots 43.625% · 👑 41/2.10K');
+  assert.deepEqual(Object.keys(f).sort(), ['botsPct', 'crown', 'feesSol', 'mcapUsd']);
+  assert.equal(f.topPct, undefined);
+});
+
+test('tags fees for age within an age bucket, and not with too few alerts', () => {
+  const young = Array.from({ length: 8 }, (_, i) => ({ id: i, fields: { feesSol: (i + 1) * 10, ageMin: 30 } }));
+  const old = [{ id: 100, fields: { feesSol: 1, ageMin: 600 } }];
+  const tags = feeTags([...young, ...old]);
+  assert.equal(tags.get(0).tag, 'low');
+  assert.equal(tags.get(7).tag, 'high');
+  assert.equal(tags.get(4).tag, undefined);
+  assert.equal(tags.get(0).bucket, 'under 1h');
+  assert.equal(tags.get(0).bucketN, 8);
+  // Fees per hour: 10 SOL over 30 minutes.
+  assert.equal(tags.get(0).feesPerHour, 20);
+  // Alone in its bucket: no tag.
+  assert.equal(tags.get(100).tag, undefined);
+  assert.equal(tags.get(100).bucketN, 1);
 });

@@ -193,6 +193,14 @@
               <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="recheck(r)" [disabled]="checkBusy()" [attr.aria-label]="'Re-check ' + p.symbol" title="Re-check">↻</button>
               <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="removeCheck(p.pool)" [attr.aria-label]="'Remove ' + p.symbol">×</button>
             </li>
+            @if (tingOf(p); as ts) {
+              @if (tingLine(ts.fields); as line) {
+                <li class="-mt-1 flex min-w-0 items-center gap-1.5 pb-1 pl-8 text-xs text-muted-foreground" title="Ting's figures when the alert came in. Log only: not part of the score.">
+                  <span class="truncate font-mono">{{ line }}</span>
+                  @if (ts.fee && feeTagText(ts.fee); as tag) { <span class="whitespace-nowrap" [class.text-watch]="ts.fee.tag === 'low'" [class.text-hold]="ts.fee.tag === 'high'" [title]="tag.detail">{{ ts.fee.tag === 'low' ? 'low fees' : 'high fees' }}</span> }
+                </li>
+              }
+            }
           }
         </ul>
       } @else {
@@ -598,6 +606,12 @@
           @if (cr.mcap !== undefined) { <span class="font-mono text-sm text-muted-foreground">MC {{ usdShort(cr.mcap) }}</span> }
           <span class="text-sm text-muted-foreground">{{ poolLabel(cr.a.holding.binStep, cr.a.pool?.baseFeePct, cr.a.pool?.dynamicFeePct) }}@if (cr.a.outlook?.windows; as w) { · {{ w.tier === 'established' ? 'established token' : 'early token' }} }</span>
           @if (cr.source === 'ting') { <span hlmBadge variant="outline" title="Checked automatically from a Ting alert">Ting alert</span> }
+          @if (cr.ting; as ts) {
+            <span class="flex w-full flex-wrap items-center gap-2 text-sm text-muted-foreground" title="Ting's figures when the alert came in. Log only: not part of the score.">
+              <span class="font-mono">{{ tingLine(ts.fields, cr.solUsd) }}</span>
+              @if (ts.fee && feeTagText(ts.fee); as tag) { <span hlmBadge [variant]="ts.fee.tag === 'low' ? 'watch' : 'hold'" [title]="tag.detail">{{ tag.label }}</span> }
+            </span>
+          }
           <span class="flex-1"></span>
           @if (tokenMint(cr.a.holding); as m) { <a hlmBtn variant="ghost" size="icon-sm" [href]="gmgnUrl(m)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a> }
           <a hlmBtn variant="ghost" size="icon-sm" [href]="'https://app.meteora.ag/dlmm/' + cr.a.holding.poolAddress" target="_blank" rel="noopener" title="Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a>

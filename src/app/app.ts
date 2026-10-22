@@ -15,7 +15,8 @@ import { TokenRiskService } from './token-risk.service';
 import { ResolvedAddress, SolanaService } from './solana.service';
 import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
-import { MIN_EXAMPLES, PosModel, posModel, predict, weightRanking } from './learn';
+import { TingStats, feeTagText, tingLine } from './ting-fields';
+import { MIN_EXAMPLES, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
 import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
 import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryCall, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
 import { getJson } from './http';
@@ -73,7 +74,7 @@ export class App {
   protected readonly checkMessage = signal('');
   protected readonly checkChoices = signal<(PoolSummary & { tvl: number; volume24h: number })[]>([]);
   protected readonly checkResult = signal<
-    { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting' } | undefined
+    { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats } | undefined
   >(undefined);
   /** 20-minute TP per card (row id), worked out after each check. */
   protected readonly tpByRow = signal<Map<string, TpRow>>(new Map());
@@ -221,6 +222,19 @@ export class App {
     if (lows) parts.push(lows.replace(' (basing)', ''));
     return parts.length > 1 || out ? parts.join(' · ') : undefined;
   }
+
+  /**
+   * A Ting check's token stats: saved on the check, or for older checks the latest stats the
+   * journal server parsed for that token or pool.
+   */
+  protected tingOf(p: Prediction): TingStats | undefined {
+    if (p.plan?.source !== 'ting') return undefined;
+    if (p.plan.ting) return p.plan.ting;
+    const by = this.ting.status().byAddress;
+    return (p.mint && by?.[p.mint]) || by?.[p.pool];
+  }
+  protected readonly tingLine = tingLine;
+  protected readonly feeTagText = feeTagText;
 
   /** The holders line under a card: 1h holder change and net buyers, from the outlook signals. */
   protected holderTrend(a: Assessment): string | undefined {
@@ -799,7 +813,7 @@ export class App {
     }
   }
 
-  private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting' } = {}): Promise<EntryVerdict> {
+  private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting'; ting?: TingStats } = {}): Promise<EntryVerdict> {
     const now = Date.now();
     const depositSol = this.checkDepositSol > 0 ? this.checkDepositSol : 1;
     const mints = [p.tokenXMint, p.tokenYMint].filter((m) => m && this.tokenRisk.shouldCheck(m));
@@ -947,7 +961,7 @@ export class App {
     });
     const v = calls.best;
     const mcap = risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
-    if (!opts.silent) this.checkResult.set({ a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source });
+    if (!opts.silent) this.checkResult.set({ a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting });
     const checkPlan: CheckPlan | undefined = sided
       ? {
           depositSol,
@@ -964,8 +978,9 @@ export class App {
           slPriceRatio: sided.slPriceRatio,
           mcap,
           source: opts.source,
+          ting: opts.ting,
         }
-      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source };
+      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source, ting: opts.ting };
     const checkPos =
       checkPlan?.shares && checkPlan.weights && pool
         ? posModel(
@@ -1080,7 +1095,7 @@ export class App {
       this.checkBusy.set(true);
       let v: EntryVerdict;
       try {
-        v = await this.runCheck(target, { source: 'ting' });
+        v = await this.runCheck(target, { source: 'ting', ting: alert.fields ? { fields: alert.fields, fee: alert.fee } : undefined });
       } finally {
         this.checkBusy.set(false);
       }

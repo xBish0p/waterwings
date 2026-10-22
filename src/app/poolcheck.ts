@@ -340,6 +340,8 @@ export interface CheckPlan {
   mcap?: number;
   /** Where the check came from: run by hand, or automatically from a Ting alert. */
   source?: 'ting';
+  /** Ting checks: the alert's token stats (log only, not part of the score). */
+  ting?: import('./ting-fields').TingStats;
 }
 
 export interface ReplayCandle {
