@@ -28,6 +28,7 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmLabel } from '@spartan-ng/helm/label';
 import { HoldersService } from './holders.service';
+import { SolPrice } from './sol-price';
 import { GROUP_LABEL } from './exitwatch';
 import { busyHourAhead, sessionName, withNormal } from './rhythm';
 import { PeakTp, PositionBin, Shape, SidedPlan, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, suggestedSl, binsValue } from './sided';
@@ -55,6 +56,7 @@ export class App {
   protected readonly ting = inject(TingService);
   protected readonly rhythm = inject(RhythmService);
   private readonly holders = inject(HoldersService);
+  private readonly solPrice = new SolPrice((url) => getJson(url));
   protected readonly minExamples = MIN_EXAMPLES;
   protected readonly topWeights = computed(() => {
     const m = this.journal.state().model;
@@ -542,9 +544,7 @@ export class App {
     pools: Map<string, Assessment['pool'] | undefined>,
   ): Promise<void> {
     const SOL = 'So11111111111111111111111111111111111111112';
-    const solUsd = await getJson<any>(`https://lite-api.jup.ag/price/v3?ids=${SOL}`)
-      .then((r) => Number(r?.[SOL]?.usdPrice) || 0)
-      .catch(() => 0);
+    const solUsd = await this.solPrice.get();
     const t = this.settings.thresholds();
     const out = new Map<string, TpRow>();
     await Promise.all(
@@ -654,9 +654,11 @@ export class App {
           });
           out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport });
           this.posModels.set(id, posModel(bins, h.binStep, pool.lpFeePct, solUsd, follows ? HAWKFI_RESHAPE_BINS : undefined));
-        } catch {
-          note("Couldn't read the pool's bins, so no TP.");
+        } catch (e: any) {
+          note(`Couldn't work out the TP: ${e?.message ?? e}`);
         }
+        // Show each position as soon as it's done, so one slow pool doesn't hold back the rest.
+        this.tpByRow.update((m) => new Map(m).set(id, out.get(id)!));
       }),
     );
     this.tpByRow.set(out);
@@ -707,10 +709,8 @@ export class App {
     const depositSol = this.checkDepositSol > 0 ? this.checkDepositSol : 1;
     const mints = [p.tokenXMint, p.tokenYMint].filter((m) => m && this.tokenRisk.shouldCheck(m));
     const SOL = 'So11111111111111111111111111111111111111112';
-    const solUsd = await getJson<any>(`https://lite-api.jup.ag/price/v3?ids=${SOL}`)
-      .then((r) => Number(r?.[SOL]?.usdPrice) || 0)
-      .catch(() => 0);
-    if (!solUsd) throw new Error('Could not get the SOL price from Jupiter, so the SOL amounts cannot be worked out. Try again.');
+    const solUsd = await this.solPrice.get();
+    if (!solUsd) throw new Error('Could not get the SOL price (Jupiter and CoinGecko), so the SOL amounts cannot be worked out. Try again.');
     const deposit = depositSol * solUsd;
     // Holder clusters: ~20 RPC calls, so started now and cached per token for 10 minutes.
     const clusterP = mints[0] ? this.holders.cluster(mints[0], now) : Promise.resolve(null);
