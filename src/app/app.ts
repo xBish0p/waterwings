@@ -347,6 +347,28 @@ export class App {
     }
   }
 
+  private readonly cardLayoutKey = 'lp-close-advisor-card-layout';
+  /** Position card layout: Compact (tidy) or Grouped (zones in order of focus). */
+  protected readonly cardLayout = signal<'compact' | 'grouped'>(this.loadCardLayout());
+
+  private loadCardLayout(): 'compact' | 'grouped' {
+    try {
+      return localStorage.getItem(this.cardLayoutKey) === 'grouped' ? 'grouped' : 'compact';
+    } catch {
+      return 'compact';
+    }
+  }
+
+  setCardLayout(v: string | null | undefined): void {
+    const l = v === 'grouped' ? 'grouped' : 'compact';
+    this.cardLayout.set(l);
+    try {
+      localStorage.setItem(this.cardLayoutKey, l);
+    } catch {
+      // Remembered for this session only.
+    }
+  }
+
   private readonly tabKey = 'lp-close-advisor-tab';
   protected readonly tab = signal<string>(this.loadTab());
 

@@ -302,7 +302,9 @@
           <button type="button" class="flex w-full flex-1 cursor-pointer flex-col gap-4 px-5 pt-5 pb-4 text-left" (click)="toggle(rowId(a))" [attr.aria-expanded]="open">
             <ng-container [ngTemplateOutlet]="cardHeader" [ngTemplateOutletContext]="{ $implicit: a, open }" />
 
-            <!--CARD-COMPACT-START-->
+            @if (cardLayout() === 'grouped') {
+              <ng-container [ngTemplateOutlet]="cardGrouped" [ngTemplateOutletContext]="{ $implicit: a, row, m }" />
+            } @else {
               <span class="grid grid-cols-2 gap-x-4 gap-y-3 @[700px]:grid-cols-4">
                 <ng-container [ngTemplateOutlet]="statValue" [ngTemplateOutletContext]="{ $implicit: a }" />
                 <ng-container [ngTemplateOutlet]="statTp" [ngTemplateOutletContext]="{ $implicit: a, row }" />
@@ -327,7 +329,7 @@
                 <ng-container [ngTemplateOutlet]="cardReasonView" [ngTemplateOutletContext]="{ $implicit: a }" />
                 <ng-container [ngTemplateOutlet]="cardStatus" [ngTemplateOutletContext]="{ $implicit: a }" />
               </span>
-            <!--CARD-COMPACT-END-->
+            }
           </button>
 
           @if (expanded().has(rowId(a))) {
@@ -550,7 +552,9 @@
         <span class="min-w-0 flex-1">
           <span class="block truncate pr-14 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}</span>
           <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi }@if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { · in pool {{ age(h.runStart) }} } @else if (h.openedAt) { · age {{ age(h.openedAt) }} }@if (h.lastRebalance) { · rebalanced {{ age(h.lastRebalance) }} ago }</span>
-          <span class="line-clamp-2 text-xs text-muted-foreground/80">{{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · established }</span>
+          @if (cardLayout() !== 'grouped') {
+            <span class="line-clamp-2 text-xs text-muted-foreground/80">{{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · established }</span>
+          }
         </span>
         <svg aria-hidden="true" class="mt-1 size-4 shrink-0 text-muted-foreground transition-transform" [class.rotate-180]="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg>
       </span>
@@ -658,6 +662,55 @@
       <span class="flex flex-col">
         <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Shape</span>
         @if (row?.shapeReport; as sr) { <span class="text-sm">{{ sr.current }}</span>@if (sr.advice.switchTo) { <span class="text-xs text-hold">→ {{ sr.advice.switchTo }}</span> } } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
+      </span>
+    </ng-template>
+    <!--
+      Grouped layout: what to do first (the reason), then the position and its profit, then the range
+      and volume graphics, then the pool's background (quieter), with the status lines at the bottom.
+    -->
+    <ng-template #cardGrouped let-raw let-row="row" let-m="m">
+      @let a = asAssessment(raw);
+      <ng-container [ngTemplateOutlet]="cardReasonView" [ngTemplateOutletContext]="{ $implicit: a }" />
+
+      <span class="flex flex-col gap-2">
+        <span class="border-t pt-2.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/70">Position</span>
+        <span class="grid grid-cols-3 gap-x-4 gap-y-3 @[700px]:grid-cols-5">
+          <ng-container [ngTemplateOutlet]="statValue" [ngTemplateOutletContext]="{ $implicit: a }" />
+          <ng-container [ngTemplateOutlet]="statTp" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+          <ng-container [ngTemplateOutlet]="statSl" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+          <ng-container [ngTemplateOutlet]="statSlPosition" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+          <ng-container [ngTemplateOutlet]="statShape" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+        </span>
+      </span>
+
+      <span class="flex flex-col gap-2">
+        <span class="border-t pt-2.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/70">Range and volume</span>
+        <span class="grid grid-cols-[2fr_1fr] items-end gap-4">
+          <span class="flex min-w-0 flex-col gap-1">
+            <ng-container [ngTemplateOutlet]="rangeView" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+          </span>
+          <span class="flex min-w-0 flex-col" [title]="m?.label ?? ''">
+            <span class="flex items-baseline justify-between gap-1"><span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Volume</span><span class="font-mono text-xs" [class.text-close]="m && m.ratio < 0.7" [class.text-hold]="m && m.ratio > 1.3">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : '–' }}</span></span>
+            <ng-container [ngTemplateOutlet]="spark" [ngTemplateOutletContext]="{ $implicit: a, tall: true }" />
+          </span>
+        </span>
+        @if (facts(a); as f) { <span class="truncate text-xs text-muted-foreground" [title]="f">{{ f }}</span> }
+      </span>
+
+      <span class="flex flex-col gap-2">
+        <span class="border-t pt-2.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/70">Pool</span>
+        <span class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          @if (poolAgeOf(a); as pa) { <span title="Time since Meteora created this pool">age <span class="font-mono text-foreground" [class.text-watch]="pa.isNew">{{ age(a.pool!.createdAt) }}@if (pa.isNew) { · new }</span></span> }
+          <span>{{ poolLabel(a.holding.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}</span>
+          @if (mcapOf(a); as mc) { <span>MC <span class="font-mono text-foreground">{{ usdShort(mc) }}</span></span> }
+          <span title="Token volume across every DEX pool, last 5 minutes">token vol <span class="font-mono text-foreground" [class.text-hold]="a.tokenVolume?.interesting">@if (a.tokenVolume; as tv) { @if (tv.interesting) { 🔥 }{{ usdShort(tv.perMin5m) }}/min } @else { – }</span></span>
+          @if (m?.normal !== undefined) { <span>pace {{ m!.raw! / m!.normal! | number: '1.2-2' }}× normal</span> }
+          @if (a.outlook?.windows?.tier === 'established') { <span>established</span> }
+        </span>
+      </span>
+
+      <span class="mt-auto flex flex-col gap-3">
+        <ng-container [ngTemplateOutlet]="cardStatus" [ngTemplateOutletContext]="{ $implicit: a }" />
       </span>
     </ng-template>
     <!-- The card's main reason (2 lines at most), with the alert chip when the latest alert only repeats it. -->
@@ -1107,6 +1160,14 @@
             }
           </hlm-native-select>
           <span class="text-xs text-muted-foreground">spartan's neutral greys for the page, cards and borders. The cyan accent and verdict colours stay the same.</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 px-4">
+          <label hlmLabel for="card-layout" class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Card layout</label>
+          <hlm-native-select selectId="card-layout" class="w-44" [value]="cardLayout()" (valueChange)="setCardLayout($event)">
+            <option hlmNativeSelectOption value="compact">Compact (tidy)</option>
+            <option hlmNativeSelectOption value="grouped">Grouped</option>
+          </hlm-native-select>
+          <span class="text-xs text-muted-foreground">Grouped puts the reason first, then position and profit, range and volume, and the pool's background.</span>
         </div>
       </section>
 
