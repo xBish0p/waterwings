@@ -379,6 +379,9 @@ export class App {
     setTimeout(() => document.getElementById('wallets-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
+  /** Settings: show the data keys in clear (they're masked by default). */
+  protected readonly showKeys = signal(false);
+
   private readonly tabKey = 'lp-close-advisor-tab';
   protected readonly tab = signal<string>(this.loadTab());
 

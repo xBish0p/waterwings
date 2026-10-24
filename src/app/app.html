@@ -670,15 +670,15 @@
       <div class="flex flex-wrap items-end gap-3 px-4">
         <div class="flex min-w-[240px] flex-[3_1_260px] flex-col gap-1.5">
           <label hlmLabel for="check-input">Pool or token address</label>
-          <input hlmInput id="check-input" type="text" class="font-mono" [(ngModel)]="checkInput" placeholder="Paste a Meteora DLMM pool or a token address" (keydown.enter)="poolCheck()" />
+          <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="check-input" type="text" class="font-mono" [(ngModel)]="checkInput" placeholder="Paste a Meteora DLMM pool or a token address" (keydown.enter)="poolCheck()" />
         </div>
         <div class="flex w-24 flex-col gap-1.5">
           <label hlmLabel for="check-deposit">Size (SOL)</label>
-          <input hlmInput id="check-deposit" type="number" min="0.01" step="0.1" [(ngModel)]="checkDepositSol" />
+          <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="check-deposit" type="number" min="0.01" step="0.1" [(ngModel)]="checkDepositSol" />
         </div>
         <div class="flex w-24 flex-col gap-1.5">
           <label hlmLabel for="check-bins">Bins</label>
-          <input hlmInput id="check-bins" type="number" min="1" max="300" step="1" list="bin-choices" [(ngModel)]="checkBins" />
+          <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="check-bins" type="number" min="1" max="300" step="1" list="bin-choices" [(ngModel)]="checkBins" />
           <datalist id="bin-choices"><option value="30"></option><option value="60"></option></datalist>
         </div>
         <div class="flex w-32 flex-col gap-1.5">
@@ -1083,9 +1083,9 @@
         @if (addOpen()) {
           <div class="flex flex-col gap-2 px-4" (keydown.escape)="closeAdd()">
             <label hlmLabel for="paste">Paste one or more addresses, separated by spaces, commas or new lines</label>
-            <textarea hlmInput id="paste" rows="3" class="h-auto font-mono" [(ngModel)]="pasteText" placeholder="7xKX…"></textarea>
+            <textarea hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="paste" rows="3" class="h-auto font-mono" [(ngModel)]="pasteText" placeholder="7xKX…"></textarea>
             <div class="flex items-center gap-2">
-              <input hlmInput id="paste-label" type="text" class="flex-1" [(ngModel)]="pasteLabel" placeholder="Label (optional)" aria-label="Label" />
+              <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="paste-label" type="text" class="flex-1" [(ngModel)]="pasteLabel" placeholder="Label (optional)" aria-label="Label" />
               <label class="flex items-center gap-1.5 text-sm"><input id="paste-hawkfi" type="checkbox" [(ngModel)]="pasteHawkfi" /> HawkFi</label>
             </div>
             <div class="flex gap-2">
@@ -1105,7 +1105,7 @@
               <div class="min-w-0 flex-1">
                 @if (editingLabel() === w.address) {
                   <input
-                    hlmInput
+                    hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                     class="h-7"
                     [id]="'label-' + w.address"
                     [ngModel]="w.label"
@@ -1150,8 +1150,8 @@
         </div>
         @if (watchAddOpen()) {
           <div class="flex flex-col gap-2 px-4" (keydown.escape)="watchAddOpen.set(false)">
-            <input hlmInput id="watch-addr" type="text" class="font-mono" [(ngModel)]="watchAddress" placeholder="Wallet address" autocomplete="off" aria-label="Wallet address" />
-            <input hlmInput id="watch-name" type="text" [(ngModel)]="watchName" placeholder="Name or tag (KOL, MM...)" (keydown.enter)="addWatched()" aria-label="Name or tag" />
+            <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="watch-addr" type="text" class="font-mono" [(ngModel)]="watchAddress" placeholder="Wallet address" aria-label="Wallet address" />
+            <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="watch-name" type="text" [(ngModel)]="watchName" placeholder="Name or tag (KOL, MM...)" (keydown.enter)="addWatched()" aria-label="Name or tag" />
             <div class="flex gap-2">
               <button hlmBtn class="flex-1" type="button" (click)="addWatched()" [disabled]="!watchAddress.trim()">Watch</button>
               <button hlmBtn variant="ghost" type="button" (click)="watchAddOpen.set(false)">Cancel</button>
@@ -1208,23 +1208,23 @@
         <p class="px-4 text-xs text-muted-foreground">Optional. Without keys you get RugCheck, keyless Jupiter, GeckoTerminal candles and Meteora. Keys stay in this browser.</p>
         <div class="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3 px-4">
           <div class="flex flex-col gap-1.5">
-            <label hlmLabel for="key-st">Solana Tracker API key</label>
-            <input hlmInput id="key-st" type="password" [ngModel]="settings.keys().solanaTracker" (ngModelChange)="setKey('solanaTracker', $event)" />
+            <label hlmLabel for="data-st">Solana Tracker API key</label>
+            <span class="flex gap-1.5"><input hlmInput id="data-st" name="data-st" type="text" class="flex-1 font-mono" [class.[-webkit-text-security:disc]]="!showKeys()" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().solanaTracker" (ngModelChange)="setKey('solanaTracker', $event)" /><button hlmBtn variant="ghost" size="sm" type="button" (click)="showKeys.set(!showKeys())" [attr.aria-pressed]="showKeys()">{{ showKeys() ? 'Hide' : 'Show' }}</button></span>
             <span class="text-xs text-muted-foreground">15s candles, bundlers, snipers, insiders</span>
           </div>
           <div class="flex flex-col gap-1.5">
-            <label hlmLabel for="key-jup">Jupiter API key</label>
-            <input hlmInput id="key-jup" type="password" [ngModel]="settings.keys().jupiter" (ngModelChange)="setKey('jupiter', $event)" />
+            <label hlmLabel for="data-jup">Jupiter API key</label>
+            <span class="flex gap-1.5"><input hlmInput id="data-jup" name="data-jup" type="text" class="flex-1 font-mono" [class.[-webkit-text-security:disc]]="!showKeys()" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().jupiter" (ngModelChange)="setKey('jupiter', $event)" /><button hlmBtn variant="ghost" size="sm" type="button" (click)="showKeys.set(!showKeys())" [attr.aria-pressed]="showKeys()">{{ showKeys() ? 'Hide' : 'Show' }}</button></span>
             <span class="text-xs text-muted-foreground">Organic score, holder %, dev %</span>
           </div>
           <div class="flex flex-col gap-1.5">
-            <label hlmLabel for="key-gmgn">GMGN API key</label>
-            <input hlmInput id="key-gmgn" type="password" [ngModel]="settings.keys().gmgn" (ngModelChange)="setKey('gmgn', $event)" />
+            <label hlmLabel for="data-gmgn">GMGN API key</label>
+            <span class="flex gap-1.5"><input hlmInput id="data-gmgn" name="data-gmgn" type="text" class="flex-1 font-mono" [class.[-webkit-text-security:disc]]="!showKeys()" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().gmgn" (ngModelChange)="setKey('gmgn', $event)" /><button hlmBtn variant="ghost" size="sm" type="button" (click)="showKeys.set(!showKeys())" [attr.aria-pressed]="showKeys()">{{ showKeys() ? 'Hide' : 'Show' }}</button></span>
             <span class="text-xs text-muted-foreground">Read-only key from gmgn.ai/ai, no trading permissions. Never paste a private key.</span>
           </div>
           <div class="flex flex-col gap-1.5">
-            <label hlmLabel for="key-rpc">Solana RPC URL</label>
-            <input hlmInput id="key-rpc" type="text" [ngModel]="settings.keys().solanaRpc" (ngModelChange)="setKey('solanaRpc', $event)" placeholder="Blank = public RPC via the dev server" />
+            <label hlmLabel for="data-rpc">Solana RPC URL</label>
+            <input hlmInput id="data-rpc" name="data-rpc" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().solanaRpc" (ngModelChange)="setKey('solanaRpc', $event)" placeholder="Blank = public RPC via the dev server" />
             <span class="text-xs text-muted-foreground">Resolves pasted position addresses; holder checks</span>
           </div>
         </div>
@@ -1238,7 +1238,7 @@
               <label class="flex items-center justify-between gap-4 px-4 py-2 text-sm" [for]="'thr-' + f.key">
                 <span>{{ f.label }}</span>
                 <span class="flex shrink-0 items-center gap-2">
-                  <input hlmInput class="h-8 w-24 text-right font-mono" type="number" [id]="'thr-' + f.key" [ngModel]="settings.thresholds()[f.key]" (ngModelChange)="setThreshold(f.key, +$event)" />
+                  <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" class="h-8 w-24 text-right font-mono" type="number" [id]="'thr-' + f.key" [ngModel]="settings.thresholds()[f.key]" (ngModelChange)="setThreshold(f.key, +$event)" />
                   <span class="w-36 text-xs text-muted-foreground">{{ f.unit }}</span>
                 </span>
               </label>
