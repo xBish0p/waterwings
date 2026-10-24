@@ -4,7 +4,7 @@ import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { assess, momentum, poolAge, short, usd } from './advisor';
 import { usdShort } from './poolcheck';
 import { Tier, tierOf } from './tier';
-import { AlertRow, AlertSource, addAlert, sortAlerts } from './alerts';
+import { AlertRow, AlertSource, addAlert, repeatsReason, sortAlerts, withoutFirstSeen } from './alerts';
 import { AlertKind, LiveCall, alertFor, liveCall, livePaceRatio, volumeTrend } from './monitor';
 import { Assessment, Thresholds, TrackedWallet, VolumePace, Verdict } from './models';
 import { CandlesService, LongHistory } from './candles.service';
@@ -442,6 +442,19 @@ export class App {
   /** The most important Close or Watch reason, shown under a collapsed position row. */
   protected headline(a: Assessment): string | undefined {
     return (a.reasons.find((r) => r.level === 'Close') ?? a.reasons.find((r) => r.level === 'Watch'))?.text;
+  }
+
+  /** The card's reason line: without "(first seen …)" when the facts line already shows the time out of range. */
+  protected cardReason(a: Assessment): string | undefined {
+    const line = this.headline(a);
+    return line && /^out of range \d/.test(this.facts(a) ?? '') ? withoutFirstSeen(line) : line;
+  }
+
+  /** The card's latest alert, and whether it only repeats the reason line above it. */
+  protected cardAlertFor(a: Assessment): { al: AlertRow; repeat: boolean } | undefined {
+    const al = this.cardAlert(this.rowId(a));
+    if (!al) return undefined;
+    return { al, repeat: a.verdict !== 'Hold' && repeatsReason(al, this.headline(a), a.verdict) };
   }
 
   /** Privacy mode (on by default): wallet and position addresses show as •••• everywhere. */

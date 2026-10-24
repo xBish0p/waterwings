@@ -42,3 +42,32 @@ export function addAlert(list: AlertRow[], id: number, key: string, e: AlertEntr
 export function sortAlerts(list: AlertRow[]): AlertRow[] {
   return [...list].sort((a, b) => b.t - a.t);
 }
+
+/** "(first seen 24.0h ago)" in a reason: dropped where the card already shows the time out of range. */
+const FIRST_SEEN = /\s*\(first seen [\d.]+h ago\)/i;
+
+/** A reason without its "(first seen …)" note. */
+export function withoutFirstSeen(text: string): string {
+  return text.replace(FIRST_SEEN, '');
+}
+
+const norm = (s: string) =>
+  withoutFirstSeen(s)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}%]+/gu, ' ')
+    .trim();
+
+/**
+ * Whether a card's latest alert only repeats the reason shown above it: the same text (ignoring
+ * case, punctuation and the "first seen" note), or an alert raised from that reason (same tone as
+ * the verdict, same opening words). Sell-off and Ting alerts always add something.
+ */
+export function repeatsReason(al: Pick<AlertRow, 'body' | 'title' | 'source' | 'latestKind'>, reason: string | undefined, verdict: string): boolean {
+  if (!reason || al.source) return false;
+  const a = norm(al.body || al.title);
+  const r = norm(reason);
+  if (a === r) return true;
+  const sameTone = (al.latestKind === 'close' && verdict === 'Close') || (al.latestKind === 'watch' && verdict === 'Watch');
+  const head = (s: string) => s.split(' ').slice(0, 6).join(' ');
+  return sameTone && head(a) === head(r);
+}

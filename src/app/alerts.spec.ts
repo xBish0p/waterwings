@@ -1,4 +1,4 @@
-import { AlertEntry, AlertRow, addAlert, sortAlerts } from './alerts';
+import { AlertEntry, AlertRow, addAlert, repeatsReason, sortAlerts, withoutFirstSeen } from './alerts';
 
 describe('addAlert', () => {
   const at = (min: number, over: Partial<AlertEntry> = {}): AlertEntry => ({ t: min * 60_000, kind: 'fading', title: 'Fading', body: '', ...over });
@@ -55,5 +55,29 @@ describe('sortAlerts', () => {
     list = add(list, 'pos2', at(1, { kind: 'close' }));
     list = add(list, 'pos1', at(1.5));
     expect(sortAlerts(list).map((a) => a.key)).toEqual(['pos1', 'pos2']);
+  });
+});
+
+describe('repeatsReason', () => {
+  const reason = 'All positions are out of range, price below the range and earning no fees (first seen 24.0h ago). Close or re-range.';
+  const al = (body: string, over: Partial<AlertRow> = {}) => ({ body, title: 'Close A-SOL', latestKind: 'close' as const, source: undefined, ...over });
+
+  it('treats the alert raised from the reason above as a repeat', () => {
+    expect(repeatsReason(al('All positions are out of range, price below the range and earning no fees (first seen 23.5h ago). Close or re-range.'), reason, 'Close')).toBeTrue();
+    expect(repeatsReason(al('All positions are out of range, price below the range and earning no fees. Close or re-range'), reason, 'Close')).toBeTrue();
+  });
+
+  it('keeps alerts that add something: another cause, a sell-off or Ting', () => {
+    expect(repeatsReason(al('Volume leaving (last 5 min at 13% of the 30-min pace) and sellers outweigh buyers.'), reason, 'Close')).toBeFalse();
+    expect(repeatsReason(al(reason, { source: 'sell-off' }), reason, 'Close')).toBeFalse();
+    expect(repeatsReason(al(reason, { source: 'ting' }), reason, 'Close')).toBeFalse();
+    expect(repeatsReason(al('Volume fading (last 5 min at 40% of the 30-min pace).', { latestKind: 'fading' }), 'Volume fading (last 5 min at 40% of the 30-min pace) and more', 'Watch')).toBeFalse();
+  });
+});
+
+describe('withoutFirstSeen', () => {
+  it('drops the first-seen note only', () => {
+    expect(withoutFirstSeen('All positions are out of range (first seen 24.0h ago). Close or re-range.')).toBe('All positions are out of range. Close or re-range.');
+    expect(withoutFirstSeen('Volume fading.')).toBe('Volume fading.');
   });
 });

@@ -389,10 +389,12 @@
 
             <!-- Footer lines sit at the bottom, so cards in a row line up whatever they hold. -->
             <span class="mt-auto flex flex-col gap-3">
-            @if (a.verdict !== 'Hold' && headline(a); as line) {
-              <span class="line-clamp-2 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'" [title]="line">{{ line }}</span>
+            @let ca = cardAlertFor(a);
+            @if (a.verdict !== 'Hold' && cardReason(a); as line) {
+              <span class="line-clamp-2 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'" [title]="line">{{ line }}@if (ca?.repeat) { <span class="whitespace-nowrap text-xs text-muted-foreground"><span hlmBadge [variant]="alertTone(ca!.al.latestKind)" class="ml-1">{{ alertLabel(ca!.al.latestKind, ca!.al.source) }}</span> alerted {{ age(ca!.al.t) }} ago</span> }</span>
             }
-            @if (cardAlert(rowId(a)); as al) {
+            @if (ca && !ca.repeat) {
+              @let al = ca.al;
               @let tone = alertTone(al.latestKind);
               <span class="flex items-center gap-2 text-xs" [title]="al.title + (al.body ? ' · ' + al.body : '')">
                 <span hlmBadge [variant]="tone">{{ alertLabel(al.latestKind, al.source) }}</span>
