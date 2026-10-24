@@ -1,4 +1,4 @@
-import { SNAPSHOT_VERSION, checkLog, compactResult, outcomesOf, savedResult } from './check-log';
+import { SNAPSHOT_VERSION, checkLog, compactResult, foldChecks, outcomesOf, savedResult } from './check-log';
 import type { Outcome, Prediction } from './learn';
 
 const POOL = '6o59SycG85bY81wEd8Tf2S8ETj2N6CcHU1XXyPLo59eZ';
@@ -75,5 +75,30 @@ describe('outcomesOf', () => {
   it('gives a check\'s outcomes by checkpoint', () => {
     const o = (id: string, h: number) => ({ id, h }) as Outcome;
     expect(outcomesOf('a', [o('a', 240), o('b', 20), o('a', 20)]).map((x) => x.h)).toEqual([20, 240]);
+  });
+});
+
+describe('foldChecks', () => {
+  const none = { pinned: [] as string[], hidden: {} as Record<string, number> };
+  const checks = [
+    pred({ id: 'a1', t: 1, kind: 'check', pool: 'PA', mint: 'MA' }),
+    pred({ id: 'a2', t: 5, kind: 'check', pool: 'PA', mint: 'MA' }),
+    pred({ id: 'a3', t: 3, kind: 'check', pool: 'PA2', mint: 'MA' }),
+    pred({ id: 'b1', t: 4, kind: 'check', pool: 'PB', mint: 'MB' }),
+  ];
+
+  it('folds repeat checks and other pools of the same token into one row, newest first', () => {
+    const rows = foldChecks(checks, none);
+    expect(rows.map((r) => r.latest.id)).toEqual(['a2', 'b1']);
+    expect(rows[0].count).toBe(3);
+    expect(rows[0].previous?.id).toBe('a3');
+    expect(rows[0].pools.sort()).toEqual(['PA', 'PA2']);
+  });
+
+  it('puts pinned tokens first and leaves out checks hidden with x', () => {
+    const rows = foldChecks(checks, { pinned: ['PB'], hidden: { PA: 5 } });
+    expect(rows.map((r) => r.latest.id)).toEqual(['b1', 'a3']);
+    expect(rows[0].pinned).toBeTrue();
+    expect(rows[1].count).toBe(1);
   });
 });

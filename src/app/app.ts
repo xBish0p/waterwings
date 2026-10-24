@@ -15,9 +15,9 @@ import { TokenRiskService } from './token-risk.service';
 import { ResolvedAddress, SolanaService } from './solana.service';
 import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
-import { TingStats, feeTagText, tingLine, tingName } from './ting-fields';
+import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { gmgnUrl, meteoraUrl, poolLink } from './links';
-import { checkLog, compactResult, outcomesOf, savedResult } from './check-log';
+import { checkLog, compactResult, foldChecks, outcomesOf, savedResult } from './check-log';
 import { BACKTEST, RerangeCall, RerangeResult, firmAllowed, moveBins, rerangeCall, rerangeCompare } from './rerange';
 import { RerangeService } from './rerange.service';
 import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
@@ -1217,7 +1217,7 @@ export class App {
       this.checkBusy.set(true);
       let v: EntryVerdict;
       try {
-        v = await this.runCheck(target, { source: 'ting', ting: alert.fields ? { fields: alert.fields, fee: alert.fee } : undefined });
+        v = await this.runCheck(target, { source: 'ting', ting: alert.fields ? { fields: alert.fields, fee: alert.fee, call: tingName(alert.text).call } : undefined });
       } finally {
         this.checkBusy.set(false);
       }
@@ -1289,22 +1289,9 @@ export class App {
   protected readonly replayText = (id: string) => replayLine(this.replays().get(id));
 
   /** One row per pool: its latest check, the verdict before that, pinned rows first, capped at 50. */
-  protected readonly recentChecks = computed(() => {
-    const prefs = this.checkPrefs();
-    const byPool = new Map<string, { latest: any; previous?: any; count: number }>();
-    for (const p of this.journal.checkRows()) {
-      if (prefs.hidden[p.pool] && p.t <= prefs.hidden[p.pool]) continue;
-      const row = byPool.get(p.pool);
-      if (!row) byPool.set(p.pool, { latest: p, count: 1 });
-      else {
-        row.count++;
-        row.previous ??= p;
-      }
-    }
-    const rows = [...byPool.values()].map((r) => ({ ...r, pinned: prefs.pinned.includes(r.latest.pool) }));
-    rows.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.latest.t - a.latest.t);
-    return [...rows.filter((r) => r.pinned), ...rows.filter((r) => !r.pinned).slice(0, 50)];
-  });
+  /** One row per token (see foldChecks). */
+  protected readonly recentChecks = computed(() => foldChecks(this.journal.checkRows(), this.checkPrefs()));
+  protected readonly tingChips = tingChips;
 
   /** Verdict accuracy so far, per call, from replays with at least 15 minutes of data. */
   /** The pool and token whose check log is shown under the Pool check. */
@@ -1396,6 +1383,13 @@ export class App {
   }
 
   /** Hides a pool's checks up to now; a new check of it brings the row back. */
+  /** Hides a token's row: every pool it was checked in. */
+  removeChecks(pools: string[]): void {
+    for (const pool of pools) this.removeCheck(pool);
+  }
+  /** Whether the Recent checks list is scrolled to its end (hides the fade). */
+  protected readonly checksAtEnd = signal(false);
+
   removeCheck(pool: string): void {
     const p = this.checkPrefs();
     this.savePrefs({ pinned: p.pinned.filter((x) => x !== pool), hidden: { ...p.hidden, [pool]: Date.now() } });

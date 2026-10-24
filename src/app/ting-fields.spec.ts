@@ -1,4 +1,4 @@
-import { feeTagText, tingLine, tingName } from './ting-fields';
+import { feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 
 describe('tingLine', () => {
   it('shows fees, age, bots and top holders', () => {
@@ -35,5 +35,14 @@ describe('tingName', () => {
   it('lists an LP Army call by its token, with the call icon', () => {
     const text = '📣 LP Army Degen Calls\n\n🔥 AudaCity (DacityCoin)\nADDRESS\n🦎 GMGN · 🪐 Jup · 🐦 X\n\nsomeone posted\n\n🏊 TOP Pool DacityCoin-SOL 200/5';
     expect(tingName(text)).toEqual({ icon: '📣', name: 'AudaCity (DacityCoin)', call: true });
+  });
+});
+
+describe('tingChips', () => {
+  it('gives fees with its tag, age, bots and top holders, leaving out what is missing', () => {
+    const chips = tingChips({ feesSol: 667.2, ageMin: 26 * 1440, botsPct: 17.2 }, { feesPerHour: 1, bucket: 'over 24h', bucketN: 23, pctile: 0.9, tag: 'high' });
+    expect(chips.map((c) => c.text)).toEqual(['fees 667 SOL · high', '26d', 'bots 17%']);
+    expect(chips[0].tone).toBe('high');
+    expect(tingChips({ feesSol: 1.4, topPct: 22.4 }).map((c) => c.text)).toEqual(['fees 1.4 SOL', 'top 22%']);
   });
 });

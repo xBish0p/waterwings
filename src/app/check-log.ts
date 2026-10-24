@@ -80,3 +80,34 @@ export function checkLog(preds: Prediction[], pool: string | undefined, mint: st
 export function outcomesOf(id: string, outcomes: Outcome[]): Outcome[] {
   return outcomes.filter((o) => o.id === id).sort((a, b) => a.h - b.h);
 }
+
+/** One Recent checks row: a token's latest check, the one before it, how many, and its pools. */
+export interface FoldedChecks {
+  latest: Prediction;
+  previous?: Prediction;
+  count: number;
+  pools: string[];
+  pinned: boolean;
+}
+
+/**
+ * Recent checks: one row per token (by mint, else pool), so repeat checks and checks of the same
+ * token in other pools fold into it. Checks hidden with × (up to the time they were hidden) are
+ * left out. Pinned rows first, then the newest; at most `limit` unpinned rows.
+ */
+export function foldChecks(checks: Prediction[], prefs: { pinned: string[]; hidden: Record<string, number> }, limit = 50): FoldedChecks[] {
+  const byToken = new Map<string, FoldedChecks>();
+  for (const p of [...checks].sort((a, b) => b.t - a.t)) {
+    if (prefs.hidden[p.pool] && p.t <= prefs.hidden[p.pool]) continue;
+    const key = p.mint ?? p.pool;
+    const row = byToken.get(key);
+    if (!row) byToken.set(key, { latest: p, count: 1, pools: [p.pool], pinned: false });
+    else {
+      row.count++;
+      row.previous ??= p;
+      if (!row.pools.includes(p.pool)) row.pools.push(p.pool);
+    }
+  }
+  const rows = [...byToken.values()].map((r) => ({ ...r, pinned: r.pools.some((pool) => prefs.pinned.includes(pool)) }));
+  return [...rows.filter((r) => r.pinned), ...rows.filter((r) => !r.pinned).slice(0, limit)];
+}

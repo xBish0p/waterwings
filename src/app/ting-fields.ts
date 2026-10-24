@@ -32,6 +32,8 @@ export interface TingFee {
 export interface TingStats {
   fields: TingFields;
   fee?: TingFee;
+  /** From an LP Army Degen Call rather than a volume alert. */
+  call?: boolean;
 }
 
 function ageText(min: number): string {
@@ -75,4 +77,17 @@ export function tingName(text: string): { icon: string; name: string; call: bool
   const emoji = /^(\p{Extended_Pictographic}️?)\s*/u.exec(token);
   const name = emoji ? token.slice(emoji[0].length) : token;
   return { icon: call ? '📣' : emoji?.[1] ?? '', name, call };
+}
+
+/** Recent checks chips: fees (with its low / high tag), token age, bots and top holders. */
+export function tingChips(f: TingFields, fee?: TingFee): { text: string; tone?: 'low' | 'high'; title?: string }[] {
+  const out: { text: string; tone?: 'low' | 'high'; title?: string }[] = [];
+  if (f.feesSol !== undefined) {
+    const tag = fee ? feeTagText(fee) : undefined;
+    out.push({ text: `fees ${f.feesSol < 10 ? f.feesSol.toFixed(1) : f.feesSol.toFixed(0)} SOL${fee?.tag ? ` · ${fee.tag}` : ''}`, tone: fee?.tag, title: tag?.detail });
+  }
+  if (f.ageMin !== undefined) out.push({ text: ageText(f.ageMin), title: 'Token age when the alert came in' });
+  if (f.botsPct !== undefined) out.push({ text: `bots ${f.botsPct.toFixed(0)}%` });
+  if (f.topPct !== undefined) out.push({ text: `top ${f.topPct.toFixed(0)}%`, title: 'Top holders' });
+  return out;
 }

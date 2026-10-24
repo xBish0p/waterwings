@@ -25,7 +25,7 @@
 </header>
 
 <div class="flex flex-wrap items-start gap-5 px-6 py-5">
-  <aside class="flex w-full max-w-[320px] flex-[1_1_260px] flex-col gap-4">
+  <aside class="flex w-full max-w-[400px] flex-[1_1_400px] flex-col gap-4">
     <section hlmCard class="gap-3 py-4">
       <div class="flex items-center justify-between px-4">
         <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Wallets</h2>
@@ -162,7 +162,7 @@
 
     <section hlmCard class="gap-3 py-4">
       <div class="flex items-center justify-between px-4">
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recent checks</h2>
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recent checks@if (recentChecks().length) { <span class="normal-case tracking-normal"> · {{ recentChecks().length }}</span> }</h2>
         <span class="flex items-center gap-2">
           <span class="text-xs text-muted-foreground" title="Quick judged at 20 min, Hold at 4h">Quick · Hold</span>
           @if (checkPrefs().pinned.length) {
@@ -171,40 +171,57 @@
         </span>
       </div>
       @if (recentChecks().length) {
-        <ul class="flex flex-col px-2">
-          @for (r of recentChecks(); track r.latest.pool) {
+        <!-- About 20 rows, then the list scrolls inside the card; a fade shows there is more. -->
+        <div class="relative">
+        <ul #checksList class="flex max-h-[64rem] flex-col overflow-y-auto overscroll-contain px-2" (scroll)="checksAtEnd.set(checksList.scrollTop + checksList.clientHeight >= checksList.scrollHeight - 4)">
+          @for (r of recentChecks(); track r.latest.id) {
             @let p = r.latest;
             @let mark = markOf(p.verdict, p.id, p.plan?.depositSol, 240);
             @let qm = p.calls ? quickMark(p) : mark;
             @let hm = p.calls ? holdMark(p) : markOf(p.verdict, p.id, p.plan?.depositSol, 1440);
-            <li class="group flex items-center gap-1 rounded-md px-1 py-1 text-sm hover:bg-muted/50">
-              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="togglePin(p.pool)" [attr.aria-pressed]="r.pinned" [attr.aria-label]="r.pinned ? 'Unpin ' + p.symbol : 'Pin ' + p.symbol" [class.text-watch]="r.pinned">{{ r.pinned ? '★' : '☆' }}</button>
-              <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 text-left" (click)="loadCheck(r)" [title]="recentTip(r)">
-                <span class="truncate font-medium">{{ p.symbol.replace('-SOL', '') }}</span>
-                @if (p.plan?.source === 'ting') { <span class="text-xs text-watch" title="Checked from a Ting alert">Ting</span> }
-                @for (x of exitsOf(p.mint); track x.kind) {
-                  <span class="text-xs" [class.text-close]="x.level !== 'adding'" [class.text-hold]="x.level === 'adding'" [title]="x.text">{{ groupLabel[x.kind] }} {{ x.level === 'adding' ? 'adding' : 'selling' }}</span>
-                }
-              </button>
-              <span class="font-mono text-xs" [attr.aria-label]="'Quick ' + qm + ', Hold ' + hm">
-                <span [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'">{{ qm }}</span>
-                <span [class.text-hold]="hm === '✓'" [class.text-close]="hm === '✗'" [class.text-muted-foreground]="hm === '~'">{{ hm }}</span>
+            @let ts = tingOf(p);
+            <li class="group flex flex-col gap-1 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50 focus-within:bg-muted/50">
+              <span class="flex items-center gap-1.5">
+                @if (p.plan?.source === 'ting') { <span class="shrink-0 text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> }
+                <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 text-left" (click)="loadCheck(r)" [title]="recentTip(r)">
+                  <span class="truncate font-medium">{{ p.symbol.replace('-SOL', '') }}</span>
+                  @if (r.count > 1) { <span class="shrink-0 text-xs text-muted-foreground" [title]="r.count + ' checks of this token; the check log has them all'">×{{ r.count }}</span> }
+                  @for (x of exitsOf(p.mint); track x.kind) {
+                    <span class="shrink-0 text-xs" [class.text-close]="x.level !== 'adding'" [class.text-hold]="x.level === 'adding'" [title]="x.text">{{ groupLabel[x.kind] }} {{ x.level === 'adding' ? 'adding' : 'selling' }}</span>
+                  }
+                </button>
+                <span class="font-mono text-xs" [attr.aria-label]="'Quick ' + qm + ', Hold ' + hm">
+                  <span [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'">{{ qm }}</span>
+                  <span [class.text-hold]="hm === '✓'" [class.text-close]="hm === '✗'" [class.text-muted-foreground]="hm === '~'">{{ hm }}</span>
+                </span>
+                <!-- Actions show on hover or keyboard focus (always on touch screens); a pinned star stays visible. -->
+                <span class="flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+                  <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="togglePin(r.latest.pool)" [attr.aria-pressed]="r.pinned" [attr.aria-label]="r.pinned ? 'Unpin ' + p.symbol : 'Pin ' + p.symbol" [class.hidden]="r.pinned">☆</button>
+                  @if (p.mint) { <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + p.symbol + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /></a> }
+                  <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="recheck(r)" [disabled]="checkBusy()" [attr.aria-label]="'Re-check ' + p.symbol" title="Re-check">↻</button>
+                  <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="removeChecks(r.pools)" [attr.aria-label]="'Remove ' + p.symbol" title="Remove from the list">×</button>
+                </span>
+                @if (r.pinned) { <button hlmBtn variant="ghost" size="icon-xs" type="button" class="text-watch" (click)="togglePin(r.latest.pool)" aria-pressed="true" [attr.aria-label]="'Unpin ' + p.symbol">★</button> }
+                <span class="w-14 whitespace-nowrap text-right text-xs text-muted-foreground">{{ age(p.t) }}</span>
               </span>
-              <span class="w-14 whitespace-nowrap text-right text-xs text-muted-foreground">{{ age(p.t) }}</span>
-              @if (p.mint) { <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener" title="GMGN" [attr.aria-label]="'Open ' + p.symbol + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /></a> }
-              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="recheck(r)" [disabled]="checkBusy()" [attr.aria-label]="'Re-check ' + p.symbol" title="Re-check">↻</button>
-              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="removeCheck(p.pool)" [attr.aria-label]="'Remove ' + p.symbol">×</button>
-            </li>
-            @if (tingOf(p); as ts) {
-              @if (tingLine(ts.fields); as line) {
-                <li class="-mt-1 flex min-w-0 items-center gap-1.5 pb-1 pl-8 text-xs text-muted-foreground" title="Ting's figures when the alert came in. Log only: not part of the score.">
-                  <span class="truncate font-mono">{{ line }}</span>
-                  @if (ts.fee && feeTagText(ts.fee); as tag) { <span class="whitespace-nowrap" [class.text-watch]="ts.fee.tag === 'low'" [class.text-hold]="ts.fee.tag === 'high'" [title]="tag.detail">{{ ts.fee.tag === 'low' ? 'low fees' : 'high fees' }}</span> }
-                </li>
+              @if (ts) {
+                @if (tingChips(ts.fields, ts.fee); as chips) {
+                  @if (chips.length) {
+                    <span class="flex flex-wrap gap-1 pl-5" title="Ting's figures when the alert came in. Log only: not part of the score.">
+                      @for (c of chips; track $index) {
+                        <span class="whitespace-nowrap rounded-md border px-1.5 font-mono text-[11px] leading-5" [class.border-hold]="c.tone === 'high'" [class.text-hold]="c.tone === 'high'" [class.bg-hold-bg]="c.tone === 'high'" [class.border-watch]="c.tone === 'low'" [class.text-watch]="c.tone === 'low'" [class.bg-watch-bg]="c.tone === 'low'" [class.text-muted-foreground]="!c.tone" [title]="c.title ?? ''">{{ c.text }}</span>
+                      }
+                    </span>
+                  }
+                }
               }
-            }
+            </li>
           }
         </ul>
+        @if (recentChecks().length > 20 && !checksAtEnd()) {
+          <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 bottom-0 h-8 bg-gradient-to-t from-card to-transparent"></div>
+        }
+        </div>
       } @else {
         <p class="px-4 text-xs text-muted-foreground">Pool checks you run show up here, with a one-click re-check and how each call turned out.</p>
       }

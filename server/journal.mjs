@@ -118,7 +118,7 @@ createServer(async (req, res) => {
       const withStats = all.map((a) => (fees.has(a.id) ? { ...a, fee: fees.get(a.id) } : a));
       // The latest stats per pool / token address, so older Ting checks can show theirs too.
       const byAddress = {};
-      for (const a of withStats) for (const ad of a.addresses ?? []) byAddress[ad.address] = { fields: a.fields, fee: a.fee, t: a.t };
+      for (const a of withStats) for (const ad of a.addresses ?? []) byAddress[ad.address] = { fields: a.fields, fee: a.fee, t: a.t, call: /LP Army/i.test(a.text ?? '') };
       return send(res, 200, { ...status, enabled, alerts: withStats.slice(-50), byAddress });
     }
     if (kind === 'ting-config' && req.method === 'PUT') {
