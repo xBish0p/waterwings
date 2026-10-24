@@ -28,107 +28,6 @@
   <aside class="flex w-full max-w-[400px] flex-[1_1_400px] flex-col gap-4">
     <section hlmCard class="gap-3 py-4">
       <div class="flex items-center justify-between px-4">
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Wallets</h2>
-        @if (!addOpen()) {
-          <button hlmBtn variant="outline" size="sm" type="button" (click)="openAdd()" aria-label="Add wallets">+ Add</button>
-        }
-      </div>
-      @if (addOpen()) {
-        <div class="flex flex-col gap-2 px-4" (keydown.escape)="closeAdd()">
-          <label hlmLabel for="paste">Paste one or more addresses, separated by spaces, commas or new lines</label>
-          <textarea hlmInput id="paste" rows="3" class="h-auto font-mono" [(ngModel)]="pasteText" placeholder="7xKX…"></textarea>
-          <div class="flex items-center gap-2">
-            <input hlmInput id="paste-label" type="text" class="flex-1" [(ngModel)]="pasteLabel" placeholder="Label (optional)" aria-label="Label" />
-            <label class="flex items-center gap-1.5 text-sm"><input id="paste-hawkfi" type="checkbox" [(ngModel)]="pasteHawkfi" /> HawkFi</label>
-          </div>
-          <div class="flex gap-2">
-            <button hlmBtn class="flex-1" type="button" (click)="addPasted()" [disabled]="!pasteText.trim()">Add wallets</button>
-            @if (settings.wallets().length) { <button hlmBtn variant="ghost" type="button" (click)="closeAdd()">Cancel</button> }
-          </div>
-          @if (pasteHawkfi) { <p class="text-xs text-muted-foreground">Use your HFI wallet or any HawkFi position address, not your personal wallet.</p> }
-        </div>
-      }
-      @if (pasteMessage()) { <p class="px-4 text-xs text-muted-foreground">{{ pasteMessage() }}</p> }
-      @if (undo(); as u) {
-        <p class="flex items-center gap-2 px-4 text-sm">Removed {{ u.wallet.label || walletText(u.wallet.address) }}. <button hlmBtn variant="link" size="sm" type="button" (click)="undoRemove()">Undo</button></p>
-      }
-      <ul class="flex flex-col px-2">
-        @for (w of settings.wallets(); track w.address) {
-          <li class="flex items-center gap-1.5 rounded-md px-2 py-1.5 hover:bg-muted/50">
-            <div class="min-w-0 flex-1">
-              @if (editingLabel() === w.address) {
-                <input
-                  hlmInput
-                  class="h-7"
-                  [id]="'label-' + w.address"
-                  [ngModel]="w.label"
-                  (ngModelChange)="settings.updateWallet(w.address, { label: $event })"
-                  (keydown.enter)="editingLabel.set(null)"
-                  (blur)="editingLabel.set(null)"
-                  placeholder="Label"
-                  aria-label="Wallet label"
-                />
-              } @else {
-                <button type="button" class="flex w-full min-w-0 items-baseline gap-1.5 text-left" [title]="'Click to copy\n' + walletTip(w)" (click)="copyAddress(w.address)">
-                  <span class="truncate">{{ w.label || '' }}</span>
-                  <span class="font-mono text-xs text-muted-foreground">{{ copied() === w.address ? 'Copied' : walletText(w.address) }}</span>
-                  <span class="font-mono text-xs text-muted-foreground">({{ walletCounts().get(w.address) ?? (duplicates().has(w.address) ? 'same' : '–') }})</span>
-                  @if (walletError(w.address); as err) { <span class="text-close" [title]="err">!</span> }
-                </button>
-              }
-            </div>
-            <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="editingLabel.set(w.address)" [attr.aria-label]="'Edit label for ' + (w.label || walletText(w.address))" title="Edit label">✎</button>
-            <button hlmBtn [variant]="w.hawkfi ? 'secondary' : 'ghost'" size="xs" type="button" (click)="settings.updateWallet(w.address, { hawkfi: !w.hawkfi })" [attr.aria-pressed]="w.hawkfi">HawkFi</button>
-            @if (confirmRemove() === w.address) {
-              <span class="flex items-center gap-1 text-xs">Remove?
-                <button hlmBtn variant="destructive" size="xs" type="button" (click)="doRemove(w.address)">Yes</button>
-                <button hlmBtn variant="ghost" size="xs" type="button" (click)="confirmRemove.set(null)">No</button>
-              </span>
-            } @else {
-              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="askRemove(w.address)" [attr.aria-label]="'Remove ' + (w.label || walletText(w.address))">×</button>
-            }
-          </li>
-        } @empty {
-          <li class="px-2 text-sm text-muted-foreground">No wallets yet.</li>
-        }
-      </ul>
-    </section>
-
-    <section hlmCard class="gap-3 py-4">
-      <div class="flex items-center justify-between px-4">
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Watched wallets</h2>
-        @if (!watchAddOpen()) {
-          <button hlmBtn variant="outline" size="sm" type="button" (click)="watchAddOpen.set(true)" title="Watch a wallet (KOL, market maker...)" aria-label="Add a watched wallet">+ Add</button>
-        }
-      </div>
-      @if (watchAddOpen()) {
-        <div class="flex flex-col gap-2 px-4" (keydown.escape)="watchAddOpen.set(false)">
-          <input hlmInput id="watch-addr" type="text" class="font-mono" [(ngModel)]="watchAddress" placeholder="Wallet address" autocomplete="off" aria-label="Wallet address" />
-          <input hlmInput id="watch-name" type="text" [(ngModel)]="watchName" placeholder="Name or tag (KOL, MM...)" (keydown.enter)="addWatched()" aria-label="Name or tag" />
-          <div class="flex gap-2">
-            <button hlmBtn class="flex-1" type="button" (click)="addWatched()" [disabled]="!watchAddress.trim()">Watch</button>
-            <button hlmBtn variant="ghost" type="button" (click)="watchAddOpen.set(false)">Cancel</button>
-          </div>
-        </div>
-      }
-      @if (watchMessage()) { <p class="px-4 text-xs text-muted-foreground">{{ watchMessage() }}</p> }
-      @if (settings.watched().length) {
-        <ul class="flex flex-col px-2">
-          @for (w of settings.watched(); track w.address) {
-            <li class="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50">
-              <span class="min-w-0 flex-1 truncate">{{ w.name }}</span>
-              <span class="font-mono text-xs text-muted-foreground">{{ walletText(w.address) }}</span>
-              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="removeWatched(w.address)" [attr.aria-label]="'Stop watching ' + w.name">×</button>
-            </li>
-          }
-        </ul>
-      } @else if (!watchAddOpen()) {
-        <p class="px-4 text-xs text-muted-foreground">KOLs or market makers you follow: flagged when they hold, buy or sell a token you check or hold.@if (settings.keys().gmgn) { GMGN KOL and smart-money holders are watched automatically. }</p>
-      }
-    </section>
-
-    <section hlmCard class="gap-3 py-4">
-      <div class="flex items-center justify-between px-4">
         <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Ting alerts</h2>
         <span class="flex items-center gap-2 text-xs text-muted-foreground">
           {{ tingState() }}
@@ -230,6 +129,19 @@
 
   <main class="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
     <div hlmTabsContent="positions" class="flex flex-col gap-4">
+    @if (settings.wallets().length) {
+      <p class="-mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+        {{ settings.wallets().length }} {{ settings.wallets().length === 1 ? 'wallet' : 'wallets' }} tracked@if (hawkfiCount(); as n) { · {{ n }} HawkFi }
+        <button hlmBtn variant="link" size="xs" type="button" class="h-auto p-0 text-xs" (click)="manageWallets()">manage</button>
+      </p>
+    } @else {
+      <section hlmCard class="gap-3 py-5">
+        <div class="flex flex-wrap items-center gap-3 px-5">
+          <p class="flex-1 text-sm">Add a wallet to see its positions here. HawkFi wallets work too.</p>
+          <button hlmBtn type="button" (click)="manageWallets(true)">Add wallets in Settings</button>
+        </div>
+      </section>
+    }
     @if (alerts().length) {
       <section hlmCard aria-label="Alerts" class="gap-2 py-3">
         <div class="flex items-center gap-2 px-4">
@@ -294,7 +206,7 @@
         } @else if (lastRun()) {
           <p>No open positions in your wallets right now.</p>
         } @else {
-          <p>Add wallets on the left, then press <b>Check positions</b>. Every open DLMM position gets a Close, Watch or Hold verdict with its reasons.</p>
+          <p>Add wallets in <button hlmBtn variant="link" type="button" class="h-auto p-0" (click)="manageWallets(!settings.wallets().length)">Settings</button>, then press <b>Check positions</b>. Every open DLMM position gets a Close, Watch or Hold verdict with its reasons.</p>
         }
       </div>
     }
@@ -1159,6 +1071,109 @@
     </div>
 
     <div hlmTabsContent="settings" class="flex flex-col gap-4">
+      <!-- Wallets you track and wallets you watch (moved here from the sidebar). -->
+      <div id="wallets-settings" class="grid scroll-mt-4 items-start gap-4 lg:grid-cols-2">
+      <section hlmCard class="gap-3 py-4">
+        <div class="flex items-center justify-between px-4">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Wallets</h2>
+          @if (!addOpen()) {
+            <button hlmBtn variant="outline" size="sm" type="button" (click)="openAdd()" aria-label="Add wallets">+ Add</button>
+          }
+        </div>
+        @if (addOpen()) {
+          <div class="flex flex-col gap-2 px-4" (keydown.escape)="closeAdd()">
+            <label hlmLabel for="paste">Paste one or more addresses, separated by spaces, commas or new lines</label>
+            <textarea hlmInput id="paste" rows="3" class="h-auto font-mono" [(ngModel)]="pasteText" placeholder="7xKX…"></textarea>
+            <div class="flex items-center gap-2">
+              <input hlmInput id="paste-label" type="text" class="flex-1" [(ngModel)]="pasteLabel" placeholder="Label (optional)" aria-label="Label" />
+              <label class="flex items-center gap-1.5 text-sm"><input id="paste-hawkfi" type="checkbox" [(ngModel)]="pasteHawkfi" /> HawkFi</label>
+            </div>
+            <div class="flex gap-2">
+              <button hlmBtn class="flex-1" type="button" (click)="addPasted()" [disabled]="!pasteText.trim()">Add wallets</button>
+              @if (settings.wallets().length) { <button hlmBtn variant="ghost" type="button" (click)="closeAdd()">Cancel</button> }
+            </div>
+            @if (pasteHawkfi) { <p class="text-xs text-muted-foreground">Use your HFI wallet or any HawkFi position address, not your personal wallet.</p> }
+          </div>
+        }
+        @if (pasteMessage()) { <p class="px-4 text-xs text-muted-foreground">{{ pasteMessage() }}</p> }
+        @if (undo(); as u) {
+          <p class="flex items-center gap-2 px-4 text-sm">Removed {{ u.wallet.label || walletText(u.wallet.address) }}. <button hlmBtn variant="link" size="sm" type="button" (click)="undoRemove()">Undo</button></p>
+        }
+        <ul class="flex flex-col px-2">
+          @for (w of settings.wallets(); track w.address) {
+            <li class="flex items-center gap-1.5 rounded-md px-2 py-1.5 hover:bg-muted/50">
+              <div class="min-w-0 flex-1">
+                @if (editingLabel() === w.address) {
+                  <input
+                    hlmInput
+                    class="h-7"
+                    [id]="'label-' + w.address"
+                    [ngModel]="w.label"
+                    (ngModelChange)="settings.updateWallet(w.address, { label: $event })"
+                    (keydown.enter)="editingLabel.set(null)"
+                    (blur)="editingLabel.set(null)"
+                    placeholder="Label"
+                    aria-label="Wallet label"
+                  />
+                } @else {
+                  <button type="button" class="flex w-full min-w-0 items-baseline gap-1.5 text-left" [title]="'Click to copy\n' + walletTip(w)" (click)="copyAddress(w.address)">
+                    <span class="truncate">{{ w.label || '' }}</span>
+                    <span class="font-mono text-xs text-muted-foreground">{{ copied() === w.address ? 'Copied' : walletText(w.address) }}</span>
+                    <span class="font-mono text-xs text-muted-foreground">({{ walletCounts().get(w.address) ?? (duplicates().has(w.address) ? 'same' : '–') }})</span>
+                    @if (walletError(w.address); as err) { <span class="text-close" [title]="err">!</span> }
+                  </button>
+                }
+              </div>
+              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="editingLabel.set(w.address)" [attr.aria-label]="'Edit label for ' + (w.label || walletText(w.address))" title="Edit label">✎</button>
+              <button hlmBtn [variant]="w.hawkfi ? 'secondary' : 'ghost'" size="xs" type="button" (click)="settings.updateWallet(w.address, { hawkfi: !w.hawkfi })" [attr.aria-pressed]="w.hawkfi">HawkFi</button>
+              @if (confirmRemove() === w.address) {
+                <span class="flex items-center gap-1 text-xs">Remove?
+                  <button hlmBtn variant="destructive" size="xs" type="button" (click)="doRemove(w.address)">Yes</button>
+                  <button hlmBtn variant="ghost" size="xs" type="button" (click)="confirmRemove.set(null)">No</button>
+                </span>
+              } @else {
+                <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="askRemove(w.address)" [attr.aria-label]="'Remove ' + (w.label || walletText(w.address))">×</button>
+              }
+            </li>
+          } @empty {
+            <li class="px-2 text-sm text-muted-foreground">No wallets yet.</li>
+          }
+        </ul>
+      </section>
+
+      <section hlmCard class="gap-3 py-4">
+        <div class="flex items-center justify-between px-4">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Watched wallets</h2>
+          @if (!watchAddOpen()) {
+            <button hlmBtn variant="outline" size="sm" type="button" (click)="watchAddOpen.set(true)" title="Watch a wallet (KOL, market maker...)" aria-label="Add a watched wallet">+ Add</button>
+          }
+        </div>
+        @if (watchAddOpen()) {
+          <div class="flex flex-col gap-2 px-4" (keydown.escape)="watchAddOpen.set(false)">
+            <input hlmInput id="watch-addr" type="text" class="font-mono" [(ngModel)]="watchAddress" placeholder="Wallet address" autocomplete="off" aria-label="Wallet address" />
+            <input hlmInput id="watch-name" type="text" [(ngModel)]="watchName" placeholder="Name or tag (KOL, MM...)" (keydown.enter)="addWatched()" aria-label="Name or tag" />
+            <div class="flex gap-2">
+              <button hlmBtn class="flex-1" type="button" (click)="addWatched()" [disabled]="!watchAddress.trim()">Watch</button>
+              <button hlmBtn variant="ghost" type="button" (click)="watchAddOpen.set(false)">Cancel</button>
+            </div>
+          </div>
+        }
+        @if (watchMessage()) { <p class="px-4 text-xs text-muted-foreground">{{ watchMessage() }}</p> }
+        @if (settings.watched().length) {
+          <ul class="flex flex-col px-2">
+            @for (w of settings.watched(); track w.address) {
+              <li class="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50">
+                <span class="min-w-0 flex-1 truncate">{{ w.name }}</span>
+                <span class="font-mono text-xs text-muted-foreground">{{ walletText(w.address) }}</span>
+                <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="removeWatched(w.address)" [attr.aria-label]="'Stop watching ' + w.name">×</button>
+              </li>
+            }
+          </ul>
+        } @else if (!watchAddOpen()) {
+          <p class="px-4 text-xs text-muted-foreground">KOLs or market makers you follow: flagged when they hold, buy or sell a token you check or hold.@if (settings.keys().gmgn) { GMGN KOL and smart-money holders are watched automatically. }</p>
+        }
+      </section>
+      </div>
       <section hlmCard class="gap-3 py-4">
         <div class="flex flex-wrap items-center gap-3 px-4">
           <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Theme</h2>

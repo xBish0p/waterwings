@@ -369,6 +369,16 @@ export class App {
     }
   }
 
+  /** How many tracked wallets are HawkFi ones (for the Positions tab's wallets line). */
+  protected readonly hawkfiCount = computed(() => this.settings.wallets().filter((w) => w.hawkfi).length);
+
+  /** Opens Settings at the Wallets section (optionally with the add form open). */
+  manageWallets(add = false): void {
+    this.setTab('settings');
+    if (add) this.openAdd();
+    setTimeout(() => document.getElementById('wallets-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
   private readonly tabKey = 'lp-close-advisor-tab';
   protected readonly tab = signal<string>(this.loadTab());
 
