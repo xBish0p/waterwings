@@ -12,7 +12,7 @@ export const hawkfiUrl = (pool: string) => `https://www.hawkfi.ag/meteora/${pool
 /** Where to open a held position's pool: HawkFi for a HawkFi wallet, else Meteora. */
 export function poolLink(pool: string, hawkfi: boolean | undefined): { site: 'HawkFi' | 'Meteora'; url: string; icon: string } {
   return hawkfi
-    ? { site: 'HawkFi', url: hawkfiUrl(pool), icon: 'https://www.hawkfi.ag/favicon.ico' }
+    ? { site: 'HawkFi', url: hawkfiUrl(pool), icon: 'icons/hawkfi.png' }
     : { site: 'Meteora', url: meteoraUrl(pool), icon: 'icons/meteora.png' };
 }
 
