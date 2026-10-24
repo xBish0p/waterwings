@@ -84,6 +84,8 @@ export class App {
   protected readonly checkResult = signal<CheckResult | undefined>(undefined);
   /** The result view's context, typed (a live result, or a saved copy from the check log). */
   protected readonly asResult = (x: unknown) => x as CheckResult;
+  /** A card piece's context, typed. */
+  protected readonly asAssessment = (x: unknown) => x as Assessment;
   /** 20-minute TP per card (row id), worked out after each check. */
   protected readonly tpByRow = signal<Map<string, TpRow>>(new Map());
   /** Each position's bins at the last refresh, journaled so outcomes can include fees. */

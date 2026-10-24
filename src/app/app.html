@@ -299,115 +299,35 @@
               <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(m)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + h.tokenX + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">G</span></a>
             }
           </span>
-          <button type="button" class="flex w-full flex-1 cursor-pointer flex-col gap-3 px-4 pt-4 pb-3 text-left" (click)="toggle(rowId(a))" [attr.aria-expanded]="open">
-            <span class="flex items-start gap-3">
-              <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-1">{{ a.verdict }}</span>
-              <span class="min-w-0 flex-1">
-                <span class="block truncate pr-14 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}</span>
-                <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi } · {{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · established }</span>
-                <span class="block truncate text-xs text-muted-foreground">
-                  @if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { In pool {{ age(h.runStart) }} } @else if (h.openedAt) { Age {{ age(h.openedAt) }} }
-                  @if (h.lastRebalance) { · last rebalance {{ age(h.lastRebalance) }} ago }
-                </span>
-              </span>
-              <svg aria-hidden="true" class="mt-1 size-4 shrink-0 text-muted-foreground transition-transform" [class.rotate-180]="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg>
-            </span>
+          <button type="button" class="flex w-full flex-1 cursor-pointer flex-col gap-4 px-5 pt-5 pb-4 text-left" (click)="toggle(rowId(a))" [attr.aria-expanded]="open">
+            <ng-container [ngTemplateOutlet]="cardHeader" [ngTemplateOutletContext]="{ $implicit: a, open }" />
 
-            <span class="grid grid-cols-2 gap-x-4 gap-y-3 @[700px]:grid-cols-4">
-              <span class="flex flex-col">
-                <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Value</span>
-                <span class="font-mono text-base tabular-nums">{{ usd(h.balancesUsd) }}</span>
-                @if (h.pnlReliable) { <span class="font-mono text-xs" [class.text-close]="h.pnlUsd < 0" [class.text-hold]="h.pnlUsd > 0">{{ usd(h.pnlUsd) }} ({{ h.pnlPct | number: '1.1-1' }}%)</span> }
+            <!--CARD-COMPACT-START-->
+              <span class="grid grid-cols-2 gap-x-4 gap-y-3 @[700px]:grid-cols-4">
+                <ng-container [ngTemplateOutlet]="statValue" [ngTemplateOutletContext]="{ $implicit: a }" />
+                <ng-container [ngTemplateOutlet]="statTp" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+                <ng-container [ngTemplateOutlet]="statTokenVol" [ngTemplateOutletContext]="{ $implicit: a }" />
+                <ng-container [ngTemplateOutlet]="statPace" [ngTemplateOutletContext]="{ $implicit: a, m }" />
               </span>
-              <span class="flex flex-col" [title]="row?.tp ? 'Best reasonable gain in the next ' + settings.thresholds().tpWindowMin + ' minutes' : (row?.note ?? 'Working out the TP…')">
-                <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">TP ({{ settings.thresholds().tpWindowMin }}m)</span>
-                @if (row?.tp; as pt) {
-                  <span class="font-mono text-base tabular-nums">+{{ pt.tpGainPct | number: '1.1-1' }}%</span>
-                  <span class="text-xs text-muted-foreground">@if (row?.stale && row?.at) { as of {{ age(row!.at) }} ago } @else { from now }</span>
-                } @else {
-                  <span class="font-mono text-base text-muted-foreground">–</span>
-                  @if (row?.note) { <span class="truncate text-xs text-muted-foreground">{{ row!.note }}</span> }
-                }
-              </span>
-              <span class="flex flex-col" title="Token volume across every DEX pool, last 5 minutes">
-                <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Token vol</span>
-                <span class="font-mono text-base tabular-nums" [class.text-hold]="a.tokenVolume?.interesting">@if (a.tokenVolume; as tv) { @if (tv.interesting) { 🔥 }{{ usdShort(tv.perMin5m) }}/min } @else { – }</span>
-              </span>
-              <span class="flex flex-col" [title]="m?.label ?? ''">
-                <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Volume pace</span>
-                <span class="font-mono text-base tabular-nums" [class.text-close]="m && m.ratio < 0.7" [class.text-hold]="m && m.ratio > 1.3">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : '–' }}</span>
-                @if (m?.normal !== undefined) { <span class="text-xs text-muted-foreground">@if (m!.adjusted) { vs normal · raw {{ m!.raw! | number: '1.2-2' }}× } @else { {{ m!.raw! / m!.normal! | number: '1.2-2' }}× vs normal }</span> }
-              </span>
-            </span>
 
-            <span class="flex items-end gap-4">
-              <!-- Range: where the price sits in the position's bins, with the % to each edge and the SL. -->
-              <span class="flex min-w-0 flex-1 flex-col gap-1">
-                <span class="flex items-baseline justify-between text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Range <span class="font-mono normal-case tracking-normal" [class.text-close]="h.positionsOutOfRange.length">{{ h.positions.length - h.positionsOutOfRange.length }}/{{ h.positions.length }} in</span></span>
-                @if (row?.range; as rg) {
-                  @let inRange = rg.lowPct <= 0 && rg.highPct >= 0;
-                  @let bar = rangeBar(rg, row?.sl?.pricePct);
-                  <span class="relative my-1 h-3 rounded-full bg-muted" [title]="'Range ' + (rg.lowPct | number: '1.0-0') + '% to +' + (rg.highPct | number: '1.0-0') + '% from the price'">
-                    <i class="absolute top-0 block h-3 rounded-full opacity-50" [class.bg-hold]="inRange" [class.bg-close]="!inRange" [style.left.%]="bar.lo" [style.width.%]="bar.hi - bar.lo"></i>
-                    @if (bar.sl !== undefined) { <i class="absolute -top-1 block h-5 w-0.5 bg-close" [style.left.%]="bar.sl" [title]="'SL ' + (row!.sl!.pricePct | number: '1.0-0') + '%'"></i> }
-                    <i class="absolute -top-1.5 block h-6 w-1 -translate-x-1/2 rounded-full bg-foreground" [style.left.%]="bar.price" title="Price now"></i>
-                  </span>
-                  <span class="flex justify-between gap-2 font-mono text-xs text-muted-foreground">
-                    @if (inRange) {
-                      <span>{{ rg.lowPct | number: '1.0-0' }}% to bottom</span>
-                      @if (row?.sl; as sl) { <span class="whitespace-nowrap text-close">SL {{ sl.pricePct | number: '1.0-0' }}%</span> }
-                      <span>+{{ rg.highPct | number: '1.0-0' }}% to top</span>
-                    } @else {
-                      <span class="truncate text-close" [title]="'Price ' + (rg.highPct < 0 ? 'above' : 'below') + ' the range'">{{ rg.lowPct > 0 ? '+' : '' }}{{ (rg.highPct < 0 ? rg.highPct : rg.lowPct) | number: '1.0-0' }}% to re-enter</span>
-                      @if (row?.sl; as sl) { <span class="whitespace-nowrap text-close">SL {{ sl.pricePct | number: '1.0-0' }}%</span> }
-                    }
-                  </span>
-                } @else {
-                  <span class="text-xs text-muted-foreground">–</span>
-                }
+              <span class="flex flex-col gap-1.5">
+                <ng-container [ngTemplateOutlet]="rangeView" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+                @if (facts(a); as f) { <span class="truncate text-xs text-muted-foreground" [title]="f">{{ f }}</span> }
               </span>
-              <!-- Volume over the last hour, with the time-of-day normal as a faint line. -->
-              @if (a.pace; as p) {
-                <span class="relative flex h-8 w-32 shrink-0 items-end gap-px" aria-hidden="true">
-                  @for (v of p.spark; track $index) {
-                    <i class="block flex-1 rounded-t-sm bg-primary/60" [style.height.%]="(v / sparkMax(p.spark)) * 100"></i>
-                  }
-                  @if (sparkNormal(p); as n) { <i class="absolute inset-x-0 block border-t border-dashed border-muted-foreground/50" [style.bottom.%]="n"></i> }
-                </span>
-              }
-            </span>
 
-            @if (facts(a); as f) {
-              <span class="truncate text-xs text-muted-foreground" [title]="f">{{ f }}</span>
-            }
-
-            <span class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-              <span [title]="row?.sl?.basis ?? ''"><span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">SL</span>@if (row?.sl; as sl) { <span class="font-mono">{{ sl.pricePct | number: '1.0-0' }}%</span>@if (sl.mcap !== undefined) { <span class="text-muted-foreground"> · MC {{ usdShort(sl.mcap) }}</span> }<span class="text-muted-foreground"> · position {{ sl.positionPct | number: '1.0-0' }}%</span> } @else { <span class="text-muted-foreground">–</span> }</span>
-              @if (poolAgeOf(a); as pa) {
-                <span title="Time since Meteora created this pool (not how long you've been in it)"><span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Pool age</span><span class="font-mono" [class.text-watch]="pa.isNew">{{ age(a.pool!.createdAt) }}@if (pa.isNew) { · new }</span></span>
-              }
-              <span><span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Shape</span>@if (row?.shapeReport; as sr) { {{ sr.current }}@if (sr.advice.switchTo) { <span class="text-hold"> → {{ sr.advice.switchTo }}</span> } } @else { <span class="text-muted-foreground">–</span> }</span>
-            </span>
-
-            <!-- Footer lines sit at the bottom, so cards in a row line up whatever they hold. -->
-            <span class="mt-auto flex flex-col gap-3">
-            @let ca = cardAlertFor(a);
-            @if (a.verdict !== 'Hold' && cardReason(a); as line) {
-              <span class="line-clamp-2 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'" [title]="line">{{ line }}@if (ca?.repeat) { <span class="whitespace-nowrap text-xs text-muted-foreground"><span hlmBadge [variant]="alertTone(ca!.al.latestKind)" class="ml-1">{{ alertLabel(ca!.al.latestKind, ca!.al.source) }}</span> alerted {{ age(ca!.al.t) }} ago</span> }</span>
-            }
-            @if (ca && !ca.repeat) {
-              @let al = ca.al;
-              @let tone = alertTone(al.latestKind);
-              <span class="flex items-center gap-2 text-xs" [title]="al.title + (al.body ? ' · ' + al.body : '')">
-                <span hlmBadge [variant]="tone">{{ alertLabel(al.latestKind, al.source) }}</span>
-                <span class="min-w-0 flex-1 truncate">{{ al.body || al.title }}</span>
-                <span class="whitespace-nowrap text-muted-foreground">{{ age(al.t) }}</span>
+              <span class="grid grid-cols-2 gap-x-4 gap-y-3 @[700px]:grid-cols-4">
+                <ng-container [ngTemplateOutlet]="statSl" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+                <ng-container [ngTemplateOutlet]="statSlPosition" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+                <ng-container [ngTemplateOutlet]="statPoolAge" [ngTemplateOutletContext]="{ $implicit: a }" />
+                <ng-container [ngTemplateOutlet]="statShape" [ngTemplateOutletContext]="{ $implicit: a, row }" />
               </span>
-            }
-            @if (holderTrend(a); as ht) {
-              <span class="border-t pt-2 text-xs text-muted-foreground">{{ ht }}</span>
-            }
-            </span>
+
+              <!-- Footer lines sit at the bottom, so cards in a row line up whatever they hold. -->
+              <span class="mt-auto flex flex-col gap-3">
+                <ng-container [ngTemplateOutlet]="cardReasonView" [ngTemplateOutletContext]="{ $implicit: a }" />
+                <ng-container [ngTemplateOutlet]="cardStatus" [ngTemplateOutletContext]="{ $implicit: a }" />
+              </span>
+            <!--CARD-COMPACT-END-->
           </button>
 
           @if (expanded().has(rowId(a))) {
@@ -620,6 +540,148 @@
       }
     </div>
     </div>
+
+    <!-- Position card pieces, shared by the Compact and Grouped layouts. -->
+    <ng-template #cardHeader let-raw let-open="open">
+      @let a = asAssessment(raw);
+      @let h = a.holding;
+      <span class="flex items-start gap-3">
+        <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-1">{{ a.verdict }}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate pr-14 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}</span>
+          <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi }@if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { · in pool {{ age(h.runStart) }} } @else if (h.openedAt) { · age {{ age(h.openedAt) }} }@if (h.lastRebalance) { · rebalanced {{ age(h.lastRebalance) }} ago }</span>
+          <span class="line-clamp-2 text-xs text-muted-foreground/80">{{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · established }</span>
+        </span>
+        <svg aria-hidden="true" class="mt-1 size-4 shrink-0 text-muted-foreground transition-transform" [class.rotate-180]="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg>
+      </span>
+    </ng-template>
+    <ng-template #statValue let-raw>
+      @let a = asAssessment(raw);
+      <span class="flex flex-col">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Value</span>
+        <span class="font-mono text-base tabular-nums">{{ usd(a.holding.balancesUsd) }}</span>
+        @if (a.holding.pnlReliable) { <span class="font-mono text-xs" [class.text-close]="a.holding.pnlUsd < 0" [class.text-hold]="a.holding.pnlUsd > 0">{{ usd(a.holding.pnlUsd) }} ({{ a.holding.pnlPct | number: '1.1-1' }}%)</span> }
+      </span>
+    </ng-template>
+    <ng-template #statTp let-raw let-row="row">
+      <span class="flex flex-col" [title]="row?.tp ? 'Best reasonable gain in the next ' + settings.thresholds().tpWindowMin + ' minutes (fees plus value change)' : (row?.note ?? 'Working out the TP…')">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">TP ({{ settings.thresholds().tpWindowMin }}m)</span>
+        @if (row?.tp; as pt) {
+          <span class="font-mono text-base tabular-nums">+{{ pt.tpGainPct | number: '1.1-1' }}%</span>
+          <span class="text-xs text-muted-foreground">@if (row?.stale && row?.at) { as of {{ age(row!.at) }} ago } @else { {{ pt.pReach * 100 | number: '1.0-0' }}% chance }</span>
+        } @else {
+          <span class="font-mono text-base text-muted-foreground">–</span>
+          @if (row?.note) { <span class="truncate text-xs text-muted-foreground">{{ row!.note }}</span> }
+        }
+      </span>
+    </ng-template>
+    <ng-template #statTokenVol let-raw>
+      @let a = asAssessment(raw);
+      <span class="flex flex-col" title="Token volume across every DEX pool, last 5 minutes">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Token vol</span>
+        <span class="font-mono text-base tabular-nums" [class.text-hold]="a.tokenVolume?.interesting">@if (a.tokenVolume; as tv) { @if (tv.interesting) { 🔥 }{{ usdShort(tv.perMin5m) }}/min } @else { – }</span>
+      </span>
+    </ng-template>
+    <ng-template #statPace let-raw let-m="m">
+      @let a = asAssessment(raw);
+      <span class="flex flex-col" [title]="m?.label ?? ''">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Volume pace</span>
+        <span class="font-mono text-base tabular-nums" [class.text-close]="m && m.ratio < 0.7" [class.text-hold]="m && m.ratio > 1.3">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : '–' }}</span>
+        <ng-container [ngTemplateOutlet]="spark" [ngTemplateOutletContext]="{ $implicit: a, tall: false }" />
+      </span>
+    </ng-template>
+    <!-- Volume over the last hour, with the time-of-day normal as a faint line. -->
+    <ng-template #spark let-raw let-tall="tall">
+      @let a = asAssessment(raw);
+      @if (a.pace; as p) {
+        <span class="relative mt-1 flex w-full items-end gap-px" [class.h-4]="!tall" [class.h-10]="tall" aria-hidden="true">
+          @for (v of p.spark; track $index) {
+            <i class="block flex-1 rounded-t-sm bg-primary/60" [style.height.%]="(v / sparkMax(p.spark)) * 100"></i>
+          }
+          @if (sparkNormal(p); as n) { <i class="absolute inset-x-0 block border-t border-dashed border-muted-foreground/50" [style.bottom.%]="n"></i> }
+        </span>
+      }
+    </ng-template>
+    <!-- Range: a thin bar with the price marker, the SL tick and the % to each edge. -->
+    <ng-template #rangeView let-raw let-row="row">
+      @let a = asAssessment(raw);
+      @let h = a.holding;
+      <span class="flex items-baseline justify-between gap-2">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Range</span>
+        <span class="font-mono text-xs" [class.text-close]="h.positionsOutOfRange.length" [class.text-muted-foreground]="!h.positionsOutOfRange.length">{{ h.positions.length - h.positionsOutOfRange.length }}/{{ h.positions.length }} in</span>
+      </span>
+      @if (row?.range; as rg) {
+        @let inRange = rg.lowPct <= 0 && rg.highPct >= 0;
+        @let bar = rangeBar(rg, row?.sl?.pricePct);
+        <span class="relative my-1 h-1.5 rounded-full bg-muted" [title]="'Range ' + (rg.lowPct | number: '1.0-0') + '% to +' + (rg.highPct | number: '1.0-0') + '% from the price'">
+          <i class="absolute top-0 block h-1.5 rounded-full opacity-60" [class.bg-hold]="inRange" [class.bg-close]="!inRange" [style.left.%]="bar.lo" [style.width.%]="bar.hi - bar.lo"></i>
+          @if (bar.sl !== undefined) { <i class="absolute -top-[3px] block h-3 w-0.5 bg-close" [style.left.%]="bar.sl" [title]="'SL ' + (row!.sl!.pricePct | number: '1.0-0') + '%'"></i> }
+          <i class="absolute -top-1 block h-3.5 w-1 -translate-x-1/2 rounded-full bg-foreground" [style.left.%]="bar.price" title="Price now"></i>
+        </span>
+        <span class="flex justify-between gap-2 font-mono text-xs text-muted-foreground">
+          @if (inRange) {
+            <span title="To the bottom edge">{{ rg.lowPct | number: '1.0-0' }}%</span>
+            @if (row?.sl; as sl) { <span class="whitespace-nowrap text-close">SL {{ sl.pricePct | number: '1.0-0' }}%</span> }
+            <span title="To the top edge">+{{ rg.highPct | number: '1.0-0' }}%</span>
+          } @else {
+            <span class="truncate text-close" [title]="'Price ' + (rg.highPct < 0 ? 'above' : 'below') + ' the range'">{{ rg.lowPct > 0 ? '+' : '' }}{{ (rg.highPct < 0 ? rg.highPct : rg.lowPct) | number: '1.0-0' }}% to re-enter</span>
+            @if (row?.sl; as sl) { <span class="whitespace-nowrap text-close">SL {{ sl.pricePct | number: '1.0-0' }}%</span> }
+          }
+        </span>
+      } @else {
+        <span class="text-xs text-muted-foreground">–</span>
+      }
+    </ng-template>
+    <ng-template #statSl let-raw let-row="row">
+      <span class="flex flex-col" [title]="row?.sl?.basis ?? ''">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">SL (price)</span>
+        @if (row?.sl; as sl) {
+          <span class="font-mono text-sm tabular-nums">{{ sl.pricePct | number: '1.0-0' }}%</span>
+          @if (sl.mcap !== undefined) { <span class="font-mono text-xs text-muted-foreground">MC {{ usdShort(sl.mcap) }}</span> }
+        } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
+      </span>
+    </ng-template>
+    <ng-template #statSlPosition let-raw let-row="row">
+      <span class="flex flex-col" title="Your position's value change if the SL is hit, before fees">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">At SL</span>
+        @if (row?.sl; as sl) { <span class="font-mono text-sm tabular-nums">{{ sl.positionPct | number: '1.0-0' }}%</span><span class="text-xs text-muted-foreground">position</span> } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
+      </span>
+    </ng-template>
+    <ng-template #statPoolAge let-raw>
+      @let a = asAssessment(raw);
+      <span class="flex flex-col" title="Time since Meteora created this pool (not how long you've been in it)">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Pool age</span>
+        @if (poolAgeOf(a); as pa) { <span class="font-mono text-sm tabular-nums" [class.text-watch]="pa.isNew">{{ age(a.pool!.createdAt) }}</span>@if (pa.isNew) { <span class="text-xs text-watch">new</span> } } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
+      </span>
+    </ng-template>
+    <ng-template #statShape let-raw let-row="row">
+      <span class="flex flex-col">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Shape</span>
+        @if (row?.shapeReport; as sr) { <span class="text-sm">{{ sr.current }}</span>@if (sr.advice.switchTo) { <span class="text-xs text-hold">→ {{ sr.advice.switchTo }}</span> } } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
+      </span>
+    </ng-template>
+    <!-- The card's main reason (2 lines at most), with the alert chip when the latest alert only repeats it. -->
+    <ng-template #cardReasonView let-raw>
+      @let a = asAssessment(raw);
+      @let ca = cardAlertFor(a);
+      @if (a.verdict !== 'Hold' && cardReason(a); as line) {
+        <span class="line-clamp-2 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'" [title]="line">{{ line }}@if (ca?.repeat) { <span class="whitespace-nowrap text-xs text-muted-foreground"><span hlmBadge [variant]="alertTone(ca!.al.latestKind)" class="ml-1">{{ alertLabel(ca!.al.latestKind, ca!.al.source) }}</span> alerted {{ age(ca!.al.t) }} ago</span> }</span>
+      }
+    </ng-template>
+    <!-- Status: the latest alert when it adds something, and the holders line. -->
+    <ng-template #cardStatus let-raw>
+      @let a = asAssessment(raw);
+      @let ca = cardAlertFor(a);
+      @if (ca && !ca.repeat) {
+        @let al = ca.al;
+        <span class="flex items-center gap-2 text-xs" [title]="al.title + (al.body ? ' · ' + al.body : '')">
+          <span hlmBadge [variant]="alertTone(al.latestKind)">{{ alertLabel(al.latestKind, al.source) }}</span>
+          <span class="min-w-0 flex-1 truncate">{{ al.body || al.title }}</span>
+          <span class="whitespace-nowrap text-muted-foreground">{{ age(al.t) }}</span>
+        </span>
+      }
+      @if (holderTrend(a); as ht) { <span class="border-t pt-2 text-xs text-muted-foreground">{{ ht }}</span> }
+    </ng-template>
     </div>
     <div hlmTabsContent="check" class="flex flex-col gap-4">
     <section hlmCard class="gap-3 py-4">
