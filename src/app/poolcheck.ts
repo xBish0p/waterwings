@@ -184,7 +184,16 @@ export function entryCall(a: Assessment, opts: EntryOptions = {}): EntryVerdict 
     if (r.level === 'Close') skip.push(r.text);
     else if (r.level === 'Watch') caution.push(r.text);
   }
-  if (o?.seriousRisk) skip.unshift('Serious token risk.');
+  if (o?.seriousRisk) {
+    // Name the rule and the flag that tripped it, rather than a bare "Serious token risk".
+    const tokenRisk = a.reasons.filter((r) => r.criterion === 'Token risk');
+    const rule = tokenRisk.find((r) => /RugCheck risk score|rugged/i.test(r.text));
+    const flag = tokenRisk.find((r) => /RugCheck flags/i.test(r.text));
+    const why = [rule?.text, flag?.text].filter(Boolean).join(' ');
+    const at = rule ? skip.indexOf(rule.text) : -1;
+    if (at >= 0) skip.splice(at, 1);
+    skip.unshift(`Serious token risk (a hard stop, whatever the profit odds)${why ? `: ${why}` : '.'} The simulation doesn't include a rug, which can take the whole position at once.`);
+  }
   if (o?.label === 'Unlikely') skip.push(`Recovery outlook is Unlikely (${o.score}/100): a dip here probably wouldn't come back.`);
   else if (o?.label === 'Uncertain') caution.push(`Recovery outlook is Uncertain (${o.score}/100).`);
   if (!a.pace) caution.push('No recent candle data, so volume and price action are unknown.');

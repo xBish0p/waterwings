@@ -37,6 +37,9 @@ describe('pool check', () => {
     const v = check(pool(1000, 8000), [risk({ rugScore: 90 })]);
     expect(v.call).toBe('Skip');
     expect(v.reasons[0]).toContain('Serious token risk');
+    // It names the rule that fired, and doesn't repeat it as a second reason.
+    expect(v.reasons[0]).toContain('RugCheck risk score 90/100');
+    expect(v.reasons.filter((r) => r.includes('RugCheck risk score')).length).toBe(1);
   });
 
   it('says Skip when holders are leaving and volume is leaving', () => {

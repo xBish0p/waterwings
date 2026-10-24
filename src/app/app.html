@@ -874,8 +874,14 @@
           <div class="flex flex-col">
             <span class="text-xs text-muted-foreground">Expected hold</span>
             @if (cr.sided; as sd) {
-              <span class="font-mono text-lg">{{ mins(sd.holdP25) }}–{{ mins(sd.holdP75) }}</span>
-              <span class="text-xs text-muted-foreground">until volume fades or price leaves</span>
+              <!-- Holds are capped at the look-ahead: show "2h+" rather than "2.0h–2.0h" when they hit it. -->
+              @if (sd.holdP25 >= sd.horizonMin) {
+                <span class="font-mono text-lg">{{ mins(sd.horizonMin) }}+</span>
+                <span class="text-xs text-muted-foreground">in range for the whole look-ahead</span>
+              } @else {
+                <span class="font-mono text-lg">{{ mins(sd.holdP25) }}–{{ mins(sd.holdP75) }}{{ sd.holdP75 >= sd.horizonMin ? '+' : '' }}</span>
+                <span class="text-xs text-muted-foreground">until volume fades or price leaves</span>
+              }
             } @else { <span class="text-muted-foreground">n/a</span> }
           </div>
           <div class="flex flex-col">
