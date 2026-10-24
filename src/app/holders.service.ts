@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { getJson, postJson } from './http';
 import { SettingsService } from './settings.service';
 import { DEFAULT_RPC } from './solana.service';
-import { GMGN_HELD, GMGN_REST, GmgnCallOpts, taggedHolders } from './gmgn';
+import { GMGN_HELD, GMGN_REST, GmgnCallOpts, GmgnHolder, taggedHolders } from './gmgn';
 import { GmgnService } from './gmgn.service';
 import { Holder, HolderCluster, detectCluster } from './cluster';
 import { ExitSettings, GroupExit, WalletFlow, WatchGroup, addSample, exitOf, newGroup, walletFlows } from './exitwatch';
@@ -51,6 +51,8 @@ export class HoldersService {
   /** RPC calls made by the watcher, for the budget readout. */
   watchCalls = 0;
   private readonly watchedAt = new Map<string, number>();
+  /** GMGN-tagged KOL / smart-money holders per token, with when each started holding (epoch s). */
+  private readonly kols = new Map<string, { name: string; firstAt?: number }[]>();
 
   private exitSettings(): ExitSettings {
     const t = this.settings.thresholds();
@@ -75,7 +77,9 @@ export class HoldersService {
     if (this.settings.keys().gmgn) {
       try {
         const known = new Set(wallets.map((w) => w.owner));
-        for (const x of taggedHolders(await this.gmgn.topHolders(mint, { priority: GMGN_HELD })).slice(0, 10)) if (!known.has(x.owner)) wallets.push(x);
+        const top = await this.gmgn.topHolders(mint, { priority: GMGN_HELD });
+        this.rememberKols(mint, top);
+        for (const x of taggedHolders(top).slice(0, 10)) if (!known.has(x.owner)) wallets.push(x);
       } catch {
         // GMGN unavailable: your list still counts.
       }
@@ -103,6 +107,52 @@ export class HoldersService {
         // Skip this wallet this time.
       }
       await new Promise((ok) => setTimeout(ok, SPACING_MS));
+    }
+  }
+
+  private rememberKols(mint: string, top: GmgnHolder[]): void {
+    const tagged = new Map(taggedHolders(top).map((x) => [x.owner, x.name]));
+    this.kols.set(mint, top.filter((h) => tagged.has(h.owner)).map((h) => ({ name: tagged.get(h.owner)!, firstAt: h.firstAt })));
+  }
+
+  /** KOL / smart-money holders of a token for a check (one GMGN top-holders call, cached 10 min). */
+  async loadKols(mint: string, opts: GmgnCallOpts): Promise<void> {
+    if (!this.settings.keys().gmgn) return;
+    try {
+      this.rememberKols(mint, await this.gmgn.topHolders(mint, opts));
+    } catch {
+      // GMGN unavailable: nothing to show.
+    }
+  }
+
+  /** KOLs that started holding within the last `withinMin` minutes (fresh KOL buys can be dumped soon). */
+  freshKols(mint: string | undefined, now = Date.now(), withinMin = 60): { name: string; minutesAgo: number }[] {
+    if (!mint) return [];
+    return (this.kols.get(mint) ?? [])
+      .filter((k) => k.firstAt !== undefined && now / 1000 - k.firstAt! <= withinMin * 60)
+      .map((k) => ({ name: k.name, minutesAgo: Math.max(0, Math.round((now / 1000 - k.firstAt!) / 60)) }));
+  }
+
+  /**
+   * Starts watching the token's creator wallet (from GMGN token info) for selling: two RPC calls,
+   * once per token. A dev holding nothing shows as already out.
+   */
+  async watchDev(mint: string, creator: string | undefined, now = Date.now()): Promise<void> {
+    if (!creator || this.groups.get(mint)?.some((g) => g.kind === 'dev')) return;
+    try {
+      this.watchCalls += 2;
+      const [res, supplyRes] = await Promise.all([
+        this.call('getTokenAccountsByOwner', [creator, { mint }, { encoding: 'jsonParsed' }]),
+        this.call('getTokenSupply', [mint]),
+      ]);
+      const accounts = (res?.value ?? []) as any[];
+      const group = {
+        ...newGroup('dev', mint, accounts.map((a) => a.pubkey), accounts.map((a) => Number(a.account?.data?.parsed?.info?.tokenAmount?.uiAmount) || 0), now),
+        supply: Number(supplyRes?.value?.uiAmount) || undefined,
+      };
+      this.groups.set(mint, [...(this.groups.get(mint) ?? []), group]);
+    } catch {
+      // Try again on the next check or refresh.
     }
   }
 
@@ -295,14 +345,17 @@ export class HoldersService {
     // Groups for the sell-off watch. Kept from an earlier check if already watched, so its history stays.
     if (!this.groups.get(mint)?.some((g) => g.kind !== 'watched')) {
       const groups: WatchGroup[] = [];
+      // Supply from any holder's amount and share, so each group can say how much it still holds.
+      const ref = holders.find((h) => h.pct > 0 && h.amount > 0);
+      const supply = ref ? (ref.amount / ref.pct) * 100 : undefined;
       if (cluster) {
         const m = holders.filter((h) => cluster.members.includes(h.owner));
-        groups.push(newGroup('cluster', mint, m.map((h) => h.account), m.map((h) => h.amount), now));
+        groups.push({ ...newGroup('cluster', mint, m.map((h) => h.account), m.map((h) => h.amount), now), supply });
       }
       const launch = this.launch.get(mint);
       if (launch) {
         const snipers = holders.filter((h) => h.firstAt !== undefined && h.firstAt * 1000 <= launch + SNIPER_WINDOW_MIN * 60_000);
-        if (snipers.length >= 2) groups.push(newGroup('snipers', mint, snipers.map((h) => h.account), snipers.map((h) => h.amount), now));
+        if (snipers.length >= 2) groups.push({ ...newGroup('snipers', mint, snipers.map((h) => h.account), snipers.map((h) => h.amount), now), supply });
       }
       if (groups.length) this.groups.set(mint, [...groups, ...(this.groups.get(mint) ?? []).filter((g) => g.kind === 'watched')]);
     }

@@ -90,7 +90,7 @@
                 <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 text-left" (click)="loadCheck(r)" [title]="recentTip(r)">
                   <span class="truncate font-medium">{{ p.symbol.replace('-SOL', '') }}</span>
                   @for (x of exitsOf(p.mint); track x.kind) {
-                    <span class="shrink-0 text-xs" [class.text-close]="x.level !== 'adding'" [class.text-hold]="x.level === 'adding'" [title]="x.text">{{ groupLabel[x.kind] }} {{ x.level === 'adding' ? 'adding' : 'selling' }}</span>
+                    <span class="shrink-0 text-xs" [class.text-close]="x.level === 'close' || x.level === 'watch'" [class.text-hold]="x.level === 'adding'" [class.text-muted-foreground]="x.level === 'out'" [title]="x.text">{{ groupLabel[x.kind] }} {{ groupWord(x.level) }}</span>
                   }
                 </button>
                 <!-- The calls lead the row (Quick · Hold); the scored marks after them are the later results. -->
@@ -914,7 +914,7 @@
             @for (r of cr.a.risks; track r.mint) {
               @if (r.holderCluster; as hc) { <span hlmBadge variant="outline" title="Top holders that look like one operator. Watched for selling.">Holder cluster {{ hc.wallets }} · {{ hc.pct | number: '1.0-0' }}%</span> }
               @for (x of r.groupExits ?? []; track x.kind) {
-                @if (x.level !== 'none' && x.kind !== 'watched') { <span hlmBadge [variant]="x.level === 'adding' ? 'secondary' : 'destructive'" [title]="x.text">{{ groupLabel[x.kind] }} {{ x.level === 'adding' ? 'adding' : 'selling' }}</span> }
+                @if (x.level !== 'none' && x.level !== 'quiet' && x.kind !== 'watched') { <span hlmBadge [variant]="x.level === 'adding' ? 'secondary' : x.level === 'out' ? 'outline' : 'destructive'" [title]="x.text">{{ groupLabel[x.kind] }} {{ groupWord(x.level) }}</span> }
               }
               @for (f of r.watchedFlows ?? []; track $index) {
                 @if (f.state !== 'out' || f.level !== 'none') { <span hlmBadge [variant]="f.level !== 'none' ? 'destructive' : f.state === 'buying' ? 'default' : 'secondary'" [title]="f.text">{{ f.name }}@if (f.pct !== undefined) { {{ f.pct | number: '1.1-1' }}% } · {{ f.level !== 'none' ? 'selling' : f.state }}</span> }

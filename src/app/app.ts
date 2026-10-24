@@ -980,7 +980,7 @@ export class App {
     }
     const long = mints.length ? await this.candles.longHistory(mints[0], p.address) : undefined;
     const cluster = await clusterP;
-    if (risks[0]) risks[0] = { ...risks[0], holderCluster: cluster, groupExits: this.holders.exits(mints[0], now), watchedFlows: this.holders.flows(mints[0], now) };
+    if (risks[0]) risks[0] = { ...risks[0], holderCluster: cluster, groupExits: this.holders.exits(mints[0], now), watchedFlows: this.holders.flows(mints[0], now), freshKols: this.holders.freshKols(mints[0], now) };
     pace = withNormal(pace, this.rhythm.rhythm(), now);
     // Entries use the hand-set score (plus the entry model once it has learned), not the models
     // trained on held positions' dips, which answer a different question.
@@ -1110,7 +1110,9 @@ export class App {
         this.tokenRisk.cancelGmgn(checkTag);
       } else {
         const g = await this.tokenRisk.gmgnFor(mints[0], { priority: GMGN_OPEN, tag: checkTag });
-        risks[0] = this.tokenRisk.withGmgn(risks[0], g);
+        // With GMGN: watch the creator wallet (free, RPC) and look up KOL holders (one top-holders call).
+        if (g.ok) await Promise.all([this.holders.watchDev(mints[0], g.stats.creator, now), this.holders.loadKols(mints[0], { priority: GMGN_OPEN, tag: checkTag })]);
+        risks[0] = { ...this.tokenRisk.withGmgn(risks[0], g), groupExits: this.holders.exits(mints[0], now), freshKols: this.holders.freshKols(mints[0], now) };
         gmgn = g.ok ? { state: 'ok', message: g.errors.length ? g.errors.join(' · ') : undefined } : { state: 'missing', message: g.message };
         a = assessWith(risks);
         calls = callsFor(a);
@@ -1367,6 +1369,10 @@ export class App {
   /** Every check its own row, newest first (see recentRows). */
   protected readonly recentChecks = computed(() => recentRows(this.journal.checkRows(), this.checkPrefs()));
   protected readonly isOpenCall = isOpenCall;
+  /** A watched group's state in a word, for chips. */
+  protected groupWord(level: string): string {
+    return level === 'adding' ? 'adding' : level === 'out' ? 'mostly out' : 'selling';
+  }
   /** Alert sounds, for the Settings list and its previews. */
   protected readonly sounds = SOUNDS;
   protected readonly playSound = play;
@@ -1700,7 +1706,14 @@ export class App {
         this.tokenRisk.shouldCheck(m),
       );
       const [risks, longs] = await Promise.all([
-        Promise.all(mints.map(async (m) => [m, await this.tokenRisk.get(m, { priority: GMGN_HELD })] as const)).then((e) => new Map(e)),
+        Promise.all(
+          mints.map(async (m) => {
+            const r = await this.tokenRisk.get(m, { priority: GMGN_HELD });
+            // Held tokens: watch the creator wallet once GMGN has named it.
+            void this.holders.watchDev(m, r.gmgn?.creator);
+            return [m, r] as const;
+          }),
+        ).then((e) => new Map(e)),
         Promise.all(
           mints.map(async (m) => [m, await this.candles.longHistory(m, holdings.find((h) => h.tokenXMint === m || h.tokenYMint === m)?.poolAddress)] as const),
         ).then((e) => new Map(e)),
@@ -1763,7 +1776,7 @@ export class App {
         const tokenRisks = [h.tokenXMint, h.tokenYMint]
           .map((m) => risks.get(m))
           .filter((r) => !!r)
-          .map((r) => ({ ...r, holderCluster: this.holders.peek(r.mint) ?? r.holderCluster, groupExits: this.holders.exits(r.mint, now), watchedFlows: this.holders.flows(r.mint, now) }));
+          .map((r) => ({ ...r, holderCluster: this.holders.peek(r.mint) ?? r.holderCluster, groupExits: this.holders.exits(r.mint, now), watchedFlows: this.holders.flows(r.mint, now), freshKols: this.holders.freshKols(r.mint, now) }));
         const long = [h.tokenXMint, h.tokenYMint].map((m) => longs.get(m)).find((x) => x);
         const pace = withNormal(paces.get(h.poolAddress), this.rhythm.rhythm(), now);
         return assess(h, pools.get(h.poolAddress), tokenRisks, t, oldest, now, pace, this.journal.activeModel(), long, this.journal.activeModel15(), undefined, this.rhythm.rhythm()?.nowVsNormal);
@@ -1802,7 +1815,7 @@ export class App {
 
   protected readonly exitsOf = (mint: string | undefined) => {
     this.exitVersion();
-    return this.holders.exits(mint).filter((x) => x.level !== 'none');
+    return this.holders.exits(mint).filter((x) => x.level === 'close' || x.level === 'watch' || x.level === 'adding' || x.level === 'out');
   };
 
   /** Polls watched cluster / sniper groups; alerts on held positions when a group starts selling. */
@@ -1824,7 +1837,7 @@ export class App {
         this.exitLevels.set(key, x.level);
         const pair = `${a.holding.tokenX}-${a.holding.tokenY}`;
         if (x.level === 'close') this.notify(key, 'close', `${GROUP_LABEL[x.kind]} selling: ${pair}`, x.text, 'sell-off');
-        else if (x.level === 'watch') this.notify(key, 'close-soon', `${GROUP_LABEL[x.kind]} starting to sell: ${pair}`, x.text, 'sell-off');
+        else if (x.level === 'watch') this.notify(key, 'close-soon', x.kind === 'dev' ? `Dev's first sell: ${pair}` : `${GROUP_LABEL[x.kind]} starting to sell: ${pair}`, x.text, 'sell-off');
       }
     }
     this.reassess();

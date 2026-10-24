@@ -34,12 +34,45 @@ describe('sell-off watch', () => {
     expect(x.text).toContain('Cluster selling: 3 of 6 wallets sold 33% of their bag in 10 min');
   });
 
-  it('only counts the last 10 minutes for coordination', () => {
+  it('only counts the last 10 minutes for coordination, and selling that is over is not a warning', () => {
     const g = group();
     addSample(g, T0 + 1 * min, [50, 100, 100, 100, 100, 100]);
     addSample(g, T0 + 30 * min, [50, 100, 100, 100, 100, 100]);
     addSample(g, T0 + 31 * min, [50, 100, 98, 100, 100, 100]);
-    expect(exitOf(g, T0 + 31 * min, S).level).toBe('watch');
+    const x = exitOf(g, T0 + 31 * min, S);
+    expect(x.level).toBe('quiet');
+    expect(x.text).toContain('quiet for 30 min');
+  });
+
+  it('warns about selling in the last 30 minutes, not before', () => {
+    const g = group();
+    addSample(g, T0 + 15 * min, [100, 100, 100, 100, 100, 100]);
+    addSample(g, T0 + 25 * min, [60, 100, 100, 100, 100, 100]);
+    expect(exitOf(g, T0 + 25 * min, S).level).toBe('watch');
+  });
+
+  it('calls a group that sold most of its bag and went quiet mostly out, with what it still holds', () => {
+    const g = { ...group(), supply: 6000 };
+    addSample(g, T0 + 1 * min, [0, 0, 0, 0, 0, 100]);
+    // Polled every 45s in the app; quiet samples in between.
+    for (let m = 5; m <= 40; m += 5) addSample(g, T0 + m * min, [0, 0, 0, 0, 0, 100]);
+    const x = exitOf(g, T0 + 40 * min, S);
+    expect(x.level).toBe('out');
+    expect(x.remainingPct).toBeCloseTo(100 / 60, 5);
+    expect(x.text).toContain('mostly out');
+  });
+
+  it('watches the dev wallet: first sell, then selling hard', () => {
+    const g = newGroup('dev', 'M', ['d'], [1000], T0);
+    addSample(g, T0 + min, [1000]);
+    expect(exitOf(g, T0 + min, { ...S, bagPct: 10 }).level).toBe('none');
+    addSample(g, T0 + 20 * min, [980]);
+    expect(exitOf(g, T0 + 20 * min, { ...S, bagPct: 10 }).level).toBe('watch');
+    addSample(g, T0 + 25 * min, [700]);
+    const x = exitOf(g, T0 + 25 * min, { ...S, bagPct: 10 });
+    expect(x.level).toBe('close');
+    expect(x.text).toContain('Dev selling');
+    expect(exitOf(newGroup('dev', 'M', [], [], T0), T0, S).level).toBe('out');
   });
 
   it('counts transfers to other wallets as moved, not sold', () => {

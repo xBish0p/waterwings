@@ -369,10 +369,20 @@ function riskReasons(r: TokenRisk, t: Thresholds, o?: RecoveryOutlook): Reason[]
   for (const f of r.watchedFlows ?? []) {
     if (f.level === 'none' && f.state !== 'out') reasons.push({ level: 'Hold', criterion: 'Token risk', text: `${name}: ${f.text}.` });
   }
+  const info = (text: string) => reasons.push({ level: 'Hold', criterion: 'Token risk', text: `${name}: ${text}` });
   for (const x of r.groupExits ?? []) {
+    // The dev wallet watch is new: shown and alerted, not part of the verdict until it's been backtested.
+    if (x.kind === 'dev') {
+      if (x.level !== 'none') info(`${x.text}${x.level === 'close' || x.level === 'watch' ? ' (a dip or large sell often follows; shown only, not in the verdict yet)' : ''}.`);
+      continue;
+    }
     if (x.level === 'close') close(`${x.text}. Coordinated selling is bad news for the chart.`);
     else if (x.level === 'watch') watch(`${x.text}.`);
-    else if (x.level === 'adding') reasons.push({ level: 'Hold', criterion: 'Token risk', text: `${name}: ${x.text}.` });
+    else if (x.level === 'adding' || x.level === 'quiet') info(`${x.text}.`);
+    else if (x.level === 'out') info(`${x.text}: less supply left to dump (shown only, not in the verdict yet).`);
+  }
+  for (const k of r.freshKols ?? []) {
+    info(`${k.name} started holding ${k.minutesAgo} min ago: fresh KOL buys can be dumped soon (shown only, not in the verdict yet).`);
   }
   // Like holder clusters: common in this market, so information; their selling is what the sell-off watch flags.
   if (r.insiderClusters !== undefined && r.insiderClusters > 0)

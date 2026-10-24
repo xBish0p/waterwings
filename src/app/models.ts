@@ -190,6 +190,8 @@ export interface TokenRisk {
   holderCluster?: import('./cluster').HolderCluster | null;
   /** Sell-off state of the watched cluster / sniper groups (exitwatch.ts). */
   groupExits?: import('./exitwatch').GroupExit[];
+  /** KOL / smart-money holders who started holding within the last hour (GMGN top holders). */
+  freshKols?: { name: string; minutesAgo: number }[];
   /** Watched wallets (yours, and GMGN KOL / smart money) holding this token. */
   watchedFlows?: import('./exitwatch').WalletFlow[];
   symbol?: string;
