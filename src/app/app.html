@@ -146,7 +146,9 @@
           @for (al of ting.status().alerts.slice(-5).reverse(); track al.id) {
             @let res = tingResults().get(al.id);
             <li class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50" [title]="al.text">
-              <span class="min-w-0 flex-1 truncate">@if (res?.symbol) { <b>{{ res!.symbol }}</b> } @else { {{ al.text.split('\n')[0] }} }@if (res?.held) { <span class="text-xs text-muted-foreground"> · you hold it</span> }</span>
+              @let tn = tingName(al.text);
+              <span class="shrink-0" [title]="tn.call ? 'LP Army call' : 'Ting volume alert'">{{ tn.icon }}</span>
+              <span class="min-w-0 flex-1 truncate">{{ tn.name }}@if (res?.held) { <span class="text-xs text-muted-foreground"> · you hold it</span> }</span>
               @if (res?.call) { <span hlmBadge [variant]="verdictBadge(res!.call)">{{ labelOf(res!.call!) }}</span> }
               <span class="text-xs text-muted-foreground">{{ age(al.t) }}</span>
               @if (res?.pool) { <button hlmBtn variant="ghost" size="xs" type="button" (click)="checkTingAlert(res!.pool!)">Check</button> }

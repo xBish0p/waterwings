@@ -1,4 +1,4 @@
-import { feeTagText, tingLine } from './ting-fields';
+import { feeTagText, tingLine, tingName } from './ting-fields';
 
 describe('tingLine', () => {
   it('shows fees, age, bots and top holders', () => {
@@ -24,5 +24,16 @@ describe('feeTagText', () => {
 
   it('has nothing to show without a tag', () => {
     expect(feeTagText({ feesPerHour: 5, bucket: 'under 1h', bucketN: 3, pctile: 0.5 })).toBeUndefined();
+  });
+});
+
+describe('tingName', () => {
+  it('lists a volume alert by its first line', () => {
+    expect(tingName('🔥 Solana Intelligence (VECTOR)\n\n💰 MCap $183.61K')).toEqual({ icon: '🔥', name: 'Solana Intelligence (VECTOR)', call: false });
+  });
+
+  it('lists an LP Army call by its token, with the call icon', () => {
+    const text = '📣 LP Army Degen Calls\n\n🔥 AudaCity (DacityCoin)\nADDRESS\n🦎 GMGN · 🪐 Jup · 🐦 X\n\nsomeone posted\n\n🏊 TOP Pool DacityCoin-SOL 200/5';
+    expect(tingName(text)).toEqual({ icon: '📣', name: 'AudaCity (DacityCoin)', call: true });
   });
 });

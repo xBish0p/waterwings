@@ -15,7 +15,7 @@ import { TokenRiskService } from './token-risk.service';
 import { ResolvedAddress, SolanaService } from './solana.service';
 import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
-import { TingStats, feeTagText, tingLine } from './ting-fields';
+import { TingStats, feeTagText, tingLine, tingName } from './ting-fields';
 import { gmgnUrl, meteoraUrl, poolLink } from './links';
 import { checkLog, compactResult, outcomesOf, savedResult } from './check-log';
 import { BACKTEST, RerangeCall, RerangeResult, firmAllowed, moveBins, rerangeCall, rerangeCompare } from './rerange';
@@ -244,6 +244,7 @@ export class App {
     return (p.mint && by?.[p.mint]) || by?.[p.pool];
   }
   protected readonly tingLine = tingLine;
+  protected readonly tingName = tingName;
   protected readonly feeTagText = feeTagText;
 
   /** The holders line under a card: 1h holder change and net buyers, from the outlook signals. */

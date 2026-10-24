@@ -62,3 +62,17 @@ export function feeTagText(fee: TingFee): { label: string; detail: string } | un
     detail: `${fee.feesPerHour.toFixed(1)} SOL of fees per hour of age: ${fee.tag === 'low' ? 'bottom' : 'top'} quarter of ${fee.bucketN} stored Ting alerts aged ${fee.bucket}. Display only; not part of the score.`,
   };
 }
+
+/**
+ * How a Ting alert is listed: its type icon and the token as "Name (TICKER)". LP Army calls start
+ * with a "📣 LP Army Degen Calls" header, so the token comes from the line with the ticker in
+ * brackets, not the first line.
+ */
+export function tingName(text: string): { icon: string; name: string; call: boolean } {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const call = /LP Army/i.test(lines[0] ?? '');
+  const token = lines.find((l, k) => (!call || k > 0) && /\([^()]+\)\s*$/.test(l)) ?? lines[call ? 1 : 0] ?? '';
+  const emoji = /^(\p{Extended_Pictographic}️?)\s*/u.exec(token);
+  const name = emoji ? token.slice(emoji[0].length) : token;
+  return { icon: call ? '📣' : emoji?.[1] ?? '', name, call };
+}
