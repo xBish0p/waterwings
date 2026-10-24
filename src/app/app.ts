@@ -17,7 +17,7 @@ import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { gmgnUrl, meteoraUrl, poolLink } from './links';
-import { checkLog, compactResult, foldChecks, outcomesOf, savedResult } from './check-log';
+import { checkLog, compactResult, isOpenCall, outcomesOf, recentRows, savedResult } from './check-log';
 import { BACKTEST, RerangeCall, RerangeResult, firmAllowed, moveBins, rerangeCall, rerangeCompare } from './rerange';
 import { RerangeService } from './rerange.service';
 import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
@@ -1303,8 +1303,13 @@ export class App {
   protected readonly replayText = (id: string) => replayLine(this.replays().get(id));
 
   /** One row per pool: its latest check, the verdict before that, pinned rows first, capped at 50. */
-  /** One row per token (see foldChecks). */
-  protected readonly recentChecks = computed(() => foldChecks(this.journal.checkRows(), this.checkPrefs()));
+  /** Every check its own row, newest first (see recentRows). */
+  protected readonly recentChecks = computed(() => recentRows(this.journal.checkRows(), this.checkPrefs()));
+  protected readonly isOpenCall = isOpenCall;
+  /** A call as a short badge label: Open, Wait or Skip. */
+  protected shortCall(c: string): string {
+    return c === 'Go' ? 'Open' : c === 'Caution' ? 'Wait' : c === 'Skip' ? 'Skip' : c;
+  }
   protected readonly tingChips = tingChips;
 
   /** Verdict accuracy so far, per call, from replays with at least 15 minutes of data. */

@@ -1,4 +1,4 @@
-import { SNAPSHOT_VERSION, checkLog, compactResult, foldChecks, outcomesOf, savedResult } from './check-log';
+import { SNAPSHOT_VERSION, checkLog, compactResult, isOpenCall, outcomesOf, recentRows, savedResult } from './check-log';
 import type { Outcome, Prediction } from './learn';
 
 const POOL = '6o59SycG85bY81wEd8Tf2S8ETj2N6CcHU1XXyPLo59eZ';
@@ -78,27 +78,30 @@ describe('outcomesOf', () => {
   });
 });
 
-describe('foldChecks', () => {
+describe('recentRows', () => {
   const none = { pinned: [] as string[], hidden: {} as Record<string, number> };
   const checks = [
-    pred({ id: 'a1', t: 1, kind: 'check', pool: 'PA', mint: 'MA' }),
-    pred({ id: 'a2', t: 5, kind: 'check', pool: 'PA', mint: 'MA' }),
-    pred({ id: 'a3', t: 3, kind: 'check', pool: 'PA2', mint: 'MA' }),
+    pred({ id: 'a1', t: 1, kind: 'check', pool: 'PA', mint: 'MA', verdict: 'Caution' }),
+    pred({ id: 'a2', t: 5, kind: 'check', pool: 'PA', mint: 'MA', verdict: 'Go', calls: { quick: 'Caution', hold: 'Go' } }),
     pred({ id: 'b1', t: 4, kind: 'check', pool: 'PB', mint: 'MB' }),
   ];
 
-  it('folds repeat checks and other pools of the same token into one row, newest first', () => {
-    const rows = foldChecks(checks, none);
-    expect(rows.map((r) => r.latest.id)).toEqual(['a2', 'b1']);
-    expect(rows[0].count).toBe(3);
-    expect(rows[0].previous?.id).toBe('a3');
-    expect(rows[0].pools.sort()).toEqual(['PA', 'PA2']);
+  it('gives every check its own row, newest first, with its own verdict', () => {
+    const rows = recentRows(checks, none);
+    expect(rows.map((r) => r.latest.id)).toEqual(['a2', 'b1', 'a1']);
+    expect(rows[0].latest.verdict).toBe('Go');
+    expect(isOpenCall(rows[0].latest)).toBeTrue();
+    expect(rows[2].latest.verdict).toBe('Caution');
   });
 
-  it('puts pinned tokens first and leaves out checks hidden with x', () => {
-    const rows = foldChecks(checks, { pinned: ['PB'], hidden: { PA: 5 } });
-    expect(rows.map((r) => r.latest.id)).toEqual(['b1', 'a3']);
-    expect(rows[0].pinned).toBeTrue();
-    expect(rows[1].count).toBe(1);
+  it('knows each token\'s check count, its newest row and the check before', () => {
+    const [a2, , a1] = recentRows(checks, none);
+    expect([a2.count, a2.newest, a2.previous?.id]).toEqual([2, true, 'a1']);
+    expect([a1.count, a1.newest, a1.previous]).toEqual([2, false, undefined]);
+  });
+
+  it('puts pinned pools first and leaves out checks hidden with x', () => {
+    const rows = recentRows(checks, { pinned: ['PB'], hidden: { PA: 1 } });
+    expect(rows.map((r) => r.latest.id)).toEqual(['b1', 'a2']);
   });
 });

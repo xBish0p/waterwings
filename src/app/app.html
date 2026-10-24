@@ -48,7 +48,7 @@
               @let tn = tingName(al.text);
               <span class="shrink-0" [title]="tn.call ? 'LP Army call' : 'Ting volume alert'">{{ tn.icon }}</span>
               <span class="min-w-0 flex-1 truncate">{{ tn.name }}@if (res?.held) { <span class="text-xs text-muted-foreground"> · you hold it</span> }</span>
-              @if (res?.call) { <span hlmBadge [variant]="verdictBadge(res!.call)">{{ labelOf(res!.call!) }}</span> }
+              @if (res?.call) { <span hlmBadge [variant]="verdictBadge(res!.call)" title="The Pool check's call">{{ shortCall(res!.call!) }}</span> } @else if (!res && clock() - al.t < 15 * 60_000) { <span class="text-xs text-muted-foreground">checking…</span> } @else if (res?.note) { <span class="text-xs text-muted-foreground" [title]="res!.note!">–</span> }
               <span class="text-xs text-muted-foreground">{{ age(al.t) }}</span>
               @if (res?.pool) { <button hlmBtn variant="ghost" size="xs" type="button" (click)="checkTingAlert(res!.pool!)">Check</button> }
             </li>
@@ -79,19 +79,28 @@
             @let qm = p.calls ? quickMark(p) : mark;
             @let hm = p.calls ? holdMark(p) : markOf(p.verdict, p.id, p.plan?.depositSol, 1440);
             @let ts = tingOf(p);
-            <li class="group flex flex-col gap-1 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50 focus-within:bg-muted/50">
+            @let opened = isOpenCall(p);
+            <!-- An Open call gets the green Open colour, and pulses for its first two minutes. -->
+            <li class="group flex flex-col gap-1 rounded-md border-l-2 border-l-transparent px-2 py-1.5 text-sm hover:bg-muted/50 focus-within:bg-muted/50" [class.border-l-hold]="opened" [class.bg-hold-bg]="opened" [class.ring-1]="opened && clock() - p.t < 120_000" [class.ring-hold]="opened && clock() - p.t < 120_000" [class.animate-pulse]="opened && clock() - p.t < 120_000">
               <span class="flex items-center gap-1.5">
                 @if (p.plan?.source === 'ting') { <span class="shrink-0 text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> }
                 <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 text-left" (click)="loadCheck(r)" [title]="recentTip(r)">
                   <span class="truncate font-medium">{{ p.symbol.replace('-SOL', '') }}</span>
-                  @if (r.count > 1) { <span class="shrink-0 text-xs text-muted-foreground" [title]="r.count + ' checks of this token; the check log has them all'">×{{ r.count }}</span> }
                   @for (x of exitsOf(p.mint); track x.kind) {
                     <span class="shrink-0 text-xs" [class.text-close]="x.level !== 'adding'" [class.text-hold]="x.level === 'adding'" [title]="x.text">{{ groupLabel[x.kind] }} {{ x.level === 'adding' ? 'adding' : 'selling' }}</span>
                   }
                 </button>
-                <span class="font-mono text-xs" [attr.aria-label]="'Quick ' + qm + ', Hold ' + hm">
-                  <span [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'">{{ qm }}</span>
-                  <span [class.text-hold]="hm === '✓'" [class.text-close]="hm === '✗'" [class.text-muted-foreground]="hm === '~'">{{ hm }}</span>
+                <!-- The calls lead the row (Quick · Hold); the scored marks after them are the later results. -->
+                <span class="flex shrink-0 items-center gap-1">
+                  @if (p.calls; as c) {
+                    <span hlmBadge [variant]="verdictBadge(c.quick)" title="Quick (20 min) call">{{ shortCall(c.quick) }}</span>
+                    <span hlmBadge [variant]="verdictBadge(c.hold)" title="Hold (1–4h) call">{{ shortCall(c.hold) }}</span>
+                  } @else {
+                    <span hlmBadge [variant]="verdictBadge(p.verdict)" title="The check's call">{{ shortCall(p.verdict) }}</span>
+                  }
+                </span>
+                <span class="font-mono text-[10px]" [attr.aria-label]="'Scored: Quick ' + qm + ', Hold ' + hm" title="Scored later: Quick at 20 min, Hold at 4h">
+                  <span [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'">{{ qm }}</span><span [class.text-hold]="hm === '✓'" [class.text-close]="hm === '✗'" [class.text-muted-foreground]="hm === '~'">{{ hm }}</span>
                 </span>
                 <!-- Actions show on hover or keyboard focus (always on touch screens); a pinned star stays visible. -->
                 <span class="flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
@@ -103,6 +112,9 @@
                 @if (r.pinned) { <button hlmBtn variant="ghost" size="icon-xs" type="button" class="text-watch" (click)="togglePin(r.latest.pool)" aria-pressed="true" [attr.aria-label]="'Unpin ' + p.symbol">★</button> }
                 <span class="w-14 whitespace-nowrap text-right text-xs text-muted-foreground">{{ age(p.t) }}</span>
               </span>
+              @if (r.newest && r.count > 1) {
+                <button type="button" class="self-start pl-5 text-xs text-muted-foreground underline-offset-2 hover:underline" (click)="loadCheck(r)" [title]="'Open the check log for ' + p.symbol">{{ r.count }} checks</button>
+              }
               @if (ts) {
                 @if (tingChips(ts.fields, ts.fee); as chips) {
                   @if (chips.length) {
@@ -158,7 +170,8 @@
           <ul #alertList class="flex max-h-[7.75rem] flex-col gap-1.5 overflow-y-auto overscroll-contain px-4" (scroll)="onAlertsScroll(alertList)">
             @for (al of sortedAlerts(); track al.id) {
               @let tone = alertTone(al.kind);
-              <li class="flex shrink-0 items-center gap-3 rounded-md px-3 py-2 text-sm" [class.bg-close-bg]="tone === 'close'" [class.bg-watch-bg]="tone === 'watch'" [class.bg-hold-bg]="tone === 'hold'" [title]="al.title + (al.body ? ' · ' + al.body : '')">
+              <!-- Close and Opportunity rows are filled; warnings (fading, watch, close soon) only get a tinted edge. -->
+              <li class="flex shrink-0 items-center gap-3 rounded-md border-l-2 px-3 py-2 text-sm" [class.bg-close-bg]="tone === 'close'" [class.border-l-close]="tone === 'close'" [class.border-l-watch]="tone === 'watch'" [class.bg-muted]="tone === 'watch'" [class.bg-hold-bg]="tone === 'hold'" [class.border-l-hold]="tone === 'hold'" [title]="al.title + (al.body ? ' · ' + al.body : '')">
                 <span class="font-semibold" [class.text-close]="tone === 'close'" [class.text-watch]="tone === 'watch'" [class.text-hold]="tone === 'hold'">{{ alertLabel(al.kind, al.source) }}</span>
                 <span class="min-w-0 flex-1 truncate"><b>{{ al.title }}</b>@if (al.body) { · {{ al.body }} }</span>
                 @if (al.count > 1) {
@@ -477,7 +490,7 @@
       @let a = asAssessment(raw);
       @let h = a.holding;
       <span class="flex items-start gap-3">
-        <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-1">{{ a.verdict }}</span>
+        <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-0.5 h-6 px-2.5 text-sm font-semibold">{{ a.verdict }}</span>
         <span class="min-w-0 flex-1">
           <span class="block truncate pr-14 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}</span>
           <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi }@if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { · in pool {{ age(h.runStart) }} } @else if (h.openedAt) { · age {{ age(h.openedAt) }} }@if (h.lastRebalance) { · rebalanced {{ age(h.lastRebalance) }} ago }</span>

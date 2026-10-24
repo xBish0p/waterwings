@@ -81,33 +81,37 @@ export function outcomesOf(id: string, outcomes: Outcome[]): Outcome[] {
   return outcomes.filter((o) => o.id === id).sort((a, b) => a.h - b.h);
 }
 
-/** One Recent checks row: a token's latest check, the one before it, how many, and its pools. */
-export interface FoldedChecks {
+/**
+ * One Recent checks row: a single check (`latest`, named so for the row helpers), the check of the
+ * same token before it, how many checks the token has, and whether this is the token's newest.
+ */
+export interface RecentRow {
   latest: Prediction;
   previous?: Prediction;
   count: number;
+  newest: boolean;
   pools: string[];
   pinned: boolean;
 }
 
 /**
- * Recent checks: one row per token (by mint, else pool), so repeat checks and checks of the same
- * token in other pools fold into it. Checks hidden with × (up to the time they were hidden) are
- * left out. Pinned rows first, then the newest; at most `limit` unpinned rows.
+ * Recent checks: every check is its own row, newest first, so a new check always shows up as a new
+ * row with its own call (nothing folds into an older row). Checks hidden with × (up to the time they
+ * were hidden) are left out. Rows of pinned pools first; at most `limit` unpinned rows.
  */
-export function foldChecks(checks: Prediction[], prefs: { pinned: string[]; hidden: Record<string, number> }, limit = 50): FoldedChecks[] {
-  const byToken = new Map<string, FoldedChecks>();
-  for (const p of [...checks].sort((a, b) => b.t - a.t)) {
-    if (prefs.hidden[p.pool] && p.t <= prefs.hidden[p.pool]) continue;
-    const key = p.mint ?? p.pool;
-    const row = byToken.get(key);
-    if (!row) byToken.set(key, { latest: p, count: 1, pools: [p.pool], pinned: false });
-    else {
-      row.count++;
-      row.previous ??= p;
-      if (!row.pools.includes(p.pool)) row.pools.push(p.pool);
-    }
-  }
-  const rows = [...byToken.values()].map((r) => ({ ...r, pinned: r.pools.some((pool) => prefs.pinned.includes(pool)) }));
+export function recentRows(checks: Prediction[], prefs: { pinned: string[]; hidden: Record<string, number> }, limit = 50): RecentRow[] {
+  const shown = [...checks].filter((p) => !(prefs.hidden[p.pool] && p.t <= prefs.hidden[p.pool])).sort((a, b) => b.t - a.t);
+  const byToken = new Map<string, Prediction[]>();
+  for (const p of shown) byToken.set(p.mint ?? p.pool, [...(byToken.get(p.mint ?? p.pool) ?? []), p]);
+  const rows = shown.map((p) => {
+    const same = byToken.get(p.mint ?? p.pool)!;
+    const k = same.indexOf(p);
+    return { latest: p, previous: same[k + 1], count: same.length, newest: k === 0, pools: [p.pool], pinned: prefs.pinned.includes(p.pool) };
+  });
   return [...rows.filter((r) => r.pinned), ...rows.filter((r) => !r.pinned).slice(0, limit)];
+}
+
+/** Whether a check called Open (Go) on either horizon. */
+export function isOpenCall(p: Pick<Prediction, 'verdict' | 'calls'>): boolean {
+  return p.verdict === 'Go' || p.calls?.quick === 'Go' || p.calls?.hold === 'Go';
 }
