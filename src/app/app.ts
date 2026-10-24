@@ -17,6 +17,7 @@ import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
+import { SOUNDS, play, soundFor } from './sounds';
 import { checkLog, compactResult, isOpenCall, outcomesOf, recentRows, savedResult, tingFor } from './check-log';
 import { BACKTEST, RerangeCall, RerangeResult, firmAllowed, moveBins, rerangeCall, rerangeCompare } from './rerange';
 import { RerangeService } from './rerange.service';
@@ -1306,6 +1307,9 @@ export class App {
   /** Every check its own row, newest first (see recentRows). */
   protected readonly recentChecks = computed(() => recentRows(this.journal.checkRows(), this.checkPrefs()));
   protected readonly isOpenCall = isOpenCall;
+  /** Alert sounds, for the Settings list and its previews. */
+  protected readonly sounds = SOUNDS;
+  protected readonly playSound = play;
   protected readonly checkPoolLink = checkPoolLink;
   /** A checked pool's page (HawkFi or Meteora), when its calls are worth opening (Open or Wait). */
   protected checkLink(pool: string, calls: (string | undefined)[]): ReturnType<typeof poolLink> | undefined {
@@ -1915,7 +1919,7 @@ export class App {
     this.pushAlert(rowId.split('|')[0], now, kind, title, body, source);
     if (!this.alertsOn()) return;
     new Notification(title, { body });
-    if (this.settings.thresholds().alertSound) beep(kind === 'close' || kind === 'close-soon' ? 440 : kind === 'returning' ? 880 : 660);
+    if (this.settings.thresholds().alertSound) play(soundFor(kind, source));
   }
 }
 
@@ -2004,23 +2008,6 @@ function replayShape(shape: ShapeName, e: ShapeLogEntry, candles: { t: number; c
 }
 
 /** Short tone through Web Audio (no sound files needed). */
-function beep(freq: number): void {
-  try {
-    const ctx = new AudioContext();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.15, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.4);
-    osc.onended = () => ctx.close();
-  } catch {
-    // Audio can be blocked until the page has been clicked; the notification still shows.
-  }
-}
-
 /** The nearer (higher) of chart support and a Fib/ATH level below, as an SL reference. */
 function nearerSupport(levels: ChartLevels | undefined, fib: RefLevel | undefined): { supportRatio?: number; supportFrom?: string } {
   const chart = levels?.support ? { supportRatio: levels.support.price / levels.price, supportFrom: levels.support.from } : undefined;
