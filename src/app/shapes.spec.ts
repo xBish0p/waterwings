@@ -1,4 +1,4 @@
-import { classifyShape, compareShapes, distancesOf, shapeAdvice, weightsByDistance } from './shapes';
+import { classifyShape, compareShapes, distancesOf, shapeAdvice, shapeNote, weightsByDistance } from './shapes';
 import { shapeWeights } from './sided';
 
 const ratios = Array.from({ length: 60 }, (_, k) => Math.pow(1.01, -(k + 1)));
@@ -44,5 +44,15 @@ describe('liquidity shapes', () => {
     expect(shapeAdvice([r('Curve', 1, -10), r('Hybrid', 1.5, -8)], 'Curve', 1).switchTo).toBeUndefined();
     expect(shapeAdvice([r('Curve', 1, -10), r('Hybrid', 3, -12)], 'Curve', 1).text).toContain('worse than Curve in a dip');
     expect(shapeAdvice([r('Curve', 3, -10), r('Hybrid', 1, -8)], 'Curve', 1).text).toContain('Keep Curve');
+  });
+});
+
+describe('shapeNote', () => {
+  it('flags a worthwhile switch, says keep otherwise, and carries the advice as the tooltip', () => {
+    expect(shapeNote({ current: 'Curve', best: 'Hybrid', switchTo: 'Hybrid', text: 'Consider Hybrid: …' })).toEqual({ text: '→ Hybrid', tone: 'switch', title: 'Consider Hybrid: …' });
+    expect(shapeNote({ current: 'Curve', best: 'Curve', text: "Keep Curve: it's the best of the four for today's hold." }).text).toBe('✓ best');
+    expect(shapeNote({ current: 'Spot', best: 'Hybrid', text: 'Keep Spot: Hybrid is only 0.4% better…' }).text).toBe('keep');
+    expect(shapeNote({ current: 'Spot', best: 'Hybrid', text: 'Keep Spot: Hybrid is only 0.4% better…' }).tone).toBe('keep');
+    expect(shapeNote({ best: 'Bid-Ask', text: "Best over today's hold: Bid-Ask." }).text).toBe('best: Bid-Ask');
   });
 });

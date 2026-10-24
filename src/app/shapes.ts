@@ -209,3 +209,16 @@ export function shapeAdvice(results: ShapeResult[], current: ShapeName | undefin
   const why = gain <= switchCostPct ? `${best} is only ${gain.toFixed(1)}% better, less than the ~${switchCostPct}% cost of switching` : `${best} does worse than ${current} in a dip`;
   return { current, best, text: `Keep ${current}: ${why}.` };
 }
+
+/**
+ * The short shape note next to the current shape on a closed card, from shapeAdvice: "→ Hybrid"
+ * (amber) when a switch clears the cost, "✓ best" when the current shape is already the best of the
+ * four, "keep" when a better one doesn't pay for the switch, or the best shape when the current one
+ * couldn't be classified. The full advice is the tooltip.
+ */
+export function shapeNote(advice: ShapeAdvice): { text: string; tone: 'switch' | 'keep'; title: string } {
+  if (advice.switchTo) return { text: `→ ${advice.switchTo}`, tone: 'switch', title: advice.text };
+  if (advice.current && advice.best === advice.current) return { text: '✓ best', tone: 'keep', title: advice.text };
+  if (advice.current) return { text: 'keep', tone: 'keep', title: advice.text };
+  return { text: `best: ${advice.best}`, tone: 'keep', title: advice.text };
+}

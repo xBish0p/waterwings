@@ -590,7 +590,15 @@
     <ng-template #statShape let-raw let-row="row">
       <span class="flex flex-col">
         <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Shape</span>
-        @if (row?.shapeReport; as sr) { <span class="text-sm">{{ sr.current }}</span>@if (sr.advice.switchTo) { <span class="text-xs text-hold">→ {{ sr.advice.switchTo }}</span> } } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
+        @if (row?.shapeReport; as sr) {
+          @let note = shapeNote(sr.advice);
+          <span class="whitespace-nowrap text-sm" [title]="note.title">{{ sr.current }} <span class="text-xs" [class.text-watch]="note.tone === 'switch'" [class.text-muted-foreground]="note.tone === 'keep'">{{ note.text }}</span></span>
+          @if (row?.stale && row?.at) { <span class="text-xs text-muted-foreground">as of {{ age(row!.at) }} ago</span> }
+        } @else if (row?.assumedSpot) {
+          <span class="text-sm text-muted-foreground" [title]="'Bins could not be read: ' + row!.assumedSpot">unreadable</span>
+        } @else {
+          <span class="text-sm text-muted-foreground" title="Reading the position's bins">reading…</span>
+        }
       </span>
     </ng-template>
     <!--

@@ -24,7 +24,7 @@ import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightR
 import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
 import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryCall, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
 import { getJson } from './http';
-import { SCENARIOS, SCENARIO_LABEL, ShapeAdvice, ShapeName, ShapeResult, classifyShape, compareShapes, distancesOf, shapeAdvice, weightsByDistance } from './shapes';
+import { SCENARIOS, SCENARIO_LABEL, ShapeAdvice, ShapeName, ShapeResult, classifyShape, compareShapes, distancesOf, shapeAdvice, weightsByDistance, shapeNote } from './shapes';
 import { RhythmService } from './rhythm.service';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -247,6 +247,7 @@ export class App {
   }
   protected readonly tingLine = tingLine;
   protected readonly tingName = tingName;
+  protected readonly shapeNote = shapeNote;
   protected readonly feeTagText = feeTagText;
 
   /** The holders line under a card: 1h holder change and net buyers, from the outlook signals. */
