@@ -16,7 +16,7 @@ import { ResolvedAddress, SolanaService } from './solana.service';
 import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
-import { gmgnUrl, meteoraUrl, poolLink } from './links';
+import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { checkLog, compactResult, isOpenCall, outcomesOf, recentRows, savedResult, tingFor } from './check-log';
 import { BACKTEST, RerangeCall, RerangeResult, firmAllowed, moveBins, rerangeCall, rerangeCompare } from './rerange';
 import { RerangeService } from './rerange.service';
@@ -1306,6 +1306,11 @@ export class App {
   /** Every check its own row, newest first (see recentRows). */
   protected readonly recentChecks = computed(() => recentRows(this.journal.checkRows(), this.checkPrefs()));
   protected readonly isOpenCall = isOpenCall;
+  protected readonly checkPoolLink = checkPoolLink;
+  /** A checked pool's page (HawkFi or Meteora), when its calls are worth opening (Open or Wait). */
+  protected checkLink(pool: string, calls: (string | undefined)[]): ReturnType<typeof poolLink> | undefined {
+    return worthOpening(calls) ? checkPoolLink(pool, this.settings.wallets()) : undefined;
+  }
   /** A Recent checks row's Ting stats: its own, or for a check run by hand the token's earlier ones. */
   protected rowTing(p: Prediction): { stats: TingStats; earlier: boolean } | undefined {
     return tingFor(p, this.journal.checkRows(), this.ting.status().byAddress);
