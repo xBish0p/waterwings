@@ -680,6 +680,12 @@
     <!-- Status: the latest alert when it adds something, and the holders line. -->
     <ng-template #cardStatus let-raw>
       @let a = asAssessment(raw);
+      @if (liveDrop().get(rowId(a)); as fd) {
+        <span class="flex items-center gap-2 text-xs" title="Speed of the drop against your range width (shown and alerted; not part of the verdict yet)">
+          <span hlmBadge [variant]="fd.level === 'close' ? 'close' : 'watch'">{{ fd.level === 'close' ? 'Fast drop' : fd.level === 'close-soon' ? 'Dropping' : 'Slow drop' }}</span>
+          <span class="min-w-0 flex-1 truncate">{{ fd.text }}</span>
+        </span>
+      }
       @let ca = cardAlertFor(a);
       @if (ca && !ca.repeat) {
         @let al = ca.al;
@@ -822,6 +828,9 @@
           <a hlmBtn variant="ghost" size="icon-sm" [href]="meteoraUrl(cr.a.holding.poolAddress)" target="_blank" rel="noopener noreferrer" title="Open on Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a>
         </div>
 
+        @if (cr.drops?.count) {
+          <p class="px-5 text-sm text-watch" title="Shown only for now: not part of the call until it's been backtested.">⚠ {{ cr.drops!.text }}. Crashes like that can empty your range in a minute.</p>
+        }
         @if (cr.calls; as cc) {
           <div class="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3 px-5">
             @for (h of [{ k: 'Quick · 20 min', c: cc.quick, g: cc.quick.gainPct !== undefined ? (cc.quick.gainPct >= 0 ? '+' : '') + (cc.quick.gainPct | number: '1.1-1') + '% likely in ' + settings.thresholds().tpWindowMin + 'm' : '' }, { k: 'Hold · 1–4 h', c: cc.hold, g: cc.hold.pProfit !== undefined ? (cc.hold.pProfit * 100 | number: '1.0-0') + '% chance of profit · avg ' + ((cc.hold.gainPct ?? 0) >= 0 ? '+' : '') + (cc.hold.gainPct | number: '1.1-1') + '% over ~' + mins(cc.hold.holdMin ?? 240) : '' }]; track h.k) {

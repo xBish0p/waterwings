@@ -18,6 +18,7 @@ import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { SOUNDS, play, soundFor } from './sounds';
+import { FastDrop, entryDrops, fastDrop, plannedWidth, widthOf } from './fastdrop';
 import { checkLog, compactResult, isOpenCall, outcomesOf, recentRows, savedResult, tingFor } from './check-log';
 import { BACKTEST, RerangeCall, RerangeResult, firmAllowed, moveBins, rerangeCall, rerangeCompare } from './rerange';
 import { RerangeService } from './rerange.service';
@@ -1083,7 +1084,9 @@ export class App {
     });
     const v = calls.best;
     const mcap = risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
-    const result = { a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting };
+    // Fast drops vs the planned range over the last hour: shown, not part of the call yet.
+    const drops = pace ? entryDrops(pace.candles, plannedWidth(Math.max(1, Math.round(this.checkBins || 60)), p.binStep)) : undefined;
+    const result = { a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, drops };
     if (!opts.silent) {
       this.checkResult.set(result);
       this.showLog(p.address, this.tokenMint(p));
@@ -1868,6 +1871,8 @@ export class App {
 
   /** Live stay-or-close call per card, from the fast volume check. */
   protected readonly liveByRow = signal<Map<string, LiveCall & { at: number }>>(new Map());
+  /** Speed of the latest price drop vs each position's range (fastdrop.ts), from the same candles. */
+  protected readonly liveDrop = signal<Map<string, FastDrop>>(new Map());
   private liveBusy = false;
   private readonly lastAlert = new Map<string, number>();
   protected readonly secondsAgo = (at: number) => Math.max(0, Math.round((Date.now() - at) / 1000));
@@ -1891,6 +1896,17 @@ export class App {
         if (alert) this.notify(id, alert.kind, alert.title, alert.body);
         next.set(id, { ...call, at: Date.now() });
         this.liveByRow.set(new Map(next));
+        // Fast drop vs the range: shown and alerted (Close / Close soon), not part of the verdict yet.
+        const fd = pace ? fastDrop(pace.candles, widthOf(this.tpByRow().get(id)?.range)) : undefined;
+        this.liveDrop.update((m) => {
+          const n = new Map(m);
+          if (fd && fd.level !== 'none') n.set(id, fd);
+          else n.delete(id);
+          return n;
+        });
+        if (fd && (fd.level === 'close' || fd.level === 'close-soon')) {
+          this.notify(`${id}|fastdrop`, fd.level, `Fast drop: ${a.holding.tokenX}-${a.holding.tokenY}`, `${fd.text}.`);
+        }
         // Stagger pools so GeckoTerminal isn't hit in a burst.
         await new Promise((r) => setTimeout(r, 400));
       }
@@ -1913,7 +1929,7 @@ export class App {
 }
 
 /** What the Pool check result view shows. */
-type CheckResult = { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats };
+type CheckResult = { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats; drops?: { count: number; worstPct: number; text: string } };
 
 type BaseColor = 'stone' | 'slate' | 'zinc' | 'neutral' | 'gray';
 
