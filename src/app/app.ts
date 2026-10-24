@@ -23,7 +23,7 @@ import { BACKTEST, RerangeCall, RerangeResult, firmAllowed, moveBins, rerangeCal
 import { RerangeService } from './rerange.service';
 import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
 import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
-import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryCall, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
+import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
 import { getJson } from './http';
 import { SCENARIOS, SCENARIO_LABEL, ShapeAdvice, ShapeName, ShapeResult, classifyShape, compareShapes, distancesOf, shapeAdvice, weightsByDistance, shapeNote } from './shapes';
 import { RhythmService } from './rhythm.service';
@@ -236,16 +236,6 @@ export class App {
     return parts.length > 1 || out ? parts.join(' · ') : undefined;
   }
 
-  /**
-   * A Ting check's token stats: saved on the check, or for older checks the latest stats the
-   * journal server parsed for that token or pool.
-   */
-  protected tingOf(p: Prediction): TingStats | undefined {
-    if (p.plan?.source !== 'ting') return undefined;
-    if (p.plan.ting) return p.plan.ting;
-    const by = this.ting.status().byAddress;
-    return (p.mint && by?.[p.mint]) || by?.[p.pool];
-  }
   protected readonly tingLine = tingLine;
   protected readonly tingName = tingName;
   protected readonly shapeNote = shapeNote;
@@ -264,7 +254,6 @@ export class App {
   protected pasteLabel = '';
   protected pasteHawkfi = false;
   protected readonly pasteMessage = signal('');
-  protected readonly showSettings = signal(false);
 
   protected readonly loading = signal(false);
   protected readonly lastRun = signal<Date | null>(null);

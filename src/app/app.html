@@ -762,7 +762,7 @@
                   }
                 </span>
               </button>
-              @if (tingOf(p); as ts) {
+              @if (rowTing(p)?.stats; as ts) {
                 @if (tingLine(ts.fields); as line) { <span class="-mt-1 pb-2 pl-9 font-mono text-xs text-muted-foreground">{{ line }}</span> }
               }
               @if (open) {

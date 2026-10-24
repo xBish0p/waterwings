@@ -58,4 +58,3 @@ export function tierOf(mcapUsd: number | undefined, createdAtMs: number | undefi
   return big || old ? 'established' : 'early';
 }
 
-export const windowsFor = (tier: Tier) => (tier === 'established' ? ESTABLISHED_WINDOWS : EARLY_WINDOWS);
