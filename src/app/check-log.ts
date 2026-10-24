@@ -3,6 +3,7 @@
  * displayed result saved with each new check. Pure, so it can be tested without the app.
  */
 import type { Outcome, Prediction } from './learn';
+import type { TingStats } from './ting-fields';
 
 /** Bumped when the saved result's shape changes, so old snapshots can be told apart. */
 export const SNAPSHOT_VERSION = 1;
@@ -114,4 +115,23 @@ export function recentRows(checks: Prediction[], prefs: { pinned: string[]; hidd
 /** Whether a check called Open (Go) on either horizon. */
 export function isOpenCall(p: Pick<Prediction, 'verdict' | 'calls'>): boolean {
   return p.verdict === 'Go' || p.calls?.quick === 'Go' || p.calls?.hold === 'Go';
+}
+
+/**
+ * The Ting stats to show on a Recent checks row. A check from a Ting alert has its own; a check run by
+ * hand borrows the token's latest earlier Ting stats (from an earlier Ting check, else the journal
+ * server's latest for the token or pool, if older than this check), marked `earlier`.
+ */
+export function tingFor(p: Prediction, checks: Prediction[], byAddress?: Record<string, TingStats & { t?: number }>): { stats: TingStats; earlier: boolean } | undefined {
+  const served = (mint: string | undefined, pool: string) => (mint && byAddress?.[mint]) || byAddress?.[pool];
+  if (p.plan?.source === 'ting') {
+    const own = p.plan.ting ?? served(p.mint, p.pool);
+    return own ? { stats: own, earlier: false } : undefined;
+  }
+  const prior = checks
+    .filter((c) => c.plan?.source === 'ting' && c.plan.ting && c.t < p.t && ((p.mint && c.mint === p.mint) || c.pool === p.pool))
+    .sort((a, b) => b.t - a.t)[0];
+  if (prior?.plan?.ting) return { stats: prior.plan.ting, earlier: true };
+  const s = served(p.mint, p.pool);
+  return s && (s.t === undefined || s.t < p.t) ? { stats: s, earlier: true } : undefined;
 }

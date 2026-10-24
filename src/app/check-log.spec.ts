@@ -1,4 +1,4 @@
-import { SNAPSHOT_VERSION, checkLog, compactResult, isOpenCall, outcomesOf, recentRows, savedResult } from './check-log';
+import { SNAPSHOT_VERSION, checkLog, compactResult, isOpenCall, outcomesOf, recentRows, savedResult, tingFor } from './check-log';
 import type { Outcome, Prediction } from './learn';
 
 const POOL = '6o59SycG85bY81wEd8Tf2S8ETj2N6CcHU1XXyPLo59eZ';
@@ -103,5 +103,27 @@ describe('recentRows', () => {
   it('puts pinned pools first and leaves out checks hidden with x', () => {
     const rows = recentRows(checks, { pinned: ['PB'], hidden: { PA: 1 } });
     expect(rows.map((r) => r.latest.id)).toEqual(['b1', 'a2']);
+  });
+});
+
+describe('tingFor', () => {
+  const stats = { fields: { feesSol: 667, botsPct: 17 } };
+  const tingCheck = pred({ id: 't', t: 1, kind: 'check', pool: 'PA', mint: 'MA', plan: { depositSol: 1, bins: 60, shape: 'Spot', binStep: 100, source: 'ting', ting: stats } as any });
+  const manual = pred({ id: 'm', t: 5, kind: 'check', pool: 'PA', mint: 'MA', plan: { depositSol: 1, bins: 60, shape: 'Spot', binStep: 100 } as any });
+
+  it('uses a Ting check\'s own stats', () => {
+    expect(tingFor(tingCheck, [tingCheck, manual])).toEqual({ stats, earlier: false });
+  });
+
+  it('gives a check run by hand the token\'s earlier Ting stats, marked earlier', () => {
+    expect(tingFor(manual, [tingCheck, manual])).toEqual({ stats, earlier: true });
+  });
+
+  it('borrows nothing from a later alert or another token', () => {
+    const later = { ...tingCheck, id: 'l', t: 9 };
+    expect(tingFor(manual, [later, manual])).toBeUndefined();
+    expect(tingFor({ ...manual, mint: 'MB', pool: 'PB' }, [tingCheck])).toBeUndefined();
+    expect(tingFor(manual, [manual], { MA: { ...stats, t: 9 } })).toBeUndefined();
+    expect(tingFor(manual, [manual], { MA: { ...stats, t: 2 } })?.earlier).toBeTrue();
   });
 });

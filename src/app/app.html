@@ -78,12 +78,14 @@
             @let mark = markOf(p.verdict, p.id, p.plan?.depositSol, 240);
             @let qm = p.calls ? quickMark(p) : mark;
             @let hm = p.calls ? holdMark(p) : markOf(p.verdict, p.id, p.plan?.depositSol, 1440);
-            @let ts = tingOf(p);
+            @let rt = rowTing(p);
+            @let ts = rt?.stats;
             @let opened = isOpenCall(p);
             <!-- An Open call gets the green Open colour, and pulses for its first two minutes. -->
             <li class="group flex flex-col gap-1 rounded-md border-l-2 border-l-transparent px-2 py-1.5 text-sm hover:bg-muted/50 focus-within:bg-muted/50" [class.border-l-hold]="opened" [class.bg-hold-bg]="opened" [class.ring-1]="opened && clock() - p.t < 120_000" [class.ring-hold]="opened && clock() - p.t < 120_000" [class.animate-pulse]="opened && clock() - p.t < 120_000">
               <span class="flex items-center gap-1.5">
-                @if (p.plan?.source === 'ting') { <span class="shrink-0 text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> }
+                <!-- Where the check came from: a Ting volume alert, an LP Army call, or run by hand. -->
+                @if (p.plan?.source === 'ting') { <span class="w-4 shrink-0 text-center text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> } @else { <span class="w-4 shrink-0 text-center text-xs text-muted-foreground" title="Checked by hand">↻</span> }
                 <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 text-left" (click)="loadCheck(r)" [title]="recentTip(r)">
                   <span class="truncate font-medium">{{ p.symbol.replace('-SOL', '') }}</span>
                   @for (x of exitsOf(p.mint); track x.kind) {
@@ -118,7 +120,8 @@
               @if (ts) {
                 @if (tingChips(ts.fields, ts.fee); as chips) {
                   @if (chips.length) {
-                    <span class="flex flex-wrap gap-1 pl-5" title="Ting's figures when the alert came in. Log only: not part of the score.">
+                    <span class="flex flex-wrap items-center gap-1 pl-5" [class.opacity-70]="rt?.earlier" [title]="rt?.earlier ? 'From the earlier Ting alert for this token, not this check. Log only: not part of the score.' : 'Ting\'s figures when the alert came in. Log only: not part of the score.'">
+                      @if (rt?.earlier) { <span class="text-[11px] text-muted-foreground">from alert</span> }
                       @for (c of chips; track $index) {
                         <span class="whitespace-nowrap rounded-md border px-1.5 font-mono text-[11px] leading-5" [class.border-hold]="c.tone === 'high'" [class.text-hold]="c.tone === 'high'" [class.bg-hold-bg]="c.tone === 'high'" [class.border-watch]="c.tone === 'low'" [class.text-watch]="c.tone === 'low'" [class.bg-watch-bg]="c.tone === 'low'" [class.text-muted-foreground]="!c.tone" [title]="c.title ?? ''">{{ c.text }}</span>
                       }

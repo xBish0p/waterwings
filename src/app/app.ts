@@ -17,7 +17,7 @@ import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { gmgnUrl, meteoraUrl, poolLink } from './links';
-import { checkLog, compactResult, isOpenCall, outcomesOf, recentRows, savedResult } from './check-log';
+import { checkLog, compactResult, isOpenCall, outcomesOf, recentRows, savedResult, tingFor } from './check-log';
 import { BACKTEST, RerangeCall, RerangeResult, firmAllowed, moveBins, rerangeCall, rerangeCompare } from './rerange';
 import { RerangeService } from './rerange.service';
 import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
@@ -1306,6 +1306,10 @@ export class App {
   /** Every check its own row, newest first (see recentRows). */
   protected readonly recentChecks = computed(() => recentRows(this.journal.checkRows(), this.checkPrefs()));
   protected readonly isOpenCall = isOpenCall;
+  /** A Recent checks row's Ting stats: its own, or for a check run by hand the token's earlier ones. */
+  protected rowTing(p: Prediction): { stats: TingStats; earlier: boolean } | undefined {
+    return tingFor(p, this.journal.checkRows(), this.ting.status().byAddress);
+  }
   /** A call as a short badge label: Open, Wait or Skip. */
   protected shortCall(c: string): string {
     return c === 'Go' ? 'Open' : c === 'Caution' ? 'Wait' : c === 'Skip' ? 'Skip' : c;
