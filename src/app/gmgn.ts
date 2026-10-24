@@ -5,13 +5,20 @@
  * signature: this app never calls them and never asks for a private key.
  *
  * Response shapes follow GMGN's gmgn-cli source and skill docs: every response is
- * `{ code: 0, data }`; token/info has `stat` and `wallet_tags_stat`; market/rank has `data.rank`.
+ * `{ code: 0, data }`; token/info has `stat`, `wallet_tags_stat` and `dev`; market/rank has `data.rank`.
+ *
+ * Rate limits are a leaky bucket per plan (Free 5/5, Plus 20/20, Pro 50/50: rate per second /
+ * capacity) and each route has a weight: token info 1, token security 1, market rank 3, token top
+ * holders 5. A route heavier than the plan's capacity answers 403 PLAN_UPGRADE_REQUIRED and can never
+ * succeed on that plan. Calls made during a rate-limit ban extend it, so nothing is sent until it ends.
  */
 
 const HOST = 'https://openapi.gmgn.ai';
 
 /** What GMGN adds to a token's risk picture. Percentages are 0-100. */
 export interface GmgnStats {
+  /** The token's creator (dev) wallet, from token info. */
+  creator?: string;
   holderCount?: number;
   top10Pct?: number;
   freshWalletPct?: number;
@@ -44,6 +51,7 @@ export function parseInfo(d: any): GmgnStats {
   const s = d?.stat ?? {};
   const w = d?.wallet_tags_stat ?? {};
   return {
+    creator: typeof d?.dev?.creator_address === 'string' && d.dev.creator_address ? d.dev.creator_address : undefined,
     holderCount: num(d?.holder_count ?? s.holder_count),
     top10Pct: pct(s.top_10_holder_rate ?? d?.dev?.top_10_holder_rate),
     freshWalletPct: pct(s.fresh_wallet_rate),
@@ -112,13 +120,16 @@ export interface GmgnHolder {
 }
 
 /** GMGN tags that make a holder worth watching. */
-export const WATCH_TAGS = ['kol', 'smart_degen', 'smart_money', 'smart', 'whale'];
+export const WATCH_TAGS = ['kol', 'renowned', 'smart_degen', 'pump_smart', 'smart_money', 'smart', 'whale'];
 
 /** Tagged holders (KOL / smart money) to watch, named by GMGN's name or tag. */
 export function taggedHolders(list: GmgnHolder[]): { owner: string; name: string }[] {
   return list
     .filter((h) => h.tags?.some((t) => WATCH_TAGS.includes(t.toLowerCase())))
-    .map((h) => ({ owner: h.owner, name: h.name || `GMGN ${h.tags!.find((t) => WATCH_TAGS.includes(t.toLowerCase()))!.toLowerCase().replace('_', ' ')}` }));
+    .map((h) => {
+      const tag = h.tags!.find((t) => WATCH_TAGS.includes(t.toLowerCase()))!.toLowerCase();
+      return { owner: h.owner, name: h.name || `GMGN ${tag === 'renowned' ? 'KOL' : tag.replace('_', ' ')}` };
+    });
 }
 
 export function parseHolders(d: any): GmgnHolder[] {
@@ -148,41 +159,149 @@ export function parseHolders(d: any): GmgnHolder[] {
 }
 
 export class GmgnRateLimited extends Error {}
+/** The route costs more than the plan allows: it can never succeed on this plan. */
+export class GmgnPlanLimited extends Error {}
+/** A queued call that was dropped before it was sent (e.g. the check came out Skip). */
+export class GmgnCancelled extends Error {}
+
+/** Request weights per route (GMGN's docs). */
+export const GMGN_WEIGHT: Record<string, number> = {
+  '/v1/token/info': 1,
+  '/v1/token/security': 1,
+  '/v1/market/rank': 3,
+  '/v1/market/token_top_holders': 5,
+};
+
+/** Who's asking: held positions first, then checks that could come out Open, then everything else. */
+export const GMGN_HELD = 0;
+export const GMGN_OPEN = 1;
+export const GMGN_REST = 2;
+
+export interface GmgnCallOpts {
+  priority?: number;
+  /** Lets queued calls be cancelled together (cancel(tag)). */
+  tag?: string;
+}
+
+interface Job {
+  path: string;
+  query: Record<string, string | number>;
+  weight: number;
+  priority: number;
+  seq: number;
+  tag?: string;
+  resolve: (v: any) => void;
+  reject: (e: unknown) => void;
+}
 
 /**
- * Small client with a one-at-a-time queue, a per-URL cache and a cooldown. GMGN's limit is a few
- * requests per burst, and requests sent while rate-limited extend the ban, so after a 429 nothing
- * is sent until the reset time.
+ * One GMGN client for the whole app: a priority queue, a weighted leaky bucket sized to the plan, one
+ * shared rate-limit pause, in-flight and cached results shared per URL, and per-route plan errors
+ * remembered so they aren't retried.
  */
 export class GmgnClient {
-  private queue: Promise<unknown> = Promise.resolve();
   private readonly cache = new Map<string, { at: number; value: Promise<any> }>();
+  private readonly jobs: Job[] = [];
+  private seq = 0;
+  private pumping = false;
+  private tokens: number;
+  private lastRefill: number;
   private cooldownUntil = 0;
+  /** Routes the plan can't use, with GMGN's message. */
+  readonly unavailable = new Map<string, string>();
+  /** Calls sent, and their total weight (for the efficiency readout). */
+  sent = 0;
+  sentWeight = 0;
 
   constructor(
     private readonly key: () => string,
     private readonly fetchFn: typeof fetch = (...a) => fetch(...a),
     private readonly now: () => number = Date.now,
-  ) {}
+    /** Plan rate = capacity (Free 5, Plus 20, Pro 50). */
+    private readonly rate: () => number = () => 5,
+    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  ) {
+    this.tokens = rate();
+    this.lastRefill = now();
+  }
 
   get coolingDownUntil(): number {
     return this.cooldownUntil;
   }
 
-  get(path: string, query: Record<string, string | number>, ttlMs: number): Promise<any> {
+  /** A read call. Repeats within `ttlMs` (and calls already in flight) share one result. */
+  get(path: string, query: Record<string, string | number>, ttlMs: number, opts: GmgnCallOpts = {}): Promise<any> {
     const id = `${path}?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]))}`;
     const hit = this.cache.get(id);
     if (hit && this.now() - hit.at < ttlMs) return hit.value;
-    const value = (this.queue = this.queue.catch(() => undefined).then(() => this.send(path, query)));
+    const value = this.enqueue(path, query, opts);
     this.cache.set(id, { at: this.now(), value });
+    // Failures aren't kept: the next ask tries again (after any pause).
     value.catch(() => this.cache.delete(id));
     return value;
   }
 
-  private async send(path: string, query: Record<string, string | number>): Promise<any> {
-    if (this.now() < this.cooldownUntil) {
-      throw new GmgnRateLimited(`GMGN rate limit: paused until ${new Date(this.cooldownUntil).toLocaleTimeString()}.`);
+  /** Drops queued (not yet sent) calls with this tag. */
+  cancel(tag: string): void {
+    for (let i = this.jobs.length - 1; i >= 0; i--) {
+      if (this.jobs[i].tag === tag) this.jobs.splice(i, 1)[0].reject(new GmgnCancelled('GMGN call skipped.'));
     }
+  }
+
+  private enqueue(path: string, query: Record<string, string | number>, opts: GmgnCallOpts): Promise<any> {
+    const weight = GMGN_WEIGHT[path] ?? 1;
+    if (this.unavailable.has(path)) return Promise.reject(new GmgnPlanLimited(this.unavailable.get(path)!));
+    if (weight > this.rate()) {
+      const msg = `${path} costs ${weight} of GMGN's rate limit, more than your plan allows (${this.rate()}).`;
+      this.unavailable.set(path, msg);
+      return Promise.reject(new GmgnPlanLimited(msg));
+    }
+    return new Promise((resolve, reject) => {
+      this.jobs.push({ path, query, weight, priority: opts.priority ?? GMGN_REST, seq: this.seq++, tag: opts.tag, resolve, reject });
+      void this.pump();
+    });
+  }
+
+  private refill(): void {
+    const t = this.now();
+    this.tokens = Math.min(this.rate(), this.tokens + ((t - this.lastRefill) / 1000) * this.rate());
+    this.lastRefill = t;
+  }
+
+  /** Sends queued calls one at a time, highest priority first, as the bucket allows. */
+  private async pump(): Promise<void> {
+    if (this.pumping) return;
+    this.pumping = true;
+    try {
+      while (this.jobs.length) {
+        this.jobs.sort((a, b) => a.priority - b.priority || a.seq - b.seq);
+        const job = this.jobs[0];
+        if (this.now() < this.cooldownUntil) {
+          // During a ban nothing is sent: every queued call fails now and is asked again later.
+          for (const j of this.jobs.splice(0)) j.reject(new GmgnRateLimited(`GMGN rate limit: paused until ${new Date(this.cooldownUntil).toLocaleTimeString()}.`));
+          break;
+        }
+        this.refill();
+        if (this.tokens < job.weight) {
+          await this.sleep(Math.ceil(((job.weight - this.tokens) / this.rate()) * 1000));
+          continue;
+        }
+        this.jobs.shift();
+        this.tokens -= job.weight;
+        this.sent++;
+        this.sentWeight += job.weight;
+        try {
+          job.resolve(await this.send(job.path, job.query));
+        } catch (e) {
+          job.reject(e);
+        }
+      }
+    } finally {
+      this.pumping = false;
+    }
+  }
+
+  private async send(path: string, query: Record<string, string | number>): Promise<any> {
     const params = new URLSearchParams({
       ...Object.fromEntries(Object.entries(query).map(([k, v]) => [k, String(v)])),
       timestamp: String(Math.floor(this.now() / 1000)),
@@ -198,7 +317,13 @@ export class GmgnClient {
     if (res.status === 429 || /RATE_LIMIT/.test(String(body?.error ?? ''))) {
       const reset = num(body?.reset_at) ?? num(res.headers.get('X-RateLimit-Reset'));
       this.cooldownUntil = reset ? reset * 1000 : this.now() + 60_000;
+      this.tokens = 0;
       throw new GmgnRateLimited(`GMGN rate limit: paused until ${new Date(this.cooldownUntil).toLocaleTimeString()}.`);
+    }
+    if (res.status === 403 && /PLAN_UPGRADE_REQUIRED/.test(String(body?.error ?? '') + String(body?.message ?? ''))) {
+      const msg = `GMGN: ${path} isn't available on your plan${body?.upgrade_message ? ` (${body.upgrade_message})` : ''}.`;
+      this.unavailable.set(path, msg);
+      throw new GmgnPlanLimited(msg);
     }
     if (res.status === 401 || res.status === 403) {
       throw new Error(`GMGN answered ${res.status}: check the API key${body?.error ? ` (${body.error})` : ''}. GMGN only accepts IPv4.`);
@@ -207,24 +332,37 @@ export class GmgnClient {
     return body.data;
   }
 
-  /** Top holders with their funding (endpoint path unverified until a key is set up). */
-  async topHolders(mint: string, limit = 20): Promise<GmgnHolder[]> {
-    return parseHolders(await this.get('/v1/token/top_holders', { chain: 'sol', address: mint, limit }, 10 * 60_000));
+  /** Top holders with tags and how each was funded (GET /v1/market/token_top_holders, weight 5). */
+  async topHolders(mint: string, opts: GmgnCallOpts = {}, limit = 20): Promise<GmgnHolder[]> {
+    return parseHolders(await this.get('/v1/market/token_top_holders', { chain: 'sol', address: mint, limit, order_by: 'amount_percentage' }, 10 * 60_000, opts));
   }
 
-  /** Everything GMGN knows about one Solana token: info, security and its 1h trending rank. */
-  async token(mint: string): Promise<GmgnStats> {
+  /**
+   * Token info, security and the token's 1h trending rank, with each route's error kept (a missing
+   * route no longer fails silently). Info and security are cached 10 minutes; the trending list (one
+   * call shared by every token) 5 minutes. Fails only when info and security both fail.
+   */
+  async token(mint: string, opts: GmgnCallOpts = {}): Promise<{ stats: GmgnStats; errors: string[] }> {
     const [info, security, rank] = await Promise.allSettled([
-      this.get('/v1/token/info', { chain: 'sol', address: mint }, 60_000),
-      this.get('/v1/token/security', { chain: 'sol', address: mint }, 60_000),
-      // One trending list per 30s, shared by every token.
-      this.get('/v1/market/rank', { chain: 'sol', interval: '1h', limit: 100 }, 30_000),
+      this.get('/v1/token/info', { chain: 'sol', address: mint }, 10 * 60_000, opts),
+      this.get('/v1/token/security', { chain: 'sol', address: mint }, 10 * 60_000, opts),
+      this.get('/v1/market/rank', { chain: 'sol', interval: '1h', limit: 100 }, 5 * 60_000, { ...opts, priority: Math.max(opts.priority ?? GMGN_REST, GMGN_OPEN) }),
     ]);
+    const errors: string[] = [];
+    const why = (name: string, r: PromiseSettledResult<unknown>) => {
+      if (r.status === 'rejected' && !(r.reason instanceof GmgnCancelled)) errors.push(`${name}: ${(r.reason as Error)?.message ?? r.reason}`);
+    };
+    why('token info', info);
+    why('token security', security);
+    why('trending', rank);
     if (info.status === 'rejected' && security.status === 'rejected') throw info.reason;
-    return mergeStats(
-      info.status === 'fulfilled' ? parseInfo(info.value) : {},
-      security.status === 'fulfilled' ? parseSecurity(security.value) : {},
-      rank.status === 'fulfilled' ? rankOf(rank.value, mint) : {},
-    );
+    return {
+      stats: mergeStats(
+        info.status === 'fulfilled' ? parseInfo(info.value) : {},
+        security.status === 'fulfilled' ? parseSecurity(security.value) : {},
+        rank.status === 'fulfilled' ? rankOf(rank.value, mint) : {},
+      ),
+      errors,
+    };
   }
 }

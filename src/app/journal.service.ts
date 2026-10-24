@@ -152,6 +152,8 @@ export interface CheckRecordInput {
   plan?: import('./poolcheck').CheckPlan;
   pos?: PosModel;
   snapshot?: import('./check-log').SavedResult;
+  /** Whether GMGN data was in the check: ok, missing, skipped (already Skip) or off (no key). */
+  gmgn?: 'ok' | 'missing' | 'skipped' | 'off';
 }
 
 /**
@@ -310,6 +312,7 @@ export class JournalService {
         calls: check?.calls,
         reasons: check?.reasons,
         snapshot: check?.snapshot,
+        gmgn: check?.gmgn,
         pos: check ? check.pos : models?.get(key),
       });
     }

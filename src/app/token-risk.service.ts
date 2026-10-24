@@ -2,7 +2,14 @@ import { Injectable, inject } from '@angular/core';
 import { FlowStats, MarketStats, TokenRisk } from './models';
 import { SettingsService } from './settings.service';
 import { getJson } from './http';
-import { GmgnClient } from './gmgn';
+import { GMGN_REST, GmgnCallOpts, GmgnStats } from './gmgn';
+import { GmgnService } from './gmgn.service';
+
+/** GMGN's part of a token's risk: the stats (with any per-route errors), or why it's missing. */
+export type GmgnResult = { ok: true; stats: GmgnStats; errors: string[] } | { ok: false; message: string };
+
+/** How long GMGN stats are reused for a token (held positions refresh this often). */
+const GMGN_TTL_MS = 10 * 60_000;
 
 /** Majors and stables: holder-concentration checks are noise for these. */
 const SKIP = new Set([
@@ -114,29 +121,6 @@ function jupiter(key: () => string): RiskProvider {
   };
 }
 
-/**
- * GMGN (key required): fresh-wallet %, rat-trader and bundler volume share, smart money and KOL
- * holder counts, rug ratio, wash trading and 1h trending rank. Silent without a key.
- */
-function gmgn(key: () => string): RiskProvider {
-  const client = new GmgnClient(key);
-  return {
-    name: 'GMGN',
-    enabled: () => !!key(),
-    async fetch(mint) {
-      const g = await client.token(mint);
-      const flags: string[] = [];
-      if (g.washTrading) flags.push('GMGN detects wash trading.');
-      return {
-        gmgn: g,
-        topHoldersPct: g.top10Pct,
-        insidersPct: g.insiderHoldPct,
-        flags,
-      };
-    },
-  };
-}
-
 /** Solana Tracker: bundler, sniper and insider share of supply. Needs an API key. */
 function solanaTracker(key: () => string): RiskProvider {
   return {
@@ -163,31 +147,77 @@ function solanaTracker(key: () => string): RiskProvider {
 @Injectable({ providedIn: 'root' })
 export class TokenRiskService {
   private readonly settings = inject(SettingsService);
+  private readonly gmgn = inject(GmgnService);
   private readonly cache = new Map<string, Promise<TokenRisk>>();
+  /** GMGN per token, kept 10 minutes when it arrived; a failure is never kept. */
+  private readonly gmgnCache = new Map<string, { at: number; value: Promise<GmgnResult> }>();
 
   private readonly providers: RiskProvider[] = [
     rugcheck,
     jupiter(() => this.settings.keys().jupiter),
     solanaTracker(() => this.settings.keys().solanaTracker),
-    gmgn(() => this.settings.keys().gmgn),
   ];
 
   shouldCheck(mint: string): boolean {
     return !SKIP.has(mint);
   }
 
-  /** Merged risk for a mint. Cached per page load so shared tokens are fetched once. */
-  get(mint: string): Promise<TokenRisk> {
-    let p = this.cache.get(mint);
-    if (!p) {
-      p = this.load(mint);
-      this.cache.set(mint, p);
+  /**
+   * Merged risk for a mint. The free sources are cached per page load; GMGN (with a key) is added
+   * from its own 10-minute cache, so held positions refresh it and a failed fetch is tried again.
+   * `gmgn: 'skip'` leaves GMGN out (a Pool check asks for it only if the call isn't already Skip).
+   */
+  get(mint: string, opts: GmgnCallOpts & { gmgn?: 'include' | 'skip' } = {}): Promise<TokenRisk> {
+    let base = this.cache.get(mint);
+    if (!base) {
+      base = this.load(mint);
+      this.cache.set(mint, base);
     }
-    return p;
+    if (!this.gmgn.enabled) return base.then((b) => ({ ...b, gmgnStatus: { state: 'off' } }));
+    if (opts.gmgn === 'skip') return base.then((b) => ({ ...b, gmgnStatus: { state: 'skipped' } }));
+    return Promise.all([base, this.gmgnFor(mint, opts)]).then(([b, g]) => this.withGmgn(b, g));
+  }
+
+  /** GMGN for one token (queued at the given priority), from the cache when it's fresh. */
+  gmgnFor(mint: string, opts: GmgnCallOpts = {}): Promise<GmgnResult> {
+    const hit = this.gmgnCache.get(mint);
+    if (hit && Date.now() - hit.at < GMGN_TTL_MS) return hit.value;
+    const value: Promise<GmgnResult> = this.gmgn.client
+      .token(mint, { priority: opts.priority ?? GMGN_REST, tag: opts.tag })
+      .then((r) => ({ ok: true as const, stats: r.stats, errors: r.errors }))
+      .catch((e) => {
+        this.gmgnCache.delete(mint);
+        return { ok: false as const, message: String(e?.message ?? e) };
+      });
+    this.gmgnCache.set(mint, { at: Date.now(), value });
+    return value;
+  }
+
+  /** A token's risk with GMGN merged in (or marked missing, with the reason). */
+  withGmgn(b: TokenRisk, g: GmgnResult): TokenRisk {
+    if (!g.ok) return { ...b, errors: [...b.errors.filter((e) => !e.startsWith('GMGN')), `GMGN: ${g.message}`], gmgnStatus: { state: 'missing', message: g.message } };
+    const s = g.stats;
+    const higher = (a?: number, c?: number) => (a === undefined ? c : c === undefined ? a : Math.max(a, c));
+    return {
+      ...b,
+      gmgn: s,
+      topHoldersPct: higher(b.topHoldersPct, s.top10Pct),
+      insidersPct: higher(b.insidersPct, s.insiderHoldPct),
+      sources: [...b.sources.filter((x) => x !== 'GMGN'), 'GMGN'],
+      flags: [...b.flags, ...(s.washTrading ? ['GMGN detects wash trading.'] : [])],
+      errors: [...b.errors.filter((e) => !e.startsWith('GMGN')), ...g.errors.map((e) => `GMGN ${e}`)],
+      gmgnStatus: { state: 'ok', message: g.errors.length ? g.errors.join(' · ') : undefined },
+    };
+  }
+
+  /** Drops queued GMGN calls for a check that no longer needs them. */
+  cancelGmgn(tag: string): void {
+    this.gmgn.client.cancel(tag);
   }
 
   clearCache(): void {
     this.cache.clear();
+    this.gmgnCache.clear();
   }
 
   private async load(mint: string): Promise<TokenRisk> {

@@ -1,4 +1,4 @@
-import { GmgnClient, GmgnRateLimited, mergeStats, parseInfo, parseSecurity, rankOf } from './gmgn';
+import { GMGN_HELD, GMGN_OPEN, GMGN_REST, GmgnCancelled, GmgnClient, GmgnPlanLimited, GmgnRateLimited, mergeStats, parseInfo, parseSecurity, rankOf, taggedHolders } from './gmgn';
 
 // Shapes as documented in GMGN's gmgn-cli skill docs (token/info, token/security, market/rank).
 const INFO = {
@@ -53,7 +53,8 @@ describe('gmgn', () => {
       if (url.includes('/token/security')) return ok(SECURITY);
       return ok(RANK);
     }) as typeof fetch;
-    const g = await new GmgnClient(() => 'k', fetchFn).token('MINT');
+    const { stats: g, errors } = await new GmgnClient(() => 'k', fetchFn).token('MINT');
+    expect(errors).toEqual([]);
     expect(g.trendRank).toBe(2);
     expect(g.freshWalletPct).toBeCloseTo(34, 5);
     expect(urls.every((u) => u.startsWith('https://openapi.gmgn.ai/v1/') && /timestamp=\d+/.test(u) && /client_id=/.test(u))).toBeTrue();
@@ -87,5 +88,112 @@ describe('gmgn', () => {
     t = 1_300_001;
     await expectAsync(c.get('/v1/token/info', { address: 'C' }, 0)).toBeRejected();
     expect(calls).toBe(2);
+  });
+
+  it('reads the creator wallet from token info, and KOLs tagged renowned', () => {
+    expect(parseInfo({ ...INFO, dev: { creator_address: 'DEV' } }).creator).toBe('DEV');
+    expect(taggedHolders([{ owner: 'w1', tags: ['renowned'] }, { owner: 'w2', tags: ['fresh_wallet'] }])).toEqual([{ owner: 'w1', name: 'GMGN KOL' }]);
+  });
+
+  it('keeps each route\'s error instead of failing silently', async () => {
+    const fetchFn = (async (url: string) => {
+      if (url.includes('/token/security')) return new Response(JSON.stringify({ code: 403, error: 'PLAN_UPGRADE_REQUIRED', upgrade_message: 'upgrade' }), { status: 403 });
+      if (url.includes('/token/info')) return ok(INFO);
+      return ok(RANK);
+    }) as typeof fetch;
+    const c = new GmgnClient(() => 'k', fetchFn);
+    const { stats, errors } = await c.token('MINT');
+    expect(stats.freshWalletPct).toBeCloseTo(34, 5);
+    expect(errors.length).toBe(1);
+    expect(errors[0]).toContain('token security');
+    // A route the plan can't use isn't asked again.
+    await expectAsync(c.get('/v1/token/security', { chain: 'sol', address: 'OTHER' }, 0)).toBeRejectedWithError(GmgnPlanLimited);
+  });
+
+  it('calls top holders at /v1/market/token_top_holders', async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (url: string) => {
+      urls.push(url);
+      return ok({ list: [{ address: 'w1', amount_percentage: 0.05, tags: ['renowned'], native_transfer: { from_address: 'F', amount: 1.5, timestamp: 10 } }] });
+    }) as typeof fetch;
+    const h = await new GmgnClient(() => 'k', fetchFn, Date.now, () => 5).topHolders('MINT');
+    expect(urls[0]).toContain('/v1/market/token_top_holders?');
+    expect(h[0]).toEqual(jasmine.objectContaining({ owner: 'w1', pct: 5, funder: 'F', tags: ['renowned'] }));
+  });
+
+  it('sends held positions first, then possible Opens, then the rest', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const fetchFn = (async (url: string) => {
+      const a = new URL(url).searchParams.get('address')!;
+      order.push(a);
+      if (a === 'FIRST') await gate;
+      return ok(INFO);
+    }) as typeof fetch;
+    const c = new GmgnClient(() => 'k', fetchFn, Date.now, () => 50);
+    const first = c.get('/v1/token/info', { address: 'FIRST' }, 0, { priority: GMGN_REST });
+    const rest = c.get('/v1/token/info', { address: 'REST' }, 0, { priority: GMGN_REST });
+    const open = c.get('/v1/token/info', { address: 'OPEN' }, 0, { priority: GMGN_OPEN });
+    const held = c.get('/v1/token/info', { address: 'HELD' }, 0, { priority: GMGN_HELD });
+    release();
+    await Promise.all([first, rest, open, held]);
+    expect(order).toEqual(['FIRST', 'HELD', 'OPEN', 'REST']);
+  });
+
+  it('paces calls by weight to the plan (Free: 5 per second)', async () => {
+    let t = 0;
+    const sent: number[] = [];
+    const fetchFn = (async () => {
+      sent.push(t);
+      return ok({ list: [] });
+    }) as unknown as typeof fetch;
+    const c = new GmgnClient(() => 'k', fetchFn, () => t, () => 5, async (ms) => {
+      t += ms;
+    });
+    // Two top-holder calls (weight 5 each): the second waits a full second.
+    await Promise.all([c.topHolders('A'), c.topHolders('B')]);
+    expect(sent).toEqual([0, 1000]);
+  });
+
+  it('refuses a route heavier than the plan without calling it', async () => {
+    let calls = 0;
+    const fetchFn = (async () => {
+      calls++;
+      return ok({});
+    }) as unknown as typeof fetch;
+    const c = new GmgnClient(() => 'k', fetchFn, Date.now, () => 3);
+    await expectAsync(c.topHolders('A')).toBeRejectedWithError(GmgnPlanLimited);
+    expect(calls).toBe(0);
+  });
+
+  it('drops queued calls by tag (a check that came out Skip)', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const fetchFn = (async (url: string) => {
+      if (url.includes('BUSY')) await gate;
+      return ok(INFO);
+    }) as typeof fetch;
+    const c = new GmgnClient(() => 'k', fetchFn, Date.now, () => 50);
+    const busy = c.get('/v1/token/info', { address: 'BUSY' }, 0);
+    const queued = c.get('/v1/token/info', { address: 'Q' }, 0, { tag: 'check:1' });
+    c.cancel('check:1');
+    release();
+    await busy;
+    await expectAsync(queued).toBeRejectedWithError(GmgnCancelled);
+  });
+
+  it('fails every queued call during a ban instead of sending it', async () => {
+    let calls = 0;
+    const fetchFn = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ code: 429, error: 'RATE_LIMIT_BANNED', reset_at: 9_999_999_999 }), { status: 429 });
+    }) as unknown as typeof fetch;
+    const c = new GmgnClient(() => 'k', fetchFn, Date.now, () => 50);
+    const a = c.get('/v1/token/info', { address: 'A' }, 0);
+    const b = c.get('/v1/token/info', { address: 'B' }, 0);
+    await expectAsync(a).toBeRejectedWithError(GmgnRateLimited);
+    await expectAsync(b).toBeRejectedWithError(GmgnRateLimited);
+    expect(calls).toBe(1);
   });
 });

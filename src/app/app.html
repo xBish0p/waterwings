@@ -86,6 +86,7 @@
               <span class="flex items-center gap-1.5">
                 <!-- Where the check came from: a Ting volume alert, an LP Army call, or run by hand. -->
                 @if (p.plan?.source === 'ting') { <span class="w-4 shrink-0 text-center text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> } @else { <span class="w-4 shrink-0 text-center text-xs text-muted-foreground" title="Checked by hand">↻</span> }
+                @if (p.gmgn === 'missing') { <span class="shrink-0 text-[10px] text-watch" title="Made without GMGN data (rate limited or unreachable)">GMGN?</span> }
                 <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 text-left" (click)="loadCheck(r)" [title]="recentTip(r)">
                   <span class="truncate font-medium">{{ p.symbol.replace('-SOL', '') }}</span>
                   @for (x of exitsOf(p.mint); track x.kind) {
@@ -499,7 +500,7 @@
         <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-0.5 h-6 px-2.5 text-sm font-semibold">{{ a.verdict }}</span>
         <span class="min-w-0 flex-1">
           <span class="block truncate pr-14 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}</span>
-          <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi }@if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { · in pool {{ age(h.runStart) }} } @else if (h.openedAt) { · age {{ age(h.openedAt) }} }@if (h.lastRebalance) { · rebalanced {{ age(h.lastRebalance) }} ago }</span>
+          <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi }@if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { · in pool {{ age(h.runStart) }} } @else if (h.openedAt) { · age {{ age(h.openedAt) }} }@if (h.lastRebalance) { · rebalanced {{ age(h.lastRebalance) }} ago }@if (a.risks[0]?.gmgnStatus?.state === 'missing') { <span class="text-watch" [title]="'GMGN missing: ' + (a.risks[0]!.gmgnStatus!.message ?? '') + ' Tried again on the next refresh.'"> · GMGN missing</span> }</span>
           @if (cardLayout() !== 'grouped') {
             <span class="line-clamp-2 text-xs text-muted-foreground/80">{{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · established }</span>
           }
@@ -815,6 +816,12 @@
           @if (cr.mcap !== undefined) { <span class="font-mono text-sm text-muted-foreground">MC {{ usdShort(cr.mcap) }}</span> }
           <span class="text-sm text-muted-foreground">{{ poolLabel(cr.a.holding.binStep, cr.a.pool?.baseFeePct, cr.a.pool?.dynamicFeePct) }}@if (cr.a.outlook?.windows; as w) { · {{ w.tier === 'established' ? 'established token' : 'early token' }} }</span>
           @if (cr.source === 'ting') { <span hlmBadge variant="outline" title="Checked automatically from a Ting alert">Ting alert</span> }
+          @if (cr.gmgn; as g) {
+            @if (g.state === 'missing') { <span hlmBadge variant="watch" [title]="'Made without GMGN data: ' + (g.message ?? '') + ' It will be checked again once GMGN answers.'">GMGN missing · retrying</span> }
+            @else if (g.state === 'skipped') { <span class="text-xs text-muted-foreground" title="Both calls were already Skip, so GMGN wasn't asked (saves its rate limit)">GMGN not needed</span> }
+            @else if (g.state === 'ok' && cr.gmgnRetry) { <span hlmBadge variant="outline" title="Checked again now that GMGN answered">with GMGN (late)</span> }
+            @else if (g.state === 'ok' && g.message) { <span class="text-xs text-watch" [title]="g.message">GMGN partial</span> }
+          }
           @if (cr.ting; as ts) {
             <span class="flex w-full flex-wrap items-center gap-2 text-sm text-muted-foreground" title="Ting's figures when the alert came in. Log only: not part of the score.">
               <span class="font-mono">{{ tingLine(ts.fields, cr.solUsd) }}</span>
@@ -1287,6 +1294,15 @@
             <label hlmLabel for="data-gmgn">GMGN API key</label>
             <span class="flex gap-1.5"><input hlmInput id="data-gmgn" name="data-gmgn" type="text" class="flex-1 font-mono" [class.[-webkit-text-security:disc]]="!showKeys()" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().gmgn" (ngModelChange)="setKey('gmgn', $event)" /><button hlmBtn variant="ghost" size="sm" type="button" (click)="showKeys.set(!showKeys())" [attr.aria-pressed]="showKeys()">{{ showKeys() ? 'Hide' : 'Show' }}</button></span>
             <span class="text-xs text-muted-foreground">Read-only key from gmgn.ai/ai, no trading permissions. Never paste a private key.</span>
+            <span class="flex items-center gap-2">
+              <label hlmLabel for="gmgn-plan" class="text-xs">Plan</label>
+              <hlm-native-select selectId="gmgn-plan" class="w-40" [value]="'' + settings.thresholds().gmgnPlan" (valueChange)="setThreshold('gmgnPlan', +($event ?? 5))">
+                <option hlmNativeSelectOption value="5">Free (5/s)</option>
+                <option hlmNativeSelectOption value="20">Plus (20/s)</option>
+                <option hlmNativeSelectOption value="50">Pro (50/s)</option>
+              </hlm-native-select>
+            </span>
+            <span class="text-xs text-muted-foreground">Sets how fast the app calls GMGN. GMGN used {{ gmgnUsage() }}.</span>
           </div>
           <div class="flex flex-col gap-1.5">
             <label hlmLabel for="data-rpc">Solana RPC URL</label>

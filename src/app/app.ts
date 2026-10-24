@@ -6,7 +6,7 @@ import { usdShort } from './poolcheck';
 import { Tier, tierOf } from './tier';
 import { AlertRow, AlertSource, addAlert, repeatsReason, sortAlerts, withoutFirstSeen } from './alerts';
 import { AlertKind, LiveCall, alertFor, liveCall, livePaceRatio, volumeTrend } from './monitor';
-import { Assessment, Thresholds, TrackedWallet, VolumePace, Verdict } from './models';
+import { Assessment, Thresholds, TokenRisk, TrackedWallet, VolumePace, Verdict } from './models';
 import { CandlesService, LongHistory } from './candles.service';
 import { RefLevel } from './fib';
 import { MeteoraService } from './meteora.service';
@@ -18,6 +18,8 @@ import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { SOUNDS, play, soundFor } from './sounds';
+import { GMGN_HELD, GMGN_OPEN, GMGN_REST } from './gmgn';
+import { GmgnService } from './gmgn.service';
 import { FastDrop, entryDrops, fastDrop, plannedWidth, widthOf } from './fastdrop';
 import { checkLog, compactResult, isOpenCall, outcomesOf, recentRows, savedResult, tingFor } from './check-log';
 import { BACKTEST, RerangeCall, RerangeResult, firmAllowed, moveBins, rerangeCall, rerangeCompare } from './rerange';
@@ -63,6 +65,13 @@ export class App {
   private readonly solana = inject(SolanaService);
   protected readonly journal = inject(JournalService);
   protected readonly ting = inject(TingService);
+  private readonly gmgnService = inject(GmgnService);
+  /** GMGN calls sent this session and their weight, for Settings. */
+  protected gmgnUsage(): string {
+    const c = this.gmgnService.client;
+    const off = [...c.unavailable.values()];
+    return `${c.sent} calls (weight ${c.sentWeight}) this session${off.length ? `; not on your plan: ${off.join(' ')}` : ''}`;
+  }
   protected readonly rerange = inject(RerangeService);
   protected readonly rerangeBacktest = BACKTEST;
   protected readonly firmAllowed = firmAllowed;
@@ -658,6 +667,8 @@ export class App {
     destroyRef.onDestroy(() => clearInterval(exitTimer));
     // Re-range or wait: score logged suggestions once their 1h / 4h have passed.
     void this.rerange.score();
+    const gmgnRetryTimer = setInterval(() => void this.gmgnRetryTick(), 30_000);
+    destroyRef.onDestroy(() => clearInterval(gmgnRetryTimer));
     const rerangeTimer = setInterval(() => void this.rerange.score(), 5 * 60_000);
     destroyRef.onDestroy(() => clearInterval(rerangeTimer));
     const tingTimer = setInterval(() => this.tingTick().catch(() => undefined), 10_000);
@@ -936,7 +947,7 @@ export class App {
     }
   }
 
-  private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting'; ting?: TingStats } = {}): Promise<EntryVerdict> {
+  private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting'; ting?: TingStats; gmgnRetry?: boolean } = {}): Promise<EntryVerdict> {
     const now = Date.now();
     const depositSol = this.checkDepositSol > 0 ? this.checkDepositSol : 1;
     const mints = [p.tokenXMint, p.tokenYMint].filter((m) => m && this.tokenRisk.shouldCheck(m));
@@ -945,12 +956,16 @@ export class App {
     if (!solUsd) throw new Error('Could not get the SOL price (Jupiter and CoinGecko), so the SOL amounts cannot be worked out. Try again.');
     const deposit = depositSol * solUsd;
     // Holder clusters: ~20 RPC calls, so started now and cached per token for 10 minutes.
-    const clusterP = mints[0] ? this.holders.cluster(mints[0], now) : Promise.resolve(null);
+    // GMGN calls for this check share a tag, so they can be dropped if the check comes out Skip.
+    const checkTag = `check:${p.address}:${now}`;
+    // On the Free GMGN plan the funding call (top holders, weight 5) is left to held tokens.
+    const clusterP = mints[0] ? this.holders.cluster(mints[0], now, undefined, { priority: GMGN_REST, tag: checkTag, skip: this.settings.thresholds().gmgnPlan < 20 }) : Promise.resolve(null);
     const [pool, shortPace, risks] = await Promise.all([
       this.meteora.pool(p.address).catch(() => undefined),
       this.candles.pace(p.address, mints[0], now),
       // Launch time first, so the holder check can tell snipers (early buyers) apart.
-      Promise.all(mints.map((m) => this.tokenRisk.get(m))).then((r) => {
+      // GMGN comes second, below: only if the cheap checks don't already say Skip.
+      Promise.all(mints.map((m) => this.tokenRisk.get(m, { gmgn: 'skip' }))).then((r) => {
         if (mints[0]) this.holders.setLaunch(mints[0], r[0]?.tokenCreatedAt);
         return r;
       }),
@@ -970,7 +985,8 @@ export class App {
     // Entries use the hand-set score (plus the entry model once it has learned), not the models
     // trained on held positions' dips, which answer a different question.
     // The entry models are scored per horizon below (show-only until they beat the hand-set score).
-    const a = assess(plannedHolding(p, deposit), pool, risks, this.settings.thresholds(), undefined, now, pace, undefined, long, undefined, undefined, this.rhythm.rhythm()?.nowVsNormal);
+    const assessWith = (rs: TokenRisk[]) => assess(plannedHolding(p, deposit), pool, rs, this.settings.thresholds(), undefined, now, pace, undefined, long, undefined, undefined, this.rhythm.rhythm()?.nowVsNormal);
+    let a = assessWith(risks);
     const levels = pace ? chartLevels(pace.candles, pace.resolutionSec) : undefined;
     // The chart-based plan is only a fallback for non-SOL pools, and needs enough history to mean anything.
     const plan = a.tp && historyMinutes(pace) >= MIN_HISTORY_MIN ? entryPlan(a.tp, levels, depositSol, solUsd) : undefined;
@@ -1068,8 +1084,9 @@ export class App {
     // Quick (20 min) and Hold (1-4h) calls, each with its own gain and entry model.
     const th = this.settings.thresholds();
     const em = this.journal.entryModels();
-    const feats = a.outlook?.features;
-    const calls = horizonCalls(a, {
+    const callsFor = (aa: Assessment) => {
+      const feats = aa.outlook?.features;
+      return horizonCalls(aa, {
       likely: th.recoveryLikelyScore,
       unlikely: th.recoveryUnlikelyScore,
       quickTpPct: peak?.tpGainPct,
@@ -1081,12 +1098,30 @@ export class App {
       holdMaxAvgLossPct: th.holdMaxAvgLossPct,
       quickEntry: feats ? { score: Math.round(predict(em.quick.model, feats) * 100), active: em.quick.active } : undefined,
       holdEntry: feats ? { score: Math.round(predict(em.hold.model, feats) * 100), active: em.hold.active } : undefined,
-    });
+      });
+    };
+    let calls = callsFor(a);
+    // GMGN second: skipped when both calls are already Skip, otherwise fetched (queued ahead of other
+    // checks) and the token judged again with it. Missing GMGN is shown, and the check is redone once
+    // GMGN answers again.
+    let gmgn: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string } = { state: this.gmgnService.enabled ? 'skipped' : 'off' };
+    if (this.gmgnService.enabled && mints[0] && risks[0]) {
+      if (calls.quick.call === 'Skip' && calls.hold.call === 'Skip') {
+        this.tokenRisk.cancelGmgn(checkTag);
+      } else {
+        const g = await this.tokenRisk.gmgnFor(mints[0], { priority: GMGN_OPEN, tag: checkTag });
+        risks[0] = this.tokenRisk.withGmgn(risks[0], g);
+        gmgn = g.ok ? { state: 'ok', message: g.errors.length ? g.errors.join(' · ') : undefined } : { state: 'missing', message: g.message };
+        a = assessWith(risks);
+        calls = callsFor(a);
+        if (!g.ok) this.queueGmgnRetry(p, opts, now);
+      }
+    }
     const v = calls.best;
     const mcap = risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
     // Fast drops vs the planned range over the last hour: shown, not part of the call yet.
     const drops = pace ? entryDrops(pace.candles, plannedWidth(Math.max(1, Math.round(this.checkBins || 60)), p.binStep)) : undefined;
-    const result = { a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, drops };
+    const result = { a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, drops, gmgn, gmgnRetry: opts.gmgnRetry };
     if (!opts.silent) {
       this.checkResult.set(result);
       this.showLog(p.address, this.tokenMint(p));
@@ -1120,10 +1155,43 @@ export class App {
           )
         : undefined;
     this.journal
-      .recordPredictions([a], now, { call: v.call, calls: { quick: calls.quick.call, hold: calls.hold.call }, reasons: [...calls.quick.reasons, ...calls.hold.reasons].filter((r, i, all) => all.indexOf(r) === i), plan: checkPlan, pos: checkPos, snapshot: compactResult(result) })
+      .recordPredictions([a], now, { call: v.call, calls: { quick: calls.quick.call, hold: calls.hold.call }, reasons: [...calls.quick.reasons, ...calls.hold.reasons].filter((r, i, all) => all.indexOf(r) === i), plan: checkPlan, pos: checkPos, snapshot: compactResult(result), gmgn: gmgn.state })
       .catch(() => undefined);
     this.refreshReplays().catch(() => undefined);
     return v;
+  }
+
+  // ---- GMGN retries
+
+  /** Checks made without GMGN (rate limited or unreachable), redone once GMGN answers. */
+  private readonly gmgnRetries = new Map<string, { p: PoolSummary; opts: { source?: 'ting'; ting?: TingStats }; at: number; tries: number }>();
+
+  private queueGmgnRetry(p: PoolSummary, opts: { source?: 'ting'; ting?: TingStats; gmgnRetry?: boolean }, at: number): void {
+    const prev = this.gmgnRetries.get(p.address);
+    if (prev && prev.tries >= 3) return;
+    this.gmgnRetries.set(p.address, { p, opts: { source: opts.source, ting: opts.ting }, at: prev?.at ?? at, tries: prev?.tries ?? 0 });
+  }
+
+  /** Every 30s: once GMGN isn't paused, redo the waiting checks (shown if it's the open one, logged either way). */
+  private async gmgnRetryTick(): Promise<void> {
+    const now = Date.now();
+    if (!this.gmgnRetries.size || now < this.gmgnService.client.coolingDownUntil || this.checkBusy()) return;
+    for (const [pool, r] of [...this.gmgnRetries]) {
+      this.gmgnRetries.delete(pool);
+      if (now - r.at > 30 * 60_000) continue;
+      const shown = this.checkResult()?.a.holding.poolAddress === pool;
+      try {
+        this.checkBusy.set(true);
+        await this.runCheck(r.p, { ...r.opts, silent: !shown, gmgnRetry: true });
+      } catch {
+        // Next round.
+      } finally {
+        this.checkBusy.set(false);
+      }
+      const again = this.gmgnRetries.get(pool);
+      if (again) again.tries = r.tries + 1;
+      break; // one per round, so a backlog doesn't burst GMGN
+    }
   }
 
   // ---- Ting alerts (@tiiding_bot)
@@ -1632,7 +1700,7 @@ export class App {
         this.tokenRisk.shouldCheck(m),
       );
       const [risks, longs] = await Promise.all([
-        Promise.all(mints.map(async (m) => [m, await this.tokenRisk.get(m)] as const)).then((e) => new Map(e)),
+        Promise.all(mints.map(async (m) => [m, await this.tokenRisk.get(m, { priority: GMGN_HELD })] as const)).then((e) => new Map(e)),
         Promise.all(
           mints.map(async (m) => [m, await this.candles.longHistory(m, holdings.find((h) => h.tokenXMint === m || h.tokenYMint === m)?.poolAddress)] as const),
         ).then((e) => new Map(e)),
@@ -1929,7 +1997,7 @@ export class App {
 }
 
 /** What the Pool check result view shows. */
-type CheckResult = { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats; drops?: { count: number; worstPct: number; text: string } };
+type CheckResult = { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean };
 
 type BaseColor = 'stone' | 'slate' | 'zinc' | 'neutral' | 'gray';
 

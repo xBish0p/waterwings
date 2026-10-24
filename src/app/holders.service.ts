@@ -2,7 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import { getJson, postJson } from './http';
 import { SettingsService } from './settings.service';
 import { DEFAULT_RPC } from './solana.service';
-import { GmgnClient, taggedHolders } from './gmgn';
+import { GMGN_HELD, GMGN_REST, GmgnCallOpts, taggedHolders } from './gmgn';
+import { GmgnService } from './gmgn.service';
 import { Holder, HolderCluster, detectCluster } from './cluster';
 import { ExitSettings, GroupExit, WalletFlow, WatchGroup, addSample, exitOf, newGroup, walletFlows } from './exitwatch';
 
@@ -37,7 +38,10 @@ const SPACING_MS = 250;
 @Injectable({ providedIn: 'root' })
 export class HoldersService {
   private readonly settings = inject(SettingsService);
-  private readonly gmgn = new GmgnClient(() => this.settings.keys().gmgn);
+  private readonly gmgnService = inject(GmgnService);
+  private get gmgn() {
+    return this.gmgnService.client;
+  }
   private readonly cache = new Map<string, { at: number; value: Promise<HolderCluster | null> }>();
   private readonly done = new Map<string, HolderCluster | null>();
   /** Sell-off watch groups (cluster, snipers) per token, and when each token was last polled. */
@@ -71,7 +75,7 @@ export class HoldersService {
     if (this.settings.keys().gmgn) {
       try {
         const known = new Set(wallets.map((w) => w.owner));
-        for (const x of taggedHolders(await this.gmgn.topHolders(mint)).slice(0, 10)) if (!known.has(x.owner)) wallets.push(x);
+        for (const x of taggedHolders(await this.gmgn.topHolders(mint, { priority: GMGN_HELD })).slice(0, 10)) if (!known.has(x.owner)) wallets.push(x);
       } catch {
         // GMGN unavailable: your list still counts.
       }
@@ -129,7 +133,7 @@ export class HoldersService {
     for (const [mint, createdAt] of held) {
       if (createdAt) this.launch.set(mint, createdAt);
       if (!this.cache.has(mint)) {
-        await this.cluster(mint, now, createdAt);
+        await this.cluster(mint, now, createdAt, { priority: GMGN_HELD });
         break;
       }
     }
@@ -193,20 +197,23 @@ export class HoldersService {
     return this.done.get(mint);
   }
 
-  cluster(mint: string, now = Date.now(), createdAt?: number): Promise<HolderCluster | null> {
+  /** Holder cluster for a token. `gmgn` sets the priority (and tag) of its GMGN funding call. */
+  cluster(mint: string, now = Date.now(), createdAt?: number, gmgn: GmgnCallOpts & { skip?: boolean } = {}): Promise<HolderCluster | null> {
     if (createdAt) this.launch.set(mint, createdAt);
-    const hit = this.cache.get(mint);
+    // Without GMGN funding (a check on the Free plan) it's cached apart, so held tokens still get it.
+    const key = gmgn.skip ? `${mint}:no-gmgn` : mint;
+    const hit = this.cache.get(key) ?? (gmgn.skip ? this.cache.get(mint) : undefined);
     if (hit && now - hit.at < TTL_MS) return hit.value;
-    const value = this.compute(mint, now)
+    const value = this.compute(mint, now, gmgn)
       .then((c) => {
         this.done.set(mint, c);
         return c;
       })
       .catch(() => {
-        this.cache.delete(mint);
+        this.cache.delete(key);
         return null;
       });
-    this.cache.set(mint, { at: now, value });
+    this.cache.set(key, { at: now, value });
     return value;
   }
 
@@ -236,7 +243,7 @@ export class HoldersService {
     return accounts.map((a: any, i: number) => ({ ...a, owner: parsed?.value?.[i]?.data?.parsed?.info?.owner }));
   }
 
-  private async compute(mint: string, now: number): Promise<HolderCluster | null> {
+  private async compute(mint: string, now: number, gmgn: GmgnCallOpts & { skip?: boolean } = {}): Promise<HolderCluster | null> {
     const t = this.settings.thresholds();
     const accounts = await this.topAccounts(mint);
     if (!accounts.length) return null;
@@ -272,9 +279,9 @@ export class HoldersService {
     }
 
     // Funding from GMGN, when a key is set.
-    if (this.settings.keys().gmgn) {
+    if (this.settings.keys().gmgn && !gmgn.skip) {
       try {
-        const g = new Map((await this.gmgn.topHolders(mint)).map((x) => [x.owner, x]));
+        const g = new Map((await this.gmgn.topHolders(mint, { priority: gmgn.priority ?? GMGN_REST, tag: gmgn.tag })).map((x) => [x.owner, x]));
         for (const h of holders) {
           const x = g.get(h.owner);
           if (x) Object.assign(h, { funder: x.funder, fundAmountSol: x.fundAmountSol, fundedAt: x.fundedAt });

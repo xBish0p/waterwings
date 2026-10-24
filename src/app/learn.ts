@@ -280,6 +280,8 @@ export interface Prediction {
   reasons?: string[];
   /** Pool checks since the check log: a compact copy of the result as shown (check-log.ts). */
   snapshot?: import('./check-log').SavedResult;
+  /** Pool checks: whether GMGN data was in it (ok / missing / skipped / off). */
+  gmgn?: 'ok' | 'missing' | 'skipped' | 'off';
   features: Features;
   price?: number;
   verdict: string;

@@ -62,6 +62,8 @@ export interface Thresholds {
   minFeeApr: number;
   /** No low-fee or volume-fading Watch (or its alert) on a position younger than this, minutes. */
   minAlertAgeMin: number;
+  /** GMGN plan rate limit, requests per second = burst: 5 Free, 20 Plus, 50 Pro. */
+  gmgnPlan: number;
   /** Re-range or wait: the expected difference (% of the position's value) needed to say Stay or Move. */
   rerangeMarginPct: number;
   /** Token risk: RugCheck normalised score (0-100, higher is riskier) to flag. */
@@ -112,6 +114,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   refreshSeconds: 60,
   minFeeApr: 10,
   minAlertAgeMin: 30,
+  gmgnPlan: 5,
   rerangeMarginPct: 2,
   rugScoreClose: 60,
   concentrationPct: 40,
@@ -215,6 +218,8 @@ export interface TokenRisk {
   gmgn?: import('./gmgn').GmgnStats;
   flags: string[];
   errors: string[];
+  /** GMGN for this token: arrived, missing (the error), skipped (the check was already Skip) or off (no key). */
+  gmgnStatus?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string };
 }
 
 export interface FlowStats {
