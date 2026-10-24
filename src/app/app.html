@@ -1071,6 +1071,36 @@
     </div>
 
     <div hlmTabsContent="settings" class="flex flex-col gap-4">
+      <!-- Appearance: theme, base colour and card layout, always at the top of Settings. -->
+      <section hlmCard aria-label="Appearance" class="gap-3 py-4">
+        <h2 class="px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Appearance</h2>
+        <div class="flex flex-wrap items-center gap-3 px-4">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Theme</h2>
+          <div class="flex gap-1" role="group" aria-label="Theme">
+            @for (t of themes; track t) {
+              <button hlmBtn size="sm" [variant]="theme() === t ? 'secondary' : 'ghost'" type="button" [attr.aria-pressed]="theme() === t" (click)="setTheme(t)">{{ t === 'dark' ? 'Dark' : t === 'light' ? 'Light' : 'System' }}</button>
+            }
+          </div>
+          <span class="text-xs text-muted-foreground">System follows your computer's light or dark setting.</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 px-4">
+          <label hlmLabel for="base-color" class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Base colour</label>
+          <hlm-native-select selectId="base-color" class="w-36" [value]="baseColor()" (valueChange)="setBaseColor($event)">
+            @for (c of baseColors; track c) {
+              <option hlmNativeSelectOption [value]="c">{{ c[0].toUpperCase() + c.slice(1) }}</option>
+            }
+          </hlm-native-select>
+          <span class="text-xs text-muted-foreground">spartan's neutral greys for the page, cards and borders. The cyan accent and verdict colours stay the same.</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 px-4">
+          <label hlmLabel for="card-layout" class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Card layout</label>
+          <hlm-native-select selectId="card-layout" class="w-44" [value]="cardLayout()" (valueChange)="setCardLayout($event)">
+            <option hlmNativeSelectOption value="compact">Compact (tidy)</option>
+            <option hlmNativeSelectOption value="grouped">Grouped</option>
+          </hlm-native-select>
+          <span class="text-xs text-muted-foreground">Grouped puts the reason first, then position and profit, range and volume, and the pool's background.</span>
+        </div>
+      </section>
       <!-- Wallets you track and wallets you watch (moved here from the sidebar). -->
       <div id="wallets-settings" class="grid scroll-mt-4 items-start gap-4 lg:grid-cols-2">
       <section hlmCard class="gap-3 py-4">
@@ -1174,34 +1204,6 @@
         }
       </section>
       </div>
-      <section hlmCard class="gap-3 py-4">
-        <div class="flex flex-wrap items-center gap-3 px-4">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Theme</h2>
-          <div class="flex gap-1" role="group" aria-label="Theme">
-            @for (t of themes; track t) {
-              <button hlmBtn size="sm" [variant]="theme() === t ? 'secondary' : 'ghost'" type="button" [attr.aria-pressed]="theme() === t" (click)="setTheme(t)">{{ t === 'dark' ? 'Dark' : t === 'light' ? 'Light' : 'System' }}</button>
-            }
-          </div>
-          <span class="text-xs text-muted-foreground">System follows your computer's light or dark setting.</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-3 px-4">
-          <label hlmLabel for="base-color" class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Base colour</label>
-          <hlm-native-select selectId="base-color" class="w-36" [value]="baseColor()" (valueChange)="setBaseColor($event)">
-            @for (c of baseColors; track c) {
-              <option hlmNativeSelectOption [value]="c">{{ c[0].toUpperCase() + c.slice(1) }}</option>
-            }
-          </hlm-native-select>
-          <span class="text-xs text-muted-foreground">spartan's neutral greys for the page, cards and borders. The cyan accent and verdict colours stay the same.</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-3 px-4">
-          <label hlmLabel for="card-layout" class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Card layout</label>
-          <hlm-native-select selectId="card-layout" class="w-44" [value]="cardLayout()" (valueChange)="setCardLayout($event)">
-            <option hlmNativeSelectOption value="compact">Compact (tidy)</option>
-            <option hlmNativeSelectOption value="grouped">Grouped</option>
-          </hlm-native-select>
-          <span class="text-xs text-muted-foreground">Grouped puts the reason first, then position and profit, range and volume, and the pool's background.</span>
-        </div>
-      </section>
 
       <section hlmCard class="gap-3 py-4">
         <h2 class="px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Data keys</h2>
