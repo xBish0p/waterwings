@@ -1,6 +1,5 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable } from '@angular/core';
 import { VolumePace } from './models';
-import { SettingsService } from './settings.service';
 import { getJson } from './http';
 import { ESTABLISHED_WINDOWS, TierWindows } from './tier';
 
@@ -26,21 +25,15 @@ const BASELINE_MIN = 30;
 const HISTORY_MIN = 360;
 
 /**
- * Short-interval volume candles. Picks the finest source available:
- * Solana Tracker 15s candles (API key, per token across its pools), then GeckoTerminal 1m candles
- * (free, per pool, about 30 calls a minute), then Meteora 5m candles (free, per pool).
+ * Short-interval volume candles, all free and per pool: GeckoTerminal 1m candles (about 30 calls a
+ * minute), then Meteora 5m candles. (Solana Tracker credits go to holder data, not candles.)
  */
 @Injectable({ providedIn: 'root' })
 export class CandlesService {
-  private readonly settings = inject(SettingsService);
-
-  async pace(pool: string, tokenMint: string | undefined, nowMs: number): Promise<VolumePace | undefined> {
+  async pace(pool: string, nowMs: number): Promise<VolumePace | undefined> {
     const now = Math.floor(nowMs / 1000);
     const from = now - HISTORY_MIN * 60;
-    const attempts: (() => Promise<Series>)[] = [];
-    const key = this.settings.keys().solanaTracker;
-    if (key && tokenMint) attempts.push(() => solanaTracker(tokenMint, key, from, now));
-    attempts.push(() => geckoTerminal(pool), () => meteora(pool, from, now));
+    const attempts: (() => Promise<Series>)[] = [() => geckoTerminal(pool), () => meteora(pool, from, now)];
     for (const attempt of attempts) {
       try {
         const series = await attempt();
@@ -109,7 +102,7 @@ export class CandlesService {
     const top = (pools.data ?? []).sort((a: any, b: any) => Number(b.attributes?.reserve_in_usd ?? 0) - Number(a.attributes?.reserve_in_usd ?? 0))[0];
     if (!top) return undefined;
     const addr = String(top.attributes.address);
-    const base = established ? await this.establishedPace(addr, nowMs) : await this.pace(addr, mint, nowMs);
+    const base = established ? await this.establishedPace(addr, nowMs) : await this.pace(addr, nowMs);
     if (!base) return undefined;
     const reserve = Number(top.attributes.reserve_in_usd) || 0;
     const scale = thisPoolTvlUsd && reserve > 0 ? Math.min(1, thisPoolTvlUsd / (reserve + thisPoolTvlUsd)) : 1;
@@ -180,16 +173,6 @@ export class CandlesService {
     this.quickCache.set(pool, { at: nowMs, value });
     return value;
   }
-}
-
-async function solanaTracker(mint: string, key: string, from: number, to: number): Promise<Series> {
-  const url = `https://data.solanatracker.io/chart/${mint}?type=15s&time_from=${from}&time_to=${to}&currency=usd`;
-  const res = await getJson<any>(url, { 'x-api-key': key });
-  return {
-    source: 'Solana Tracker 15s (token, all pools)',
-    resolutionSec: 15,
-    candles: (res.oclhv ?? []).map((c: any) => ({ t: Number(c.time), volume: Number(c.volume) || 0, close: Number(c.close) || undefined, high: Number(c.high) || undefined, low: Number(c.low) || undefined })),
-  };
 }
 
 async function geckoTerminal(pool: string, limit = HISTORY_MIN): Promise<Series> {

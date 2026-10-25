@@ -962,7 +962,7 @@ export class App {
     const clusterP = mints[0] ? this.holders.cluster(mints[0], now, undefined, { priority: GMGN_REST, tag: checkTag, skip: this.settings.thresholds().gmgnPlan < 20 }) : Promise.resolve(null);
     const [pool, shortPace, risks] = await Promise.all([
       this.meteora.pool(p.address).catch(() => undefined),
-      this.candles.pace(p.address, mints[0], now),
+      this.candles.pace(p.address, now),
       // Launch time first, so the holder check can tell snipers (early buyers) apart.
       // GMGN comes second, below: only if the cheap checks don't already say Skip.
       Promise.all(mints.map((m) => this.tokenRisk.get(m, { gmgn: 'skip' }))).then((r) => {
@@ -1697,9 +1697,7 @@ export class App {
       const paces = new Map<string, VolumePace | undefined>();
       await Promise.all(
         poolAddrs.map(async (a) => {
-          const h = holdings.find((x) => x.poolAddress === a)!;
-          const token = [h.tokenXMint, h.tokenYMint].find((m) => this.tokenRisk.shouldCheck(m));
-          paces.set(a, await this.candles.pace(a, token, now));
+          paces.set(a, await this.candles.pace(a, now));
         }),
       );
       const mints = [...new Set(holdings.flatMap((h) => [h.tokenXMint, h.tokenYMint]))].filter((m) =>
