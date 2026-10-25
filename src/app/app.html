@@ -104,12 +104,17 @@
                 <span class="font-mono text-[10px]" [attr.aria-label]="'Scored: Quick ' + qm + ', Hold ' + hm" title="Scored later: Quick at 20 min, Hold at 4h">
                   <span [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'">{{ qm }}</span><span [class.text-hold]="hm === '✓'" [class.text-close]="hm === '✗'" [class.text-muted-foreground]="hm === '~'">{{ hm }}</span>
                 </span>
-                <!-- Actions show on hover or keyboard focus (always on touch screens); a pinned star stays visible. -->
-                <span class="flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+                <!-- Actions show on hover or keyboard focus (always on touch screens); a pinned star stays visible.
+                     The market cap at check time shares their slot and gives way to them. -->
+                @let mc = p.plan?.mcap ?? (rt && !rt.earlier ? ts?.fields?.mcapUsd : undefined);
+                <span class="grid shrink-0 items-center justify-items-end">
+                @if (mc) { <span class="whitespace-nowrap font-mono text-[11px] text-muted-foreground transition-opacity [grid-area:1/1] group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:hidden" title="Market cap when this check ran">MC {{ usdShort(mc) }}</span> }
+                <span class="flex items-center opacity-0 transition-opacity [grid-area:1/1] group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                   <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="togglePin(r.latest.pool)" [attr.aria-pressed]="r.pinned" [attr.aria-label]="r.pinned ? 'Unpin ' + p.symbol : 'Pin ' + p.symbol" [class.hidden]="r.pinned">☆</button>
                   @if (p.mint) { <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + p.symbol + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /></a> }
                   <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="recheck(r)" [disabled]="checkBusy()" [attr.aria-label]="'Re-check ' + p.symbol" title="Re-check">↻</button>
                   <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="removeChecks(r.pools)" [attr.aria-label]="'Remove ' + p.symbol" title="Remove from the list">×</button>
+                </span>
                 </span>
                 @if (r.pinned) { <button hlmBtn variant="ghost" size="icon-xs" type="button" class="text-watch" (click)="togglePin(r.latest.pool)" aria-pressed="true" [attr.aria-label]="'Unpin ' + p.symbol">★</button> }
                 <span class="w-14 whitespace-nowrap text-right text-xs text-muted-foreground">{{ age(p.t) }}</span>
