@@ -86,12 +86,8 @@
               <span class="flex items-center gap-1.5">
                 <!-- Where the check came from: a Ting volume alert, an LP Army call, or run by hand. -->
                 @if (p.plan?.source === 'ting') { <span class="w-4 shrink-0 text-center text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> } @else { <span class="w-4 shrink-0 text-center text-xs text-muted-foreground" title="Checked by hand">↻</span> }
-                @if (p.gmgn === 'missing') { <span class="shrink-0 text-[10px] text-watch" title="Made without GMGN data (rate limited or unreachable)">GMGN?</span> }
                 <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 text-left" (click)="loadCheck(r)" [title]="recentTip(r)">
                   <span class="truncate font-medium">{{ p.symbol.replace('-SOL', '') }}</span>
-                  @for (x of exitsOf(p.mint); track x.kind) {
-                    <span class="shrink-0 text-xs" [class.text-close]="x.level === 'close' || x.level === 'watch'" [class.text-hold]="x.level === 'adding'" [class.text-muted-foreground]="x.level === 'out'" [title]="x.text">{{ groupLabel[x.kind] }} {{ groupWord(x.level) }}</span>
-                  }
                 </button>
                 <!-- The calls lead the row (Quick · Hold); the scored marks after them are the later results. -->
                 <span class="flex shrink-0 items-center gap-1">
@@ -118,6 +114,16 @@
                 @if (r.pinned) { <button hlmBtn variant="ghost" size="icon-xs" type="button" class="text-watch" (click)="togglePin(r.latest.pool)" aria-pressed="true" [attr.aria-label]="'Unpin ' + p.symbol">★</button> }
                 <span class="w-14 whitespace-nowrap text-right text-xs text-muted-foreground">{{ age(p.t) }}</span>
               </span>
+              <!-- Notes on their own line, so the name and calls above are never covered. -->
+              @let exits = exitsOf(p.mint);
+              @if (exits.length || p.gmgn === 'missing') {
+                <span class="flex flex-wrap items-center gap-1 pl-5">
+                  @for (x of exits; track x.kind) {
+                    <span class="whitespace-nowrap rounded-md border px-1.5 text-[11px] leading-5" [class.border-close]="x.level === 'close' || x.level === 'watch'" [class.text-close]="x.level === 'close' || x.level === 'watch'" [class.bg-close-bg]="x.level === 'close' || x.level === 'watch'" [class.border-hold]="x.level === 'adding'" [class.text-hold]="x.level === 'adding'" [class.bg-hold-bg]="x.level === 'adding'" [class.text-muted-foreground]="x.level === 'out'" [title]="x.text">{{ groupLabel[x.kind] }} {{ groupWord(x.level) }}</span>
+                  }
+                  @if (p.gmgn === 'missing') { <span class="whitespace-nowrap rounded-md border border-watch bg-watch-bg px-1.5 text-[11px] leading-5 text-watch" title="Made without GMGN data (rate limited or unreachable)">GMGN missing</span> }
+                </span>
+              }
               @if (r.newest && r.count > 1) {
                 <button type="button" class="self-start pl-5 text-xs text-muted-foreground underline-offset-2 hover:underline" (click)="loadCheck(r)" [title]="'Open the check log for ' + p.symbol">{{ r.count }} checks</button>
               }
