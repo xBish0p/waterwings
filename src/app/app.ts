@@ -1,3 +1,5 @@
+import { StService } from './st.service';
+import { ST_PAUSE_SHARE, asOf } from './st-budget';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
@@ -67,6 +69,14 @@ export class App {
   protected readonly ting = inject(TingService);
   private readonly gmgnService = inject(GmgnService);
   /** GMGN calls sent this session and their weight, for Settings. */
+  protected readonly st = inject(StService);
+  /** Held tokens already given their first Solana Tracker fetch. */
+  private readonly stSeen = new Set<string>();
+  protected readonly stAsOf = asOf;
+  protected readonly stPauseShare = ST_PAUSE_SHARE;
+  protected stPeriodStart(): string {
+    return new Date(this.st.usage().periodStart).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
   protected gmgnUsage(): string {
     const c = this.gmgnService.client;
     const off = [...c.unavailable.values()];
@@ -1101,6 +1111,12 @@ export class App {
       });
     };
     let calls = callsFor(a);
+    // Solana Tracker holder data (credits): only when the check isn't Skip on both calls, reused for 30 min.
+    if (this.st.enabled && mints[0] && risks[0] && !(calls.quick.call === 'Skip' && calls.hold.call === 'Skip')) {
+      risks[0] = this.tokenRisk.withSt(risks[0], await this.tokenRisk.stFor(mints[0], 'check'));
+      a = assessWith(risks);
+      calls = callsFor(a);
+    }
     // GMGN second: skipped when both calls are already Skip, otherwise fetched (queued ahead of other
     // checks) and the token judged again with it. Missing GMGN is shown, and the check is redone once
     // GMGN answers again.
@@ -1706,7 +1722,10 @@ export class App {
       const [risks, longs] = await Promise.all([
         Promise.all(
           mints.map(async (m) => {
-            const r = await this.tokenRisk.get(m, { priority: GMGN_HELD });
+            // Solana Tracker: on first sight of a held token, then hourly (events refresh it sooner).
+            const st = this.stSeen.has(m) ? 'held' : 'new';
+            this.stSeen.add(m);
+            const r = await this.tokenRisk.get(m, { priority: GMGN_HELD, st });
             // Held tokens: watch the creator wallet once GMGN has named it.
             void this.holders.watchDev(m, r.gmgn?.creator);
             return [m, r] as const;
@@ -1836,6 +1855,7 @@ export class App {
         const pair = `${a.holding.tokenX}-${a.holding.tokenY}`;
         if (x.level === 'close') this.notify(key, 'close', `${GROUP_LABEL[x.kind]} selling: ${pair}`, x.text, 'sell-off');
         else if (x.level === 'watch') this.notify(key, 'close-soon', x.kind === 'dev' ? `Dev's first sell: ${pair}` : `${GROUP_LABEL[x.kind]} starting to sell: ${pair}`, x.text, 'sell-off');
+        if (x.level === 'close' || x.level === 'watch') this.stEvent(a);
       }
     }
     this.reassess();
@@ -1849,6 +1869,7 @@ export class App {
       if (a.verdict === 'Close' && before && before !== 'Close') {
         this.notify(this.rowId(a), 'close', `Close ${a.holding.tokenX}-${a.holding.tokenY}`, a.reasons.find((r) => r.level === 'Close')?.text ?? '');
       }
+      if (before && before !== a.verdict && (a.verdict === 'Close' || a.verdict === 'Watch')) this.stEvent(a);
     }
     this.previousVerdicts = next;
   }
@@ -1972,7 +1993,10 @@ export class App {
         const ratio = livePaceRatio(pace);
         const call = liveCall(a, ratio, volumeTrend(pace), t);
         const alert = alertFor(`${a.holding.tokenX}-${a.holding.tokenY}`, next.get(id), call);
-        if (alert) this.notify(id, alert.kind, alert.title, alert.body);
+        if (alert) {
+          this.notify(id, alert.kind, alert.title, alert.body);
+          this.stEvent(a);
+        }
         next.set(id, { ...call, at: Date.now() });
         this.liveByRow.set(new Map(next));
         // Fast drop vs the range: shown and alerted (Close / Close soon), not part of the verdict yet.
@@ -1985,6 +2009,7 @@ export class App {
         });
         if (fd && (fd.level === 'close' || fd.level === 'close-soon')) {
           this.notify(`${id}|fastdrop`, fd.level, `Fast drop: ${a.holding.tokenX}-${a.holding.tokenY}`, `${fd.text}.`);
+          this.stEvent(a);
         }
         // Stagger pools so GeckoTerminal isn't hit in a burst.
         await new Promise((r) => setTimeout(r, 400));
@@ -1992,6 +2017,15 @@ export class App {
     } finally {
       this.liveBusy = false;
     }
+  }
+
+  /**
+   * Something happened on a held token (a drop, a sell alert, volume, the card going Watch or
+   * Close): refresh its Solana Tracker holder data, at most every 10 minutes per token.
+   */
+  private stEvent(a: Assessment): void {
+    const mint = this.tokenMint(a.holding);
+    if (mint && this.st.enabled) void this.st.fetch(mint, 'event');
   }
 
   /** Desktop notification (and optional sound), at most once per position and kind per 5 minutes. */

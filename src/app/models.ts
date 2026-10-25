@@ -64,6 +64,10 @@ export interface Thresholds {
   minAlertAgeMin: number;
   /** GMGN plan rate limit, requests per second = burst: 5 Free, 20 Plus, 50 Pro. */
   gmgnPlan: number;
+  /** Solana Tracker credits per billing period; calls pause at 80% of it. */
+  stBudget: number;
+  /** Day of the month the Solana Tracker credits renew (1-31). */
+  stRenewDay: number;
   /** Re-range or wait: the expected difference (% of the position's value) needed to say Stay or Move. */
   rerangeMarginPct: number;
   /** Token risk: RugCheck normalised score (0-100, higher is riskier) to flag. */
@@ -115,6 +119,8 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   minFeeApr: 10,
   minAlertAgeMin: 30,
   gmgnPlan: 5,
+  stBudget: 2500,
+  stRenewDay: 1,
   rerangeMarginPct: 2,
   rugScoreClose: 60,
   concentrationPct: 40,
@@ -222,6 +228,8 @@ export interface TokenRisk {
   errors: string[];
   /** GMGN for this token: arrived, missing (the error), skipped (the check was already Skip) or off (no key). */
   gmgnStatus?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string };
+  /** Solana Tracker holder data: when it arrived (`at`), or why there is none (no key, paused, failed, not asked). */
+  stStatus?: { state: 'ok' | 'off' | 'paused' | 'missing' | 'none'; at?: number; message?: string };
 }
 
 export interface FlowStats {

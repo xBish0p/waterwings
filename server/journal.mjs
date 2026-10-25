@@ -25,6 +25,8 @@ const FILES = {
   'rerange-outcomes': join(DATA, 'rerange-outcomes.jsonl'),
 };
 const MODEL = join(DATA, 'model.json');
+// Solana Tracker credits used this billing period (no key, just counts).
+const ST_USAGE = join(DATA, 'st-usage.json');
 const MAX_BODY = 5 * 1024 * 1024;
 
 async function readJsonl(file) {
@@ -98,6 +100,22 @@ createServer(async (req, res) => {
       }
       if (req.method === 'PUT') {
         await writeFile(MODEL, JSON.stringify(await body(req), null, 2));
+        return send(res, 200, { ok: true });
+      }
+    }
+    if (kind === 'st-usage') {
+      if (req.method === 'GET') {
+        try {
+          return send(res, 200, JSON.parse(await readFile(ST_USAGE, 'utf8')));
+        } catch {
+          return send(res, 200, {});
+        }
+      }
+      if (req.method === 'PUT') {
+        const b = await body(req);
+        const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+        const u = { periodStart: n(b?.periodStart), credits: n(b?.credits) ?? 0, pausedUntil: n(b?.pausedUntil), pauseReason: typeof b?.pauseReason === 'string' ? b.pauseReason.slice(0, 80) : undefined };
+        await writeFile(ST_USAGE, JSON.stringify(u));
         return send(res, 200, { ok: true });
       }
     }

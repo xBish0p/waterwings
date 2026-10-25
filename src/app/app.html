@@ -446,6 +446,12 @@
                         @if (r.insiderClusters !== undefined) { Insider clusters {{ r.insiderClusters }}. }
                         @if (r.bundlersPct !== undefined) { Bundlers {{ r.bundlersPct | number: '1.0-1' }}%. }
                         @if (r.snipersPct !== undefined) { Snipers {{ r.snipersPct | number: '1.0-1' }}%. }
+                        @if (r.insidersPct !== undefined) { Insiders {{ r.insidersPct | number: '1.0-1' }}%. }
+                        @if (r.devPct !== undefined) { Dev {{ r.devPct | number: '1.0-1' }}%. }
+                        @if (r.stStatus; as ss) {
+                          @if (ss.state === 'ok' && ss.at) { <span class="text-muted-foreground">Solana Tracker {{ stAsOf(ss.at, clock()) }}.</span> }
+                          @else if (ss.state === 'paused' || ss.state === 'missing') { <span class="text-watch">Solana Tracker {{ ss.message }}.</span> }
+                        }
                         @if (r.organicScore !== undefined) { Organic score {{ r.organicScore | number: '1.0-0' }}. }
                         @if (r.jupTrendRank !== undefined) { Jupiter trending #{{ r.jupTrendRank }} (1h). }
                         @if (r.gmgn; as g) {
@@ -1009,6 +1015,15 @@
                   @if (r.rugScore !== undefined) { RugCheck {{ r.rugScore }}/100. }
                   @if (r.topHoldersPct !== undefined) { Top holders {{ r.topHoldersPct | number: '1.0-1' }}%. }
                   @if (r.insiderClusters !== undefined) { Insider clusters {{ r.insiderClusters }}. }
+                  @if (r.bundlersPct !== undefined) { Bundlers {{ r.bundlersPct | number: '1.0-1' }}%. }
+                  @if (r.snipersPct !== undefined) { Snipers {{ r.snipersPct | number: '1.0-1' }}%. }
+                  @if (r.insidersPct !== undefined) { Insiders {{ r.insidersPct | number: '1.0-1' }}%. }
+                  @if (r.devPct !== undefined) { Dev {{ r.devPct | number: '1.0-1' }}%. }
+                  @if (r.stStatus; as ss) {
+                    @if (ss.state === 'ok' && ss.at) { <span class="text-muted-foreground">Solana Tracker {{ stAsOf(ss.at, clock()) }}.</span> }
+                    @else if (ss.state === 'none') { <span class="text-muted-foreground">Solana Tracker not asked (both calls Skip).</span> }
+                    @else if (ss.state === 'paused' || ss.state === 'missing') { <span class="text-watch">Solana Tracker {{ ss.message }}.</span> }
+                  }
                   @if (r.organicScore !== undefined) { Organic score {{ r.organicScore | number: '1.0-0' }}. }
                   @if (r.priceChange24h !== undefined) { 24h {{ r.priceChange24h | number: '1.0-0' }}%. }
                   @if (r.jupTrendRank !== undefined) { Jupiter trending #{{ r.jupTrendRank }} (1h). }
@@ -1283,7 +1298,15 @@
           <div class="flex flex-col gap-1.5">
             <label hlmLabel for="data-st">Solana Tracker API key</label>
             <span class="flex gap-1.5"><input hlmInput id="data-st" name="data-st" type="text" class="flex-1 font-mono" [class.[-webkit-text-security:disc]]="!showKeys()" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().solanaTracker" (ngModelChange)="setKey('solanaTracker', $event)" /><button hlmBtn variant="ghost" size="sm" type="button" (click)="showKeys.set(!showKeys())" [attr.aria-pressed]="showKeys()">{{ showKeys() ? 'Hide' : 'Show' }}</button></span>
-            <span class="text-xs text-muted-foreground">15s candles, bundlers, snipers, insiders</span>
+            <span class="text-xs text-muted-foreground">Snipers, insiders, bundlers and dev % of supply. Fetched for Pool checks that aren't Skip, new positions, hourly for held ones and on alerts.</span>
+            <span class="flex flex-wrap items-center gap-2">
+              <label hlmLabel for="st-budget" class="text-xs">Credits a month</label>
+              <input hlmInput id="st-budget" name="st-budget" type="number" min="0" step="100" class="w-24" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.thresholds().stBudget" (ngModelChange)="setThreshold('stBudget', +$event || 0)" />
+              <label hlmLabel for="st-renew" class="text-xs">renew on day</label>
+              <input hlmInput id="st-renew" name="st-renew" type="number" min="1" max="31" class="w-16" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.thresholds().stRenewDay" (ngModelChange)="setThreshold('stRenewDay', +$event || 1)" />
+            </span>
+            <span class="text-xs text-muted-foreground">Used {{ st.sessionCredits() }} credits this session, {{ st.usage().credits }} since {{ stPeriodStart() }} of {{ settings.thresholds().stBudget }} (pauses at {{ stPauseShare * 100 }}%).</span>
+            @if (st.gate(); as g) { @if (!g.ok) { <span class="text-xs text-watch">{{ g.message }}</span> } }
           </div>
           <div class="flex flex-col gap-1.5">
             <label hlmLabel for="data-jup">Jupiter API key</label>

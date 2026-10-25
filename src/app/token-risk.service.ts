@@ -4,6 +4,8 @@ import { SettingsService } from './settings.service';
 import { getJson } from './http';
 import { GMGN_REST, GmgnCallOpts, GmgnStats } from './gmgn';
 import { GmgnService } from './gmgn.service';
+import { StResult, StService } from './st.service';
+import { StReason } from './st-budget';
 
 /** GMGN's part of a token's risk: the stats (with any per-route errors), or why it's missing. */
 export type GmgnResult = { ok: true; stats: GmgnStats; errors: string[] } | { ok: false; message: string };
@@ -121,33 +123,11 @@ function jupiter(key: () => string): RiskProvider {
   };
 }
 
-/** Solana Tracker: bundler, sniper and insider share of supply. Needs an API key. */
-function solanaTracker(key: () => string): RiskProvider {
-  return {
-    name: 'Solana Tracker',
-    enabled: () => !!key(),
-    async fetch(mint) {
-      const headers = { 'x-api-key': key() };
-      const [token, bundlers] = await Promise.allSettled([
-        getJson<any>(`https://data.solanatracker.io/tokens/${mint}`, headers),
-        getJson<any>(`https://data.solanatracker.io/tokens/${mint}/bundlers`, headers),
-      ]);
-      const risk = token.status === 'fulfilled' ? token.value.risk ?? {} : {};
-      return {
-        bundlersPct: bundlers.status === 'fulfilled' ? num(bundlers.value.percentage) : undefined,
-        snipersPct: num(risk.snipers?.totalPercentage),
-        insidersPct: num(risk.insiders?.totalPercentage),
-        devPct: num(risk.dev?.percentage),
-        flags: risk.rugged ? ['Solana Tracker marks this token as rugged.'] : [],
-      };
-    },
-  };
-}
-
 @Injectable({ providedIn: 'root' })
 export class TokenRiskService {
   private readonly settings = inject(SettingsService);
   private readonly gmgn = inject(GmgnService);
+  private readonly st = inject(StService);
   private readonly cache = new Map<string, Promise<TokenRisk>>();
   /** GMGN per token, kept 10 minutes when it arrived; a failure is never kept. */
   private readonly gmgnCache = new Map<string, { at: number; value: Promise<GmgnResult> }>();
@@ -155,7 +135,6 @@ export class TokenRiskService {
   private readonly providers: RiskProvider[] = [
     rugcheck,
     jupiter(() => this.settings.keys().jupiter),
-    solanaTracker(() => this.settings.keys().solanaTracker),
   ];
 
   shouldCheck(mint: string): boolean {
@@ -166,16 +145,44 @@ export class TokenRiskService {
    * Merged risk for a mint. The free sources are cached per page load; GMGN (with a key) is added
    * from its own 10-minute cache, so held positions refresh it and a failed fetch is tried again.
    * `gmgn: 'skip'` leaves GMGN out (a Pool check asks for it only if the call isn't already Skip).
+   * `st` says why Solana Tracker may be fetched (st-budget.ts); without it, none is added.
    */
-  get(mint: string, opts: GmgnCallOpts & { gmgn?: 'include' | 'skip' } = {}): Promise<TokenRisk> {
+  get(mint: string, opts: GmgnCallOpts & { gmgn?: 'include' | 'skip'; st?: StReason } = {}): Promise<TokenRisk> {
     let base = this.cache.get(mint);
     if (!base) {
       base = this.load(mint);
       this.cache.set(mint, base);
     }
-    if (!this.gmgn.enabled) return base.then((b) => ({ ...b, gmgnStatus: { state: 'off' } }));
-    if (opts.gmgn === 'skip') return base.then((b) => ({ ...b, gmgnStatus: { state: 'skipped' } }));
-    return Promise.all([base, this.gmgnFor(mint, opts)]).then(([b, g]) => this.withGmgn(b, g));
+    const st = opts.st ? this.stFor(mint, opts.st) : Promise.resolve(undefined);
+    const withSt = Promise.all([base, st]).then(([b, s]) => this.withSt(b, s));
+    if (!this.gmgn.enabled) return withSt.then((b) => ({ ...b, gmgnStatus: { state: 'off' } }));
+    if (opts.gmgn === 'skip') return withSt.then((b) => ({ ...b, gmgnStatus: { state: 'skipped' } }));
+    return Promise.all([withSt, this.gmgnFor(mint, opts)]).then(([b, g]) => this.withGmgn(b, g));
+  }
+
+  /** Solana Tracker holder data for a token, fetched only if it's due for this reason (else the last data). */
+  stFor(mint: string, reason: StReason): Promise<StResult> {
+    return this.st.fetch(mint, reason);
+  }
+
+  /** A token's risk with Solana Tracker merged in (percentages: the higher wins), or why it's missing. */
+  withSt(b: TokenRisk, s: StResult | undefined): TokenRisk {
+    if (!this.st.enabled) return { ...b, stStatus: { state: 'off' } };
+    if (!s) return { ...b, stStatus: { state: 'none' } };
+    if (!s.ok) return { ...b, stStatus: { state: s.paused ? 'paused' : 'missing', message: s.message } };
+    const higher = (a?: number, c?: number) => (a === undefined ? c : c === undefined ? a : Math.max(a, c));
+    const r = s.risk;
+    return {
+      ...b,
+      bundlersPct: higher(b.bundlersPct, r.bundlersPct),
+      snipersPct: higher(b.snipersPct, r.snipersPct),
+      insidersPct: higher(b.insidersPct, r.insidersPct),
+      devPct: higher(b.devPct, r.devPct),
+      sources: [...b.sources.filter((x) => x !== 'Solana Tracker'), 'Solana Tracker'],
+      flags: [...b.flags, ...(r.flags ?? [])],
+      errors: [...b.errors, ...(r.errors ?? [])],
+      stStatus: { state: 'ok', at: s.at },
+    };
   }
 
   /** GMGN for one token (queued at the given priority), from the cache when it's fresh. */
