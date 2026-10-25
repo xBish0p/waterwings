@@ -39,6 +39,10 @@ export interface SidedInputs {
   fadeMin?: number;
   /** SL placed this % under the range bottom (default 5). */
   slBufferPct?: number;
+  /** Noise for the SL's floor, when it's measured differently from the paths' (calmer, gap-scaled); default sigmaPerMin. */
+  slSigmaPerMin?: number;
+  /** How that noise was measured, for the SL's explanation. */
+  slNoiseWindow?: string;
   /** The SL is set in HawkFi: paths that reach it close there (default true). */
   slExit?: boolean;
 }
@@ -188,7 +192,7 @@ export function sidedPlan(i: SidedInputs): SidedPlan | undefined {
   const maxPnl: number[] = [];
   const holds: number[] = [];
   const lnBottom = Math.log(bottom);
-  const sl = suggestedSl(bottom, i.sigmaPerMin, i.slBufferPct ?? 5);
+  const sl = suggestedSl(bottom, i.slSigmaPerMin ?? i.sigmaPerMin, i.slBufferPct ?? 5, i.slNoiseWindow);
   const lnSl = Math.log(sl.ratio);
   const slExit = i.slExit ?? true;
   for (let p = 0; p < paths; p++) {

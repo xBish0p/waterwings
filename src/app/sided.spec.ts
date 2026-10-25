@@ -170,4 +170,12 @@ describe('headline numbers', () => {
     const t = peakTp({ bins, binStep: 100, volumeSolPerMin: 1, lpFeePct: 1, sigmaPerMin: 0.01, paths: 400 })!;
     expect(t.tpPriceRatio).toBeGreaterThan(1);
   });
+
+  it('can floor the SL with a calmer noise than the paths use', () => {
+    const base = { depositSol: 1, bins: 30, binStep: 100, binLiquiditySol: new Array(30).fill(5), volumeSolPerMin: 1, lpFeePct: 1, sigmaPerMin: 0.05, horizonMin: 60, paths: 200 };
+    const spiky = sidedPlan(base)!;
+    const calm = sidedPlan({ ...base, slSigmaPerMin: 0.005, slNoiseWindow: "the median hour's (last 6h)" })!;
+    expect(calm.slPriceRatio).toBeGreaterThan(spiky.slPriceRatio);
+    expect(calm.slBasis).toContain('range bottom');
+  });
 });

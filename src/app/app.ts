@@ -1013,6 +1013,8 @@ export class App {
     // How Corey opens: SOL only, spread over N bins just below the price.
     let sided: SidedPlan | undefined;
     let sidedNote: string | undefined;
+    // Calmer, gap-scaled noise (median hour of the last 6) for the SL floor and the range suggestion.
+    const calm = pace ? calmVolatilityPerMin(pace.candles, pace.resolutionSec, 6) : undefined;
     let peak: PeakTp | undefined;
     let planShares: number[] | undefined;
     let planWeights: number[] | undefined;
@@ -1052,6 +1054,8 @@ export class App {
           sigmaPerMin: volatilityPerMin(lastHour, pace.resolutionSec) ?? 0,
           horizonMin: this.settings.thresholds().tpHorizonHours * 60,
           slBufferPct: this.settings.thresholds().slBufferPct,
+          // The SL's noise floor: the median hour of the last 6, gaps scaled (as on the cards).
+          ...(calm ? { slSigmaPerMin: calm.sigma, slNoiseWindow: `the median hour's (last ${calm.hours}h)` } : {}),
           slExit: this.settings.thresholds().assumeSl > 0,
           // SL support: the nearer of the chart's swing-low support and the nearest Fib/ATH level below.
           ...nearerSupport(levels, a.outlook?.refs?.below),
@@ -1149,7 +1153,6 @@ export class App {
     const mcap = risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
     // Fast drops vs the planned range over the last hour: shown, not part of the call yet.
     // Suggested range width for the Quick window and the planned hold (display and log only).
-    const calm = pace ? calmVolatilityPerMin(pace.candles, pace.resolutionSec, 6) : undefined;
     const holdMin = this.settings.thresholds().plannedHoldHours * 60;
     const ranges = calm
       ? { quick: suggestRange(calm.sigma, p.binStep, 20), hold: suggestRange(calm.sigma, p.binStep, holdMin), planStay: sided ? stayProb(sided.rangeDropPct, calm.sigma, holdMin) : undefined, holdMin }
