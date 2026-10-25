@@ -1,3 +1,4 @@
+import { RangeSuggestion, stayProb, suggestRange } from './range-suggest';
 import { RangeBar, rangeBar } from './range-bar';
 import { StService } from './st.service';
 import { ST_PAUSE_SHARE, asOf } from './st-budget';
@@ -1147,8 +1148,14 @@ export class App {
     const v = calls.best;
     const mcap = risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
     // Fast drops vs the planned range over the last hour: shown, not part of the call yet.
+    // Suggested range width for the Quick window and the planned hold (display and log only).
+    const calm = pace ? calmVolatilityPerMin(pace.candles, pace.resolutionSec, 6) : undefined;
+    const holdMin = this.settings.thresholds().plannedHoldHours * 60;
+    const ranges = calm
+      ? { quick: suggestRange(calm.sigma, p.binStep, 20), hold: suggestRange(calm.sigma, p.binStep, holdMin), planStay: sided ? stayProb(sided.rangeDropPct, calm.sigma, holdMin) : undefined, holdMin }
+      : undefined;
     const drops = pace ? entryDrops(pace.candles, plannedWidth(Math.max(1, Math.round(this.checkBins || 60)), p.binStep)) : undefined;
-    const result = { a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, drops, gmgn, gmgnRetry: opts.gmgnRetry };
+    const result = { a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, drops, gmgn, gmgnRetry: opts.gmgnRetry, ranges };
     if (!opts.silent) {
       this.checkResult.set(result);
       this.showLog(p.address, this.tokenMint(p));
@@ -1170,8 +1177,9 @@ export class App {
           mcap,
           source: opts.source,
           ting: opts.ting,
+          suggestedRange: ranges?.hold,
         }
-      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source, ting: opts.ting };
+      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source, ting: opts.ting, suggestedRange: ranges?.hold };
     const checkPos =
       checkPlan?.shares && checkPlan.weights && pool
         ? posModel(
@@ -2055,7 +2063,7 @@ export class App {
 }
 
 /** What the Pool check result view shows. */
-type CheckResult = { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean };
+type CheckResult = { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean; ranges?: { quick?: RangeSuggestion; hold?: RangeSuggestion; planStay?: number; holdMin: number } };
 
 type BaseColor = 'stone' | 'slate' | 'zinc' | 'neutral' | 'gray';
 

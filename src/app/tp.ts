@@ -68,15 +68,34 @@ export function volatilityPerMin(candles: VolumePace['candles'], resolutionSec: 
 }
 
 /**
+ * Per-minute noise that respects gaps: sources skip intervals with no trades, so each move is
+ * scaled by the real time it took (a 5-minute gap's move counts as 5 minutes of noise, not one).
+ */
+export function gapVolatilityPerMin(candles: VolumePace['candles'], resolutionSec: number): number | undefined {
+  const cs = candles.filter((c) => !!c.close && c.close > 0);
+  if (cs.length < 5) return undefined;
+  const r: number[] = [];
+  const g: number[] = [];
+  for (let i = 1; i < cs.length; i++) {
+    r.push(Math.log(cs[i].close! / cs[i - 1].close!));
+    g.push(Math.max(1, (cs[i].t - cs[i - 1].t) / resolutionSec) * (resolutionSec / 60));
+  }
+  const mu = r.reduce((s, x) => s + x, 0) / g.reduce((s, x) => s + x, 0);
+  const v = r.reduce((s, x, i) => s + (x - mu * g[i]) ** 2 / g[i], 0) / Math.max(1, r.length - 1);
+  return Math.sqrt(v);
+}
+
+/**
  * Calmer price noise for the SL: the median of each hour's noise over the last `hours` hours (or
- * as many as the history has), so one spike hour doesn't set the stop on its own.
+ * as many as the history has), so one spike hour doesn't set the stop on its own. Gaps between
+ * candles are scaled by their real length (gapVolatilityPerMin).
  */
 export function calmVolatilityPerMin(candles: VolumePace['candles'], resolutionSec: number, hours = 6): { sigma: number; hours: number } | undefined {
   if (!candles.length) return undefined;
   const end = candles[candles.length - 1].t + resolutionSec;
   const perHour: number[] = [];
   for (let h = 0; h < hours; h++) {
-    const s = volatilityPerMin(candles.filter((c) => c.t >= end - (h + 1) * 3600 && c.t < end - h * 3600), resolutionSec);
+    const s = gapVolatilityPerMin(candles.filter((c) => c.t >= end - (h + 1) * 3600 && c.t < end - h * 3600), resolutionSec);
     if (s !== undefined) perHour.push(s);
   }
   if (!perHour.length) return undefined;

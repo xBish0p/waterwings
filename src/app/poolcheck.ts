@@ -349,6 +349,8 @@ export interface CheckPlan {
   mcap?: number;
   /** Where the check came from: run by hand, or automatically from a Ting alert. */
   source?: 'ting';
+  /** Suggested range for the planned hold (range-suggest.ts), logged to score later: did price stay inside? */
+  suggestedRange?: import('./range-suggest').RangeSuggestion;
   /** Ting checks: the alert's token stats (log only, not part of the score). */
   ting?: import('./ting-fields').TingStats;
 }

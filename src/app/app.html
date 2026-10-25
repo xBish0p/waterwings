@@ -620,7 +620,7 @@
           <span class="font-mono text-sm tabular-nums">{{ sl.positionPct | number: '1.0-0' }}%</span>
           @if (sl.winBackH !== undefined) { <span class="text-xs" [class.text-watch]="sl.tooVolatile" [class.text-muted-foreground]="!sl.tooVolatile" title="Hours of fees to win back that loss, at the pool's current fee rate over its TVL">fees win back ~{{ hoursText(sl.winBackH) }}</span> }
           @else { <span class="text-xs text-watch" title="No fee rate to win it back with">no fees to win back</span> }
-          @if (sl.tooVolatile) { <span class="text-xs text-watch" [title]="'Fees would not win back the loss at this SL within your planned hold of ' + settings.thresholds().plannedHoldHours + 'h'">too volatile for an hours-long hold</span> }
+          @if (sl.tooVolatile) { <span class="text-xs text-watch" [title]="'If this SL is hit, fees would not win the loss back within your planned hold of ' + settings.thresholds().plannedHoldHours + 'h. Swings inside your range are fine; this is about the stop.'">SL loss outlasts your {{ settings.thresholds().plannedHoldHours }}h hold</span> }
         } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
       </span>
     </ng-template>
@@ -986,6 +986,19 @@
             <details class="px-3 py-2">
               <summary class="cursor-pointer select-none font-medium">Range and HawkFi plan</summary>
               <div class="mt-2 flex flex-col gap-2">
+                @if (cr.ranges; as rs) {
+                  @if (rs.hold; as rh) {
+                    <!-- Swings inside the range are fees; the range only needs to be wide enough that price doesn't leave the bottom. -->
+                    <p title="Narrowest range that keeps price inside for the hold in about 4 of 5 cases, from the recent price noise (median hour of the last 6, gaps scaled). Log only: not part of the score.">
+                      <span class="text-muted-foreground">Suggested range:</span>
+                      <span class="font-mono">{{ rh.bins }} bins ({{ -rh.dropPct | number: '1.0-0' }}%)</span> for a {{ mins(rs.holdMin) }} hold
+                      @if (rs.quick; as rq) { · <span class="font-mono">{{ rq.bins }} bins ({{ -rq.dropPct | number: '1.0-0' }}%)</span> for 20 min }
+                      · keeps price in range about {{ rh.pStay * 100 | number: '1.0-0' }}% of the time.
+                      @if (rs.planStay !== undefined) { Your {{ sd.bins }}-bin plan: about {{ rs.planStay * 100 | number: '1.0-0' }}% for {{ mins(rs.holdMin) }}. }
+                    </p>
+                    <p class="text-xs text-muted-foreground">Wider spreads your SOL thinner per bin (less fee per trade) but leaves the range less often; narrower earns more per trade while price stays in, and leaves sooner (with HawkFi, leaving means a rebalance, about 0.1% each). Swings inside the range are fees.</p>
+                  }
+                }
                 <p><span class="text-muted-foreground">For HawkFi:</span> {{ sol(sd.depositSol) }} over {{ sd.bins }} bins below price, {{ checkShape }}.
                   @if (cr.peak; as pt) { TP +{{ pt.tpGainPct | number: '1.1-1' }}% (≈ +{{ sol(pt.tpGainSol) }}, {{ usd(pt.tpGainSol * cr.solUsd) }}), cautious +{{ pt.medianGainPct | number: '1.1-1' }}%. }
                   SL {{ sd.slPct | number: '1.1-1' }}% (≈ {{ sol((sd.depositSol * sd.slPct) / 100) }}).</p>
