@@ -67,6 +67,24 @@ export function volatilityPerMin(candles: VolumePace['candles'], resolutionSec: 
   return sd / Math.sqrt(resolutionSec / 60);
 }
 
+/**
+ * Calmer price noise for the SL: the median of each hour's noise over the last `hours` hours (or
+ * as many as the history has), so one spike hour doesn't set the stop on its own.
+ */
+export function calmVolatilityPerMin(candles: VolumePace['candles'], resolutionSec: number, hours = 6): { sigma: number; hours: number } | undefined {
+  if (!candles.length) return undefined;
+  const end = candles[candles.length - 1].t + resolutionSec;
+  const perHour: number[] = [];
+  for (let h = 0; h < hours; h++) {
+    const s = volatilityPerMin(candles.filter((c) => c.t >= end - (h + 1) * 3600 && c.t < end - h * 3600), resolutionSec);
+    if (s !== undefined) perHour.push(s);
+  }
+  if (!perHour.length) return undefined;
+  perHour.sort((a, b) => a - b);
+  const m = perHour.length >> 1;
+  return { sigma: perHour.length % 2 ? perHour[m] : (perHour[m - 1] + perHour[m]) / 2, hours: perHour.length };
+}
+
 /** Fees earned from now to `t` minutes, as multiples of the current per-minute rate. */
 function feeMinutes(t: number, halfLifeMin?: number): number {
   return halfLifeMin ? (halfLifeMin / LN2) * (1 - Math.exp((-LN2 * t) / halfLifeMin)) : t;

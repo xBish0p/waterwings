@@ -48,13 +48,33 @@ export interface SidedInputs {
  * inside it), and never closer than two standard deviations of an hour's price noise, so normal
  * wicks don't trigger it.
  */
-export function suggestedSl(bottomRatio: number, sigmaPerMin: number, bufferPct = 5): { ratio: number; basis: string } {
+export function suggestedSl(bottomRatio: number, sigmaPerMin: number, bufferPct = 5, noiseWindow = "an hour's"): SlSuggestion {
   const fromRange = bottomRatio * (1 - bufferPct / 100);
   const noise = sigmaPerMin > 0 ? Math.exp(-2 * sigmaPerMin * Math.sqrt(60)) : 1;
+  const pct = (r: number) => `${((1 - r) * 100).toFixed(0)}%`;
   if (noise < fromRange) {
-    return { ratio: noise, basis: `${((1 - noise) * 100).toFixed(0)}% below today: two standard deviations of an hour's price noise, which is wider than ${bufferPct}% under the range bottom` };
+    return { ratio: noise, rule: 'noise', bufferRatio: fromRange, noiseRatio: noise, basis: `${pct(noise)} below today: two standard deviations of ${noiseWindow} price noise, wider than ${bufferPct}% under the range bottom (${pct(fromRange)} below today)` };
   }
-  return { ratio: fromRange, basis: `${bufferPct}% under the range bottom (${((1 - bottomRatio) * 100).toFixed(0)}% below today)` };
+  return { ratio: fromRange, rule: 'buffer', bufferRatio: fromRange, noiseRatio: noise, basis: `${bufferPct}% under the range bottom (${pct(fromRange)} below today), wider than the price noise (${pct(noise)})` };
+}
+
+export interface SlSuggestion {
+  /** SL price as a multiple of today's price. */
+  ratio: number;
+  basis: string;
+  /** Which rule set it: the buffer under the range bottom, or the price noise (the wider wins). */
+  rule: 'buffer' | 'noise';
+  bufferRatio: number;
+  noiseRatio: number;
+}
+
+/**
+ * Hours of fees to win back the position's loss at the SL, at a fee rate in % of the position's
+ * value per hour. Undefined when there are no fees to speak of.
+ */
+export function winBackHours(positionPctAtSl: number, feePctPerHour: number): number | undefined {
+  if (!(feePctPerHour > 0)) return undefined;
+  return Math.max(0, -positionPctAtSl) / feePctPerHour;
 }
 
 export interface SidedPlan {

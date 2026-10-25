@@ -64,6 +64,8 @@ export interface Thresholds {
   minAlertAgeMin: number;
   /** GMGN plan rate limit, requests per second = burst: 5 Free, 20 Plus, 50 Pro. */
   gmgnPlan: number;
+  /** How long you plan to hold a position, hours: an SL that fees can't win back within it is flagged. */
+  plannedHoldHours: number;
   /** Solana Tracker credits per billing period; calls pause at 80% of it. */
   stBudget: number;
   /** Day of the month the Solana Tracker credits renew (1-31). */
@@ -120,6 +122,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   minAlertAgeMin: 30,
   gmgnPlan: 5,
   stBudget: 2500,
+  plannedHoldHours: 4,
   stRenewDay: 1,
   rerangeMarginPct: 2,
   rugScoreClose: 60,

@@ -578,21 +578,22 @@
       @if (row?.range; as rg) {
         @let inRange = rg.lowPct <= 0 && rg.highPct >= 0;
         @let bar = rangeBar(rg, row?.sl?.pricePct);
+        <!-- The bar fits the range and the price; an SL far below gets an arrow at the left edge instead of squeezing the range. -->
         <span class="relative my-1 h-1.5 rounded-full bg-muted" [title]="'Range ' + (rg.lowPct | number: '1.0-0') + '% to +' + (rg.highPct | number: '1.0-0') + '% from the price'">
           <i class="absolute top-0 block h-1.5 rounded-full opacity-60" [class.bg-hold]="inRange" [class.bg-close]="!inRange" [style.left.%]="bar.lo" [style.width.%]="bar.hi - bar.lo"></i>
           @if (bar.sl !== undefined) { <i class="absolute -top-[3px] block h-3 w-0.5 bg-close" [style.left.%]="bar.sl" [title]="'SL ' + (row!.sl!.pricePct | number: '1.0-0') + '%'"></i> }
+          @if (bar.slOff) { <i class="absolute -left-1 -top-[5px] block text-[10px] not-italic leading-none text-close" [title]="'SL ' + (row!.sl!.pricePct | number: '1.0-0') + '%, off the left of this scale'">◂</i> }
           <i class="absolute -top-1 block h-3.5 w-1 -translate-x-1/2 rounded-full bg-foreground" [style.left.%]="bar.price" title="Price now"></i>
         </span>
-        <span class="flex justify-between gap-2 font-mono text-xs text-muted-foreground">
-          @if (inRange) {
-            <span title="To the bottom edge">{{ rg.lowPct | number: '1.0-0' }}%</span>
-            @if (row?.sl; as sl) { <span class="whitespace-nowrap text-close">SL {{ sl.pricePct | number: '1.0-0' }}%</span> }
-            <span title="To the top edge">+{{ rg.highPct | number: '1.0-0' }}%</span>
-          } @else {
-            <span class="truncate text-close" [title]="'Price ' + (rg.highPct < 0 ? 'above' : 'below') + ' the range'">{{ rg.lowPct > 0 ? '+' : '' }}{{ (rg.highPct < 0 ? rg.highPct : rg.lowPct) | number: '1.0-0' }}% to re-enter</span>
-            @if (row?.sl; as sl) { <span class="whitespace-nowrap text-close">SL {{ sl.pricePct | number: '1.0-0' }}%</span> }
+        <!-- Each label sits under its own mark. -->
+        <span class="relative h-4 font-mono text-xs text-muted-foreground">
+          @for (l of bar.labels; track l.kind) {
+            <span class="absolute whitespace-nowrap" [class.-translate-x-1/2]="l.align === 'center'" [class.-translate-x-full]="l.align === 'right'" [class.text-close]="l.kind === 'sl' || !inRange" [style.left.%]="l.at" [title]="l.title">{{ l.text }}</span>
           }
         </span>
+        @if (row?.sl; as sl) {
+          @if (!bar.slLabeled) { <span class="font-mono text-xs text-close" [title]="sl.basis">SL {{ sl.pricePct | number: '1.0-0' }}%@if (bar.slOff) { (below this scale) }</span> }
+        }
       } @else {
         <span class="text-xs text-muted-foreground">–</span>
       }
@@ -602,6 +603,7 @@
         <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">SL (price)</span>
         @if (row?.sl; as sl) {
           <span class="font-mono text-sm tabular-nums">{{ sl.pricePct | number: '1.0-0' }}%</span>
+          <span class="text-xs text-muted-foreground" [title]="'Range rule ' + (sl.bufferPct | number: '1.0-0') + '%, noise rule ' + (sl.noisePct | number: '1.0-0') + '%: the wider wins. ' + sl.basis">{{ sl.rule === 'noise' ? 'noise' : 'range' }} rule · other {{ (sl.rule === 'noise' ? sl.bufferPct : sl.noisePct) | number: '1.0-0' }}%</span>
           @if (sl.mcap !== undefined) { <span class="font-mono text-xs text-muted-foreground">MC {{ usdShort(sl.mcap) }}</span> }
         } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
       </span>
@@ -609,7 +611,12 @@
     <ng-template #statSlPosition let-raw let-row="row">
       <span class="flex flex-col" title="Your position's value change if the SL is hit, before fees">
         <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">At SL</span>
-        @if (row?.sl; as sl) { <span class="font-mono text-sm tabular-nums">{{ sl.positionPct | number: '1.0-0' }}%</span><span class="text-xs text-muted-foreground">position</span> } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
+        @if (row?.sl; as sl) {
+          <span class="font-mono text-sm tabular-nums">{{ sl.positionPct | number: '1.0-0' }}%</span>
+          @if (sl.winBackH !== undefined) { <span class="text-xs" [class.text-watch]="sl.tooVolatile" [class.text-muted-foreground]="!sl.tooVolatile" title="Hours of fees to win back that loss, at the pool's current fee rate over its TVL">fees win back ~{{ hoursText(sl.winBackH) }}</span> }
+          @else { <span class="text-xs text-watch" title="No fee rate to win it back with">no fees to win back</span> }
+          @if (sl.tooVolatile) { <span class="text-xs text-watch" [title]="'Fees would not win back the loss at this SL within your planned hold of ' + settings.thresholds().plannedHoldHours + 'h'">too volatile for an hours-long hold</span> }
+        } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
       </span>
     </ng-template>
     <ng-template #statPoolAge let-raw>

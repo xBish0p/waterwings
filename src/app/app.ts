@@ -1,3 +1,4 @@
+import { RangeBar, rangeBar } from './range-bar';
 import { StService } from './st.service';
 import { ST_PAUSE_SHARE, asOf } from './st-budget';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
@@ -44,9 +45,9 @@ import { HoldersService } from './holders.service';
 import { SolPrice } from './sol-price';
 import { GROUP_LABEL } from './exitwatch';
 import { busyHourAhead, sessionName, withNormal } from './rhythm';
-import { PeakTp, PositionBin, Shape, SidedPlan, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, suggestedSl, binsValue } from './sided';
+import { PeakTp, PositionBin, Shape, SidedPlan, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, suggestedSl, binsValue, winBackHours } from './sided';
 import { trendPctPerHour } from './recovery';
-import { fitDecay, volatilityPerMin } from './tp';
+import { calmVolatilityPerMin, fitDecay, volatilityPerMin } from './tp';
 
 interface WalletError {
   wallet: TrackedWallet;
@@ -222,12 +223,8 @@ export class App {
    * Places the range bar's parts as % of its width: the range, the price (0%) and the SL, on a
    * scale that fits all three with a little room at each end.
    */
-  protected rangeBar(rg: { lowPct: number; highPct: number }, slPct?: number): { lo: number; hi: number; price: number; sl?: number } {
-    const min = Math.min(rg.lowPct, slPct ?? rg.lowPct, 0);
-    const max = Math.max(rg.highPct, 0);
-    const pad = Math.max((max - min) * 0.06, 0.5);
-    const at = (x: number) => ((x - min + pad) / (max - min + 2 * pad)) * 100;
-    return { lo: at(rg.lowPct), hi: at(rg.highPct), price: at(0), sl: slPct === undefined ? undefined : at(slPct) };
+  protected rangeBar(rg: { lowPct: number; highPct: number }, slPct?: number): RangeBar {
+    return rangeBar(rg, slPct);
   }
 
   /**
@@ -589,6 +586,7 @@ export class App {
     { key: 'exitCoordWallets', label: 'Cluster / sniper selling means Close from', unit: 'wallets in 10 min' },
     { key: 'exitCoordPct', label: '...or when they sell', unit: '% of their bag in 10 min' },
     { key: 'slBufferPct', label: 'Suggested SL sits under the range bottom by', unit: '%' },
+    { key: 'plannedHoldHours', label: 'Planned hold (flag an SL fees can’t win back within it)', unit: 'hours' },
     { key: 'assumeSl', label: 'I set stop-losses in HawkFi (1 = yes, 0 = no)', unit: '' },
     { key: 'shapeSwitchCostPct', label: 'Switching a position’s shape costs about', unit: '% (close + reopen)' },
     { key: 'holdMinPProfit', label: 'Hold (1–4h) Open needs a chance of profit of', unit: '%' },
@@ -616,7 +614,7 @@ export class App {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
       { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'interestingVolumePerMin'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct'] },
-      { title: 'Exit: SL and sell-offs', keys: ['slBufferPct', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
+      { title: 'Exit: SL and sell-offs', keys: ['slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
     ];
     const listed = new Set(groups.flatMap((g) => g.keys));
@@ -821,16 +819,27 @@ export class App {
           const lastHour = pace.candles.filter((c) => c.t > pace.candles[pace.candles.length - 1].t - 3600);
           const fit = fitDecay(pace.candles, pace.resolutionSec, pace.windows?.decayMin ?? 60);
           // SL under the bottom of the position's current range (HawkFi: wherever it has moved to).
+          // Its noise floor uses the median hour of the last 6, so one spike hour doesn't widen it.
           const sigma = volatilityPerMin(lastHour, pace.resolutionSec) ?? 0;
+          const calm = calmVolatilityPerMin(pace.candles, pace.resolutionSec, 6);
           const bottom = Math.min(...bins.map((b) => b.ratio)) / Math.sqrt(step);
-          const slSug = suggestedSl(Math.min(1, bottom), sigma, t.slBufferPct);
+          const slSug = suggestedSl(Math.min(1, bottom), calm?.sigma ?? sigma, t.slBufferPct, calm ? `the median hour's (last ${calm.hours}h)` : "an hour's");
           const v0 = binsValue(1, bins);
           const mcap = [h.tokenXMint, h.tokenYMint].map((m) => this.raw?.risks.get(m)?.mcapUsd).find((x) => x !== undefined);
+          const positionPct = v0 > 0 ? ((binsValue(slSug.ratio, bins) - v0) / v0) * 100 : 0;
+          // Fee rate now, as % of value per hour: this pool's fees at the current volume over its TVL.
+          const feePctPerHour = pool.tvl > 0 ? (((fit?.nowPerMin ?? pace.recentPerMin) * 60 * pool.lpFeePct) / 100 / pool.tvl) * 100 : 0;
+          const winBackH = winBackHours(positionPct, feePctPerHour);
           const sl = {
             pricePct: (slSug.ratio - 1) * 100,
-            positionPct: v0 > 0 ? ((binsValue(slSug.ratio, bins) - v0) / v0) * 100 : 0,
+            positionPct,
             mcap: mcap !== undefined ? mcap * slSug.ratio : undefined,
             basis: slSug.basis,
+            rule: slSug.rule,
+            bufferPct: (slSug.bufferRatio - 1) * 100,
+            noisePct: (slSug.noiseRatio - 1) * 100,
+            winBackH,
+            tooVolatile: winBackH === undefined || winBackH > t.plannedHoldHours,
           };
           // Shape: what it is now, and how each shape would do over this range and value.
           const cls = classifyShape(bins.map((b) => b.liquiditySol), bins.map((b) => b.ratio), h.binStep);
@@ -1927,6 +1936,10 @@ export class App {
   });
   private readonly runStarts = new Map<string, number>();
 
+  /** "40m", "3h", "2d" for a duration in hours. */
+  protected hoursText(h: number): string {
+    return h < 1 ? `${Math.max(1, Math.round(h * 60))}m` : h < 48 ? `${Math.round(h)}h` : h <= 30 * 24 ? `${Math.round(h / 24)}d` : 'over a month';
+  }
   protected age(ms: number | undefined): string {
     if (ms === undefined) return '';
     const m = Math.max(0, Math.floor((this.clock() - ms) / 60_000));
@@ -2067,7 +2080,7 @@ interface TpRow {
   /** Modelled as HawkFi re-centring on the price. */
   follows?: boolean;
   /** Suggested SL under the range bottom: price move from now, the position's value change there (before fees), MC. */
-  sl?: { pricePct: number; positionPct: number; mcap?: number; basis: string };
+  sl?: { pricePct: number; positionPct: number; mcap?: number; basis: string; rule: 'buffer' | 'noise'; bufferPct: number; noisePct: number; winBackH?: number; tooVolatile: boolean };
   shapeReport?: ShapeReport;
   /** The position's range edges as % from today's price (negative = below). */
   range?: { lowPct: number; highPct: number };

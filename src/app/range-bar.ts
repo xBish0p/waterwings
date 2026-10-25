@@ -1,0 +1,54 @@
+/** Layout of a card's range bar: positions as % of its width, and a label under each mark. */
+export interface RangeBar {
+  lo: number;
+  hi: number;
+  price: number;
+  /** SL tick, when it fits the scale. */
+  sl?: number;
+  /** The SL is below the scale: an arrow at the left edge. */
+  slOff: boolean;
+  /** The SL has its own label under the bar (otherwise it goes on a line of its own). */
+  slLabeled: boolean;
+  labels: { kind: 'low' | 'high' | 'sl' | 'reenter'; at: number; align: 'left' | 'center' | 'right'; text: string; title: string }[];
+}
+
+/** How far below the range bottom (in range widths) the SL can be and still share the scale. */
+const SL_ON_SCALE_WIDTHS = 0.5;
+/** Labels closer than this (% of the bar) would overlap. */
+const MIN_GAP = 22;
+
+const signed = (x: number) => `${x > 0 ? '+' : ''}${Math.round(x)}%`;
+
+/**
+ * The bar fits the range and the price. The SL shares the scale only when it's within half a range
+ * width under the bottom; further out, it would squeeze the range, so it's drawn as an arrow at the
+ * left edge and named on its own line.
+ */
+export function rangeBar(rg: { lowPct: number; highPct: number }, slPct?: number): RangeBar {
+  const width = Math.max(rg.highPct - rg.lowPct, 1);
+  const slOnScale = slPct !== undefined && slPct >= rg.lowPct - width * SL_ON_SCALE_WIDTHS;
+  const min = Math.min(rg.lowPct, slOnScale ? slPct! : rg.lowPct, 0);
+  const max = Math.max(rg.highPct, 0);
+  const pad = Math.max((max - min) * 0.06, 0.5);
+  const at = (x: number) => ((x - min + pad) / (max - min + 2 * pad)) * 100;
+  const align = (p: number): 'left' | 'center' | 'right' => (p < 12 ? 'left' : p > 88 ? 'right' : 'center');
+  const inRange = rg.lowPct <= 0 && rg.highPct >= 0;
+  const labels: RangeBar['labels'] = [];
+  if (inRange) {
+    labels.push({ kind: 'low', at: at(rg.lowPct), align: align(at(rg.lowPct)), text: signed(rg.lowPct), title: 'To the bottom edge' });
+    labels.push({ kind: 'high', at: at(rg.highPct), align: align(at(rg.highPct)), text: signed(rg.highPct), title: 'To the top edge' });
+  } else {
+    const edge = rg.highPct < 0 ? rg.highPct : rg.lowPct;
+    labels.push({ kind: 'reenter', at: at(edge), align: align(at(edge)), text: `${signed(edge)} to re-enter`, title: `Price ${rg.highPct < 0 ? 'above' : 'below'} the range` });
+  }
+  let slLabeled = false;
+  if (slOnScale) {
+    const p = at(slPct!);
+    // Its own label only when it won't run into another one (the long re-enter label always would).
+    if (inRange && labels.every((l) => Math.abs(l.at - p) >= MIN_GAP)) {
+      labels.push({ kind: 'sl', at: p, align: align(p), text: `SL ${signed(slPct!)}`, title: 'Suggested stop-loss' });
+      slLabeled = true;
+    }
+  }
+  return { lo: at(rg.lowPct), hi: at(rg.highPct), price: at(0), sl: slOnScale ? at(slPct!) : undefined, slOff: slPct !== undefined && !slOnScale, slLabeled: slPct === undefined || slLabeled, labels };
+}
