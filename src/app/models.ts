@@ -65,8 +65,9 @@ export interface Thresholds {
   /** GMGN plan rate limit, requests per second = burst: 5 Free, 20 Plus, 50 Pro. */
   gmgnPlan: number;
   /**
-   * Live volume alerts: 0 = fixed ratios on 1m candles (last 5 min vs 30 min), 1 = sliding horizon
-   * (candle size grows with time held) against each pool's own normal drift, with the price trend.
+   * Volume judgement for live alerts and card verdicts: 0 = the old fixed windows (1m, a few minutes
+   * vs 30), 1 = sliding horizon (candle size grows with time held) against each pool's own normal
+   * drift, with the price trend.
    */
   horizonAlerts: number;
   /** How long you plan to hold a position, hours: an SL that fees can't win back within it is flagged. */

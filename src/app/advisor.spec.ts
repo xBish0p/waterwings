@@ -158,3 +158,37 @@ describe('poolAge', () => {
     expect(poolAge(undefined, now)).toBeUndefined();
   });
 });
+
+describe('card volume on the sliding horizon', () => {
+  const now = 1_000_000_000_000;
+  const band = { band: 4 as const, resolutionSec: 3600, recentMin: 180, baselineMin: 7200, label: '1h' };
+  const hz = (z: number, streak: number, trend: 'up' | 'down' = 'up') => ({ band, drift: { z, ratio: 0.36, pctile: 0.05, n: 117, recentVolume: 1, medianVolume: 1 }, trend: { dir: trend, aboveEma: trend === 'up' }, quietStreak: streak });
+  // Fast-fading pool by the old windows: last 30m at 10% of the 4h pace.
+  const fading = pool(100, 8000);
+  const old = holding({ openedAt: now - 3 * 86_400_000 });
+
+  it('calls a quiet but normal multi-day pool Hold, where the old windows said Watch', () => {
+    expect(assess(old, fading, [], DEFAULT_THRESHOLDS, undefined, now).verdict).toBe('Watch');
+    const a = assess(old, fading, [], DEFAULT_THRESHOLDS, undefined, now, undefined, undefined, undefined, undefined, undefined, undefined, hz(-1.8, 0));
+    expect(a.verdict).toBe('Hold');
+    expect(a.reasons.find((r) => r.criterion === 'Volume')!.text).toContain('Volume normal for this pool');
+  });
+
+  it('calls a fresh quiet spell quiet, not normal, until it lasts', () => {
+    const a = assess(old, fading, [], DEFAULT_THRESHOLDS, undefined, now, undefined, undefined, undefined, undefined, undefined, undefined, hz(-3.5, 1));
+    expect(a.verdict).toBe('Hold');
+    expect(a.reasons.find((r) => r.criterion === 'Volume')!.text).toContain('Volume quiet');
+  });
+
+  it('says Watch once a quiet spell outside the pool’s normal lasts 2 bars', () => {
+    const a = assess(old, fading, [], DEFAULT_THRESHOLDS, undefined, now, undefined, undefined, undefined, undefined, undefined, undefined, hz(-2.5, 2));
+    expect(a.verdict).toBe('Watch');
+    expect(a.reasons[0].text).toContain('Volume is fading');
+  });
+
+  it('keeps the old windows for positions under 30 minutes', () => {
+    const young = holding({ openedAt: now - 10 * 60_000 });
+    const a = assess(young, fading, [], DEFAULT_THRESHOLDS, undefined, now, undefined, undefined, undefined, undefined, undefined, undefined, hz(-1, 0));
+    expect(a.reasons.find((r) => r.criterion === 'Volume')!.text).not.toContain('normal for this pool');
+  });
+});

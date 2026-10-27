@@ -1,3 +1,4 @@
+import { LEAVING_Z, QUIET_BARS, QUIET_Z, horizonWhere } from './monitor';
 import { projectTp } from './tp';
 import { recoveryOutlook } from './recovery';
 import { Model } from './learn';
@@ -26,6 +27,8 @@ export function assess(
   entry?: { model: Model; active: boolean },
   /** Market volume now vs normal for the hour (rhythm.ts), a learning input. */
   marketNow?: number,
+  /** Sliding horizon read for this position (horizon.ts): when given, volume is judged on it instead of the fixed windows. */
+  horizon?: import('./monitor').HorizonRead,
 ): Assessment {
   const tp =
     pool && pace
@@ -71,8 +74,11 @@ export function assess(
   });
   const tokenVolume = tokenVolumeOf(risks, pool, pace, t, now);
   const planned = holding.positions.length === 1 && holding.positions[0] === 'planned';
+  // Positions under minAlertAgeMin keep the fixed windows; older ones use the horizon when it's on.
+  const ageMin = (holding.runStart ?? holding.openedAt) !== undefined ? (now - (holding.runStart ?? holding.openedAt)!) / 60_000 : undefined;
+  const useHorizon = !planned && !!horizon && (ageMin === undefined || ageMin >= t.minAlertAgeMin);
   const reasons: Reason[] = [
-    ...volumeReasons(pool, pace, t, outlook, tokenVolume, planned),
+    ...(useHorizon ? horizonVolumeReasons(horizon!, outlook) : volumeReasons(pool, pace, t, outlook, tokenVolume, planned)),
     ...rangeReasons(holding, t, outOfRangeSince, now, outlook),
     ...feeReasons(holding, pool, t, now),
     ...poolReasons(pool),
@@ -330,6 +336,30 @@ function volumeReasons(
   }
   if (drop >= t.volumeFadeWatchPct) return [{ level: 'Watch', criterion: 'Volume', text: `Volume is fading: ${pct}.` }];
   return [];
+}
+
+/**
+ * Card volume reasons on the sliding horizon: this pool's own normal drift on the position's band,
+ * with the Supertrend / 20 EMA deciding how serious a quiet spell is (the live alerts' rule).
+ */
+export function horizonVolumeReasons(r: import('./monitor').HorizonRead, o?: RecoveryOutlook): Reason[] {
+  const d = r.drift;
+  const b = r.band;
+  if (!d) return [{ level: 'Hold', criterion: 'Volume', text: `Not enough ${b.label} history to judge this pool's normal volume yet.` }];
+  const where = horizonWhere(r);
+  const tr = r.trend;
+  const trendDown = !!tr && (tr.dir === 'down' || tr.aboveEma === false);
+  if (r.waiting) return [{ level: 'Hold', criterion: 'Volume', text: `Waiting for recovery: ${where}.` }];
+  if (d.z <= LEAVING_Z && r.quietStreak >= QUIET_BARS && trendDown) {
+    const confirm = confirmsDecline(o);
+    return confirm
+      ? [{ level: 'Close', criterion: 'Volume', text: `Volume is leaving: ${where}, with the trend down. Confirmed by: ${confirm}.` }]
+      : [{ level: 'Watch', criterion: 'Volume', text: `Volume is leaving: ${where}, with the trend down. Price and holders don't confirm a close yet.` }];
+  }
+  if (d.z <= QUIET_Z && r.quietStreak >= QUIET_BARS) return [{ level: 'Watch', criterion: 'Volume', text: `Volume is fading: ${where}.` }];
+  if (d.z <= QUIET_Z) return [{ level: 'Hold', criterion: 'Volume', text: `Volume quiet: ${where}; a Watch if it lasts ${QUIET_BARS} ${b.label} bars.` }];
+  if (d.z >= 2) return [{ level: 'Hold', criterion: 'Volume', text: `Volume is spiking: ${where}.` }];
+  return [{ level: 'Hold', criterion: 'Volume', text: `Volume normal for this pool: ${where}.` }];
 }
 
 function poolReasons(p: PoolStats | undefined): Reason[] {

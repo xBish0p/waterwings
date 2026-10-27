@@ -150,6 +150,16 @@ export function trendText(tr: import('./indicators').TrendState | undefined, lab
   return `Trend ${tr.dir} on ${label}${ago}${emaText}`;
 }
 
+/** "volume down 55% vs this pool's 24h median over the last 1h, 2.6× its usual swing (15m candles)". */
+export function horizonWhere(r: HorizonRead): string {
+  const d = r.drift;
+  const b = r.band;
+  if (!d) return '';
+  // The baseline actually covered (a younger pool, or a backup source, has less history than the band asks for).
+  const covered = Math.min(b.baselineMin, ((d.n + Math.round((b.recentMin * 60) / b.resolutionSec) - 1) * b.resolutionSec) / 60);
+  return `volume ${d.ratio >= 1 ? 'up' : 'down'} ${Math.round(Math.abs(1 - d.ratio) * 100)}% vs this pool's ${span(covered)} median over the last ${span(b.recentMin)}, ${Math.abs(d.z).toFixed(1)}× its usual swing (${b.label} candles)`;
+}
+
 /**
  * Live call in horizon mode: volume is judged against this pool's own normal drift on the
  * position's band (horizon.ts, drift.ts), and the price trend on the same candles decides how
@@ -166,11 +176,7 @@ export function horizonCall(a: Assessment, r: HorizonRead, nowSec = Date.now() /
   const tr = r.trend;
   const trendDown = !!tr && (tr.dir === 'down' || tr.aboveEma === false);
   const trendUp = !!tr && tr.dir === 'up' && tr.aboveEma !== false;
-  // The baseline actually covered (a younger pool, or a backup source, has less history than the band asks for).
-  const covered = d ? Math.min(b.baselineMin, ((d.n + Math.round((b.recentMin * 60) / b.resolutionSec) - 1) * b.resolutionSec) / 60) : b.baselineMin;
-  const where = d
-    ? `volume ${d.ratio >= 1 ? 'up' : 'down'} ${Math.round(Math.abs(1 - d.ratio) * 100)}% vs this pool's ${span(covered)} median over the last ${span(b.recentMin)}, ${Math.abs(d.z).toFixed(1)}× its usual swing (${b.label} candles)`
-    : '';
+  const where = horizonWhere(r);
   const tt = trendText(tr, b.label, nowSec);
   const suffix = tt ? ` ${tt}.` : '';
   if (d && d.z <= LEAVING_Z && r.quietStreak >= QUIET_BARS && trendDown && !r.waiting) {

@@ -591,7 +591,7 @@ export class App {
     { key: 'refreshSeconds', label: 'Refresh automatically every', unit: 'sec (0 = off)' },
     { key: 'liveVolumeSeconds', label: 'Fast volume check on open positions every', unit: 'sec (0 = off)' },
     { key: 'alertSound', label: 'Play a sound with alerts', unit: '1 = on, 0 = off' },
-    { key: 'horizonAlerts', label: 'Volume alerts on a sliding horizon (candles grow with time held, vs each pool’s own normal)', unit: '1 = on, 0 = fixed 5 vs 30 min' },
+    { key: 'horizonAlerts', label: 'Judge volume on a sliding horizon: live alerts and card verdicts (candles grow with time held, vs each pool’s own normal)', unit: '1 = on, 0 = old fixed windows' },
     { key: 'volumeFadeClosePct', label: 'Close when recent volume pace is below the 4h pace by', unit: '%' },
     { key: 'volumeFadeWatchPct', label: 'Watch when it is below by', unit: '%' },
     { key: 'volumeSpikeMultiple', label: 'Call it a spike when recent pace is at least', unit: '× the 4h pace' },
@@ -1849,7 +1849,9 @@ export class App {
           .map((r) => ({ ...r, holderCluster: this.holders.peek(r.mint) ?? r.holderCluster, groupExits: this.holders.exits(r.mint, now), watchedFlows: this.holders.flows(r.mint, now), freshKols: this.holders.freshKols(r.mint, now) }));
         const long = [h.tokenXMint, h.tokenYMint].map((m) => longs.get(m)).find((x) => x);
         const pace = withNormal(paces.get(h.poolAddress), this.rhythm.rhythm(), now);
-        return assess(h, pools.get(h.poolAddress), tokenRisks, t, oldest, now, pace, this.journal.activeModel(), long, this.journal.activeModel15(), undefined, this.rhythm.rhythm()?.nowVsNormal);
+        // Sliding horizon (Settings): the card's volume reasons use the live check's band read when there is one.
+        const hz = t.horizonAlerts ? this.hzByRow().get(`${h.wallet.address}:${h.poolAddress}`) : undefined;
+        return assess(h, pools.get(h.poolAddress), tokenRisks, t, oldest, now, pace, this.journal.activeModel(), long, this.journal.activeModel15(), undefined, this.rhythm.rhythm()?.nowVsNormal, hz);
       }),
     );
     this.notifyNewCloses();
@@ -2080,6 +2082,8 @@ export class App {
         // Stagger pools so GeckoTerminal isn't hit in a burst.
         await new Promise((r) => setTimeout(r, 400));
       }
+      // The card verdicts read the fresh horizon data too.
+      if (t.horizonAlerts) this.reassess();
     } finally {
       this.liveBusy = false;
     }
