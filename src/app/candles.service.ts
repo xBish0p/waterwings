@@ -177,16 +177,35 @@ export class CandlesService {
   }
 }
 
-/** 1m candles for a pool: one request shape for every caller, so the gate's cache serves them all. */
+/** Each pool's 1m candles from GeckoTerminal, kept so later refreshes only fetch the newest. */
+const oneMin = new Map<string, { at: number; candles: Map<number, number[]> }>();
+/** After this long without a refresh, the full history is fetched again (a gap could be too long). */
+const INCREMENTAL_MAX_GAP_MS = 10 * 60_000;
+/** Candles asked for on an incremental refresh (the newest few, overlapping the last ones kept). */
+const INCREMENTAL_LIMIT = 10;
+
+/**
+ * 1m candles for a pool: the full 6 hours once, then only the newest few each refresh, merged in
+ * (a later copy of a candle replaces the earlier one: the last candle fills in as it trades).
+ * The same request shape for every caller, so the GeckoTerminal cache serves them all.
+ */
 async function geckoTerminal(pool: string, priority: number): Promise<Series> {
-  const limit = HISTORY_MIN;
+  const kept = oneMin.get(pool);
+  const incremental = !!kept && Date.now() - kept.at < INCREMENTAL_MAX_GAP_MS;
+  const limit = incremental ? INCREMENTAL_LIMIT : HISTORY_MIN;
   const url = `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/minute?aggregate=1&limit=${limit}&currency=usd`;
   const res = await geckoJson<any>(url, priority);
   const list: number[][] = res.data?.attributes?.ohlcv_list ?? [];
+  const store = incremental ? kept!.candles : new Map<number, number[]>();
+  for (const c of list) store.set(c[0], c);
+  // Keep the last 6 hours.
+  const newest = Math.max(...store.keys());
+  for (const t of store.keys()) if (t < newest - HISTORY_MIN * 60) store.delete(t);
+  oneMin.set(pool, { at: Date.now(), candles: store });
   return {
     source: 'GeckoTerminal 1m (pool)',
     resolutionSec: 60,
-    candles: list.map(([t, , h, l, c, v]) => ({ t, volume: v || 0, close: c || undefined, high: h || undefined, low: l || undefined })),
+    candles: [...store.values()].sort((x, y) => x[0] - y[0]).map(([t, , h, l, c, v]) => ({ t, volume: v || 0, close: c || undefined, high: h || undefined, low: l || undefined })),
   };
 }
 

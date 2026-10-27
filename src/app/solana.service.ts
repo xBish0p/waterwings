@@ -107,9 +107,7 @@ export class SolanaService {
    * (share first). Returns a reason instead when the account doesn't match that layout.
    */
   async positionShape(position: string): Promise<{ lower: number; upper: number; shares: bigint[] } | { error: string }> {
-    const url = this.settings.keys().solanaRpc || DEFAULT_RPC;
-    const res = await postJson<any>(url, { jsonrpc: '2.0', id: 1, method: 'getAccountInfo', params: [position, { encoding: 'base64' }] });
-    const value = res.result?.value;
+    const value = await this.batched(position);
     if (!value) return { error: 'position account not found (closed or rebalanced)' };
     const d = fromBase64(value.data[0]);
     if (d.length < POSITION_BASE_SIZE) return { error: 'unexpected position account size' };
@@ -247,15 +245,43 @@ export class SolanaService {
   }
 
   private async rpc(address: string, dataSlice: { offset: number; length: number }): Promise<{ owner: string; data: Uint8Array } | null> {
-    const url = this.settings.keys().solanaRpc || DEFAULT_RPC;
-    const res = await postJson<any>(url, {
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'getAccountInfo',
-      params: [address, { encoding: 'base64', dataSlice }],
-    });
-    if (res.error) throw new Error(`Solana RPC: ${res.error.message ?? 'error'}`);
-    const v = res.result?.value;
+    const v = await this.batched(address, dataSlice);
     return v ? { owner: v.owner, data: fromBase64(v.data[0]) } : null;
+  }
+
+  /** Account reads waiting to be sent together, by data slice (getMultipleAccounts takes one). */
+  private readonly waiting = new Map<string, { slice?: { offset: number; length: number }; items: { address: string; ok: (v: any) => void; fail: (e: unknown) => void }[] }>();
+  private flushTimer?: ReturnType<typeof setTimeout>;
+
+  /**
+   * One account, read with others asked for in the same few milliseconds: one getMultipleAccounts
+   * per slice (up to 100 accounts) instead of a getAccountInfo each.
+   */
+  private batched(address: string, slice?: { offset: number; length: number }): Promise<{ owner: string; data: [string, string] } | null> {
+    return new Promise((ok, fail) => {
+      const key = slice ? `${slice.offset}:${slice.length}` : 'full';
+      const g = this.waiting.get(key) ?? { slice, items: [] };
+      g.items.push({ address, ok, fail });
+      this.waiting.set(key, g);
+      this.flushTimer ??= setTimeout(() => this.flush(), 15);
+    });
+  }
+
+  private flush(): void {
+    this.flushTimer = undefined;
+    const url = this.settings.keys().solanaRpc || DEFAULT_RPC;
+    const groups = [...this.waiting.values()];
+    this.waiting.clear();
+    for (const g of groups) {
+      for (let i = 0; i < g.items.length; i += 100) {
+        const chunk = g.items.slice(i, i + 100);
+        postJson<any>(url, { jsonrpc: '2.0', id: 1, method: 'getMultipleAccounts', params: [chunk.map((x) => x.address), { encoding: 'base64', ...(g.slice ? { dataSlice: g.slice } : {}) }] })
+          .then((res) => {
+            if (res.error) throw new Error(`Solana RPC: ${res.error.message ?? 'error'}`);
+            chunk.forEach((x, k) => x.ok(res.result?.value?.[k] ?? null));
+          })
+          .catch((e) => chunk.forEach((x) => x.fail(e)));
+      }
+    }
   }
 }

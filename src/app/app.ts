@@ -1038,6 +1038,9 @@ export class App {
     const checkPriority = opts.silent ? PRIORITY_REST : PRIORITY_OPEN;
     // On the Free GMGN plan the funding call (top holders, weight 5) is left to held tokens.
     const clusterP = mints[0] ? this.holders.cluster(mints[0], now, undefined, { priority: GMGN_REST, tag: checkTag, skip: this.settings.thresholds().gmgnPlan < 20 }) : Promise.resolve(null);
+    // The pool's bins (RPC) are read alongside the rest; the SOL-sided plan below needs them.
+    const liqP = this.solana.binLiquidity(p.address);
+    liqP.catch(() => undefined);
     const [pool, shortPace, risks] = await Promise.all([
       this.meteora.pool(p.address).catch(() => undefined),
       this.candles.pace(p.address, now, checkPriority),
@@ -1087,7 +1090,7 @@ export class App {
     } else {
       try {
         const bins = Math.max(1, Math.min(300, Math.round(this.checkBins || 60)));
-        const liq = await this.solana.binLiquidity(p.address);
+        const liq = await liqP;
         const step = 1 + p.binStep / 10000;
         // Existing liquidity in the bins you'd use, valued in SOL at each bin's price.
         const binLiquiditySol = Array.from({ length: bins }, (_, k) => {
