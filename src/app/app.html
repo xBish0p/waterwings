@@ -274,13 +274,17 @@
             <span class="pointer-events-none absolute inset-0 z-20 rounded-[inherit] ring-2 ring-inset ring-destructive motion-safe:animate-pulse" aria-hidden="true"></span>
             <div class="flex flex-wrap items-center gap-2 border-b border-destructive/40 bg-close-bg px-5 py-2 text-sm text-close" role="alert">
               <span class="font-semibold">CLOSE alarm</span>
-              <span class="min-w-0 flex-1 truncate text-xs" [title]="alarm.reason">{{ alarm.reason }}</span>
-              <button hlmBtn variant="destructive" size="xs" type="button" (click)="acknowledge(rowId(a))">Acknowledge</button>
-              <button hlmBtn variant="outline" size="xs" type="button" (click)="snoozeAlarm(rowId(a))">Snooze 10 min</button>
+              <span class="min-w-0 flex-1 basis-32 truncate text-xs" [title]="alarm.reason">{{ alarm.reason }}</span>
+              <span class="flex shrink-0 gap-1.5">
+                <button hlmBtn variant="destructive" size="xs" type="button" (click)="acknowledge(rowId(a))">Acknowledge</button>
+                <button hlmBtn variant="outline" size="xs" type="button" (click)="snoozeAlarm(rowId(a))" title="Snooze 10 minutes">Snooze 10m</button>
+              </span>
             </div>
           }
           <!-- Links out sit over the header, outside its toggle button, so a click opens the site, not the card. -->
           @let pl = poolLink(h.poolAddress, h.wallet.hawkfi);
+          <!-- The links sit in the header area (below a Close alarm strip, never over it). -->
+          <div class="relative flex flex-1 flex-col">
           <span class="absolute top-3 right-9 z-10 flex gap-0.5">
             <a hlmBtn variant="ghost" size="icon-xs" [href]="pl.url" target="_blank" rel="noopener noreferrer" [title]="'Open on ' + pl.site" [attr.aria-label]="'Open ' + h.tokenX + '-' + h.tokenY + ' on ' + pl.site"><img [src]="pl.icon" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">{{ pl.site === 'HawkFi' ? 'HF' : 'M' }}</span></a>
             @if (tokenMint(h); as m) {
@@ -319,6 +323,7 @@
               </span>
             }
           </button>
+          </div>
 
           @if (expanded().has(rowId(a))) {
             <div class="flex flex-col gap-4 border-t px-4 py-4 text-sm">
