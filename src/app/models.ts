@@ -70,6 +70,11 @@ export interface Thresholds {
    * drift, with the price trend.
    */
   horizonAlerts: number;
+  /** Close alarm: siren repeated until acknowledged, sticky notification, flashing tab, ringed card (1 = on). */
+  closeAlarm: number;
+  /** Quiet hours for the Close alarm's sounds and sticky notification, local hour 0-23 (-1 = off). */
+  quietFromHour: number;
+  quietToHour: number;
   /** How long you plan to hold a position, hours: an SL that fees can't win back within it is flagged. */
   plannedHoldHours: number;
   /** Backup RPC (e.g. Helius) credits per billing period; it's left out at 80% of it (public RPC only). */
@@ -135,6 +140,9 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   rpcBudget: 1_000_000,
   rpcRenewDay: 1,
   plannedHoldHours: 4,
+  closeAlarm: 1,
+  quietFromHour: -1,
+  quietToHour: -1,
   horizonAlerts: 1,
   stRenewDay: 1,
   rerangeMarginPct: 2,

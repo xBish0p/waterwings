@@ -1,0 +1,45 @@
+/**
+ * Close alarm: a Close on a position you hold rings a siren every 30 s (at most 5 times), keeps a
+ * sticky notification, flashes the tab and rings the card until you acknowledge it. Pure helpers;
+ * the app owns the timers.
+ */
+
+export interface Alarm {
+  rowId: string;
+  pair: string;
+  reason: string;
+  /** When it went off, epoch ms. */
+  t: number;
+  /** Sirens played so far, and when the last one played. */
+  plays: number;
+  lastPlay?: number;
+  snoozedUntil?: number;
+}
+
+export const ALARM_REPEAT_MS = 30_000;
+export const ALARM_MAX_PLAYS = 5;
+export const SNOOZE_MS = 10 * 60_000;
+
+/**
+ * Inside quiet hours: from `fromHour` up to `toHour` (local, 0-23), wrapping past midnight
+ * (22 → 7 covers the night). Off when either is negative or they're equal.
+ */
+export function inQuietHours(now: Date, fromHour: number, toHour: number): boolean {
+  if (fromHour < 0 || toHour < 0 || fromHour === toHour) return false;
+  const h = now.getHours() + now.getMinutes() / 60;
+  return fromHour < toHour ? h >= fromHour && h < toHour : h >= fromHour || h < toHour;
+}
+
+/** Whether an alarm is showing (not snoozed). */
+export function alarmActive(a: Alarm, now: number): boolean {
+  return !(a.snoozedUntil && now < a.snoozedUntil);
+}
+
+/** Whether the siren should play again now. */
+export function sirenDue(a: Alarm, now: number): boolean {
+  if (!alarmActive(a, now) || a.plays >= ALARM_MAX_PLAYS) return false;
+  return a.lastPlay === undefined || now - a.lastPlay >= ALARM_REPEAT_MS;
+}
+
+/** The tab icon while an alarm is on: a red dot (palette destructive red), as an SVG data URL. */
+export const ALARM_ICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#dc2626"/><text x="16" y="22" text-anchor="middle" font-size="18" font-family="sans-serif" font-weight="700" fill="#fff">!</text></svg>')}`;

@@ -1,3 +1,4 @@
+import { ALARM_ICON, Alarm, SNOOZE_MS, alarmActive, inQuietHours, sirenDue } from './close-alarm';
 import { TING_CHECK_TIMEOUT_MS, TingDedupe, TingResult, withTimeout } from './ting-queue';
 import { RpcBudgetService } from './rpc-budget.service';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
@@ -617,6 +618,9 @@ export class App {
     { key: 'refreshSeconds', label: 'Refresh automatically every', unit: 'sec (0 = off)' },
     { key: 'liveVolumeSeconds', label: 'Fast volume check on open positions every', unit: 'sec (0 = off)' },
     { key: 'alertSound', label: 'Play a sound with alerts', unit: '1 = on, 0 = off' },
+    { key: 'closeAlarm', label: 'Close alarm: siren every 30 s until acknowledged, sticky notification, flashing tab', unit: '1 = on, 0 = off' },
+    { key: 'quietFromHour', label: 'Quiet hours for the Close alarm sound: from', unit: 'hour 0-23 (-1 = off)' },
+    { key: 'quietToHour', label: '...to', unit: 'hour 0-23' },
     { key: 'horizonAlerts', label: 'Judge volume on a sliding horizon: live alerts and card verdicts (candles grow with time held, vs each pool’s own normal)', unit: '1 = on, 0 = old fixed windows' },
     { key: 'volumeFadeClosePct', label: 'Close when recent volume pace is below the 4h pace by', unit: '%' },
     { key: 'volumeFadeWatchPct', label: 'Watch when it is below by', unit: '%' },
@@ -653,7 +657,7 @@ export class App {
   /** Settings sections; anything not listed lands under Advanced. */
   protected readonly thresholdGroups = (() => {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
-      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'horizonAlerts', 'interestingVolumePerMin'], open: true },
+      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct'] },
       { title: 'Exit: SL and sell-offs', keys: ['slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
@@ -724,6 +728,27 @@ export class App {
     const rhythmTimer = setInterval(() => this.rhythm.refresh().catch(() => undefined), 10 * 60_000);
     destroyRef.onDestroy(() => clearInterval(rhythmTimer));
     // Cluster / sniper sell-off watch: one pass every 15s (each token polled every 45s held, 2 min checked).
+    // Close alarm: siren repeats, and the tab title and icon flash while one is unacknowledged.
+    const alarmTimer = setInterval(() => this.alarmTick(), 5_000);
+    destroyRef.onDestroy(() => clearInterval(alarmTimer));
+    const baseTitle = document.title;
+    const iconLink = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
+    const baseIcon = iconLink?.href;
+    let flashOn = false;
+    const flashTimer = setInterval(() => {
+      const now = Date.now();
+      const active = [...this.closeAlarms().values()].filter((a) => alarmActive(a, now));
+      if (!active.length) {
+        if (document.title !== baseTitle) document.title = baseTitle;
+        if (iconLink && baseIcon && iconLink.href !== baseIcon) iconLink.href = baseIcon;
+        return;
+      }
+      flashOn = !flashOn;
+      const first = active[0];
+      document.title = flashOn ? `🔴 CLOSE ${first.pair}${active.length > 1 ? ` +${active.length - 1}` : ''}` : baseTitle;
+      if (iconLink) iconLink.href = flashOn ? ALARM_ICON : (baseIcon ?? ALARM_ICON);
+    }, 1_000);
+    destroyRef.onDestroy(() => clearInterval(flashTimer));
     const exitTimer = setInterval(() => this.whenDue('exit', HIDDEN_LIVE_MS) && this.exitTick().catch(() => undefined), 15_000);
     destroyRef.onDestroy(() => clearInterval(exitTimer));
     // Back in view after a slower spell: refresh at once.
@@ -1773,6 +1798,8 @@ export class App {
   }
 
   toggle(id: string): void {
+    // Opening a card with a Close alarm acknowledges it.
+    this.acknowledge(id);
     this.expanded.update((s) => {
       const n = new Set(s);
       n.has(id) ? n.delete(id) : n.add(id);
@@ -2288,9 +2315,93 @@ export class App {
     if (now - (this.lastAlert.get(key) ?? 0) < 5 * 60_000) return;
     this.lastAlert.set(key, now);
     this.pushAlert(rowId.split('|')[0], now, kind, title, body, source);
+    // A Close on a position you hold raises the Close alarm (Ting alerts are about pools you don't hold).
+    if (kind === 'close' && source !== 'ting' && this.settings.thresholds().closeAlarm) return this.raiseAlarm(rowId.split('|')[0], title, body);
     if (!this.alertsOn()) return;
     new Notification(title, { body });
     if (this.settings.thresholds().alertSound) play(soundFor(kind, source));
+  }
+
+  // ---- Close alarm (close-alarm.ts) -------------------------------------------------------------
+
+  /** Close alarms not yet acknowledged, by position. */
+  protected readonly closeAlarms = signal<Map<string, Alarm>>(new Map());
+  private readonly sirenSound = SOUNDS.find((s) => s.id === 'close-alarm')!;
+
+  private quiet(): boolean {
+    const t = this.settings.thresholds();
+    return inQuietHours(new Date(), t.quietFromHour, t.quietToHour);
+  }
+
+  /** A position turned Close: siren now and every 30 s, sticky notification, flashing tab, ringed card. */
+  private raiseAlarm(rowId: string, title: string, reason: string): void {
+    if (this.closeAlarms().has(rowId)) return;
+    const h = this.assessments().find((a) => this.rowId(a) === rowId)?.holding;
+    const pair = h ? `${h.tokenX}-${h.tokenY}` : title;
+    const now = Date.now();
+    const alarm: Alarm = { rowId, pair, reason, t: now, plays: 0 };
+    this.closeAlarms.update((m) => new Map(m).set(rowId, alarm));
+    if (this.alertsOn() && !this.quiet()) {
+      const n = new Notification(`CLOSE ${pair}`, { body: reason, requireInteraction: true, tag: `close:${rowId}` });
+      n.onclick = () => {
+        window.focus();
+        this.openCard(rowId);
+        n.close();
+      };
+    }
+    this.alarmTick();
+  }
+
+  /** Every few seconds: play the siren again when due (not in quiet hours, sounds on). */
+  private alarmTick(): void {
+    const now = Date.now();
+    const sound = this.settings.thresholds().alertSound && this.alertsOn() && !this.quiet();
+    let changed = false;
+    const next = new Map(this.closeAlarms());
+    for (const [id, a] of next) {
+      if (!sirenDue(a, now)) continue;
+      if (sound) play(this.sirenSound);
+      next.set(id, { ...a, plays: a.plays + 1, lastPlay: now });
+      changed = true;
+      break; // one siren at a time
+    }
+    if (changed) this.closeAlarms.set(next);
+  }
+
+  /** Stops a position's alarm (button on the card or in the alerts list, notification click, opening the card). */
+  protected acknowledge(rowId: string): void {
+    if (!this.closeAlarms().has(rowId)) return;
+    this.closeAlarms.update((m) => {
+      const n = new Map(m);
+      n.delete(rowId);
+      return n;
+    });
+  }
+
+  protected snoozeAlarm(rowId: string): void {
+    this.closeAlarms.update((m) => {
+      const a = m.get(rowId);
+      return a ? new Map(m).set(rowId, { ...a, snoozedUntil: Date.now() + SNOOZE_MS, plays: 0, lastPlay: undefined }) : m;
+    });
+  }
+
+  /** The alarm showing on a card (not snoozed). */
+  protected alarmFor(rowId: string): Alarm | undefined {
+    const a = this.closeAlarms().get(rowId);
+    return a && alarmActive(a, this.clock()) ? a : undefined;
+  }
+
+  /** Brings up a position's card (Positions tab, opened) and acknowledges its alarm. */
+  private openCard(rowId: string): void {
+    this.setTab('positions');
+    this.expanded.update((s) => new Set(s).add(rowId));
+    this.acknowledge(rowId);
+    setTimeout(() => document.getElementById(`card-${this.cardDomId(rowId)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+  }
+
+  /** A DOM-safe id for a position's card. */
+  protected cardDomId(rowId: string): string {
+    return rowId.replace(/[^A-Za-z0-9]/g, '').slice(-24);
   }
 }
 

@@ -204,6 +204,7 @@
                 @if (al.count > 1) {
                   <button hlmBadge variant="outline" type="button" class="cursor-pointer" (click)="toggleAlertHistory(al.id)" [attr.aria-expanded]="alertsOpen().has(al.id)" [title]="alertsOpen().has(al.id) ? 'Hide the earlier alerts' : (al.count > 2 ? 'Show the ' + (al.count - 1) + ' earlier alerts' : 'Show the earlier alert')">×{{ al.count }}</button>
                 }
+                @if (al.kind === 'close' && alarmFor(al.key)) { <button hlmBtn variant="destructive" size="xs" type="button" (click)="acknowledge(al.key)" title="Stop the Close alarm for this position">Acknowledge</button> }
                 <span class="whitespace-nowrap text-xs text-muted-foreground">{{ age(al.t) }}</span>
                 <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="dismissAlert(al.id)" aria-label="Dismiss">×</button>
               </li>
@@ -259,7 +260,19 @@
         @let row = tpByRow().get(rowId(a));
         @let m = momentum(a.pool, a.pace);
         @let open = expanded().has(rowId(a));
-        <article hlmCard class="relative gap-0 overflow-hidden border-l-4 py-0" [class.col-span-full]="open" [class.border-l-close]="a.verdict === 'Close'" [class.border-l-watch]="a.verdict === 'Watch'" [class.border-l-hold]="a.verdict === 'Hold'">
+        @let alarm = alarmFor(rowId(a));
+        <!-- A Close alarm rings the card (pulsing unless reduced motion) until acknowledged. -->
+        <article hlmCard [id]="'card-' + cardDomId(rowId(a))" class="relative gap-0 overflow-hidden border-l-4 py-0" [class.col-span-full]="open" [class.border-l-close]="a.verdict === 'Close'" [class.border-l-watch]="a.verdict === 'Watch'" [class.border-l-hold]="a.verdict === 'Hold'">
+          @if (alarm) {
+            <!-- The ring pulses on its own, so the card's text stays steady. -->
+            <span class="pointer-events-none absolute inset-0 z-20 rounded-[inherit] ring-2 ring-inset ring-destructive motion-safe:animate-pulse" aria-hidden="true"></span>
+            <div class="flex flex-wrap items-center gap-2 border-b border-destructive/40 bg-close-bg px-5 py-2 text-sm text-close" role="alert">
+              <span class="font-semibold">CLOSE alarm</span>
+              <span class="min-w-0 flex-1 truncate text-xs" [title]="alarm.reason">{{ alarm.reason }}</span>
+              <button hlmBtn variant="destructive" size="xs" type="button" (click)="acknowledge(rowId(a))">Acknowledge</button>
+              <button hlmBtn variant="outline" size="xs" type="button" (click)="snoozeAlarm(rowId(a))">Snooze 10 min</button>
+            </div>
+          }
           <!-- Links out sit over the header, outside its toggle button, so a click opens the site, not the card. -->
           @let pl = poolLink(h.poolAddress, h.wallet.hawkfi);
           <span class="absolute top-3 right-9 z-10 flex gap-0.5">

@@ -12,17 +12,23 @@ export interface Note {
 }
 
 export interface Sound {
-  id: 'close' | 'sell-off' | 'close-soon' | 'watch' | 'fading' | 'opportunity' | 'ting-open';
+  id: 'close-alarm' | 'close' | 'sell-off' | 'close-soon' | 'watch' | 'fading' | 'opportunity' | 'ting-open';
   label: string;
   /** What it sounds like and when it plays (Settings). */
   sounds: string;
   when: string;
   notes: Note[];
+  /** Loudness, 0-1 (default 0.15). */
+  gain?: number;
 }
+
+/** A siren: high and low tones alternating fast for about 2.5 s. */
+const siren = (): Note[] => Array.from({ length: 14 }, (_, k) => ({ f: k % 2 ? 740 : 988, at: k * 0.18, dur: 0.17 }));
 
 const run = (fs: number[], gap: number, dur: number): Note[] => fs.map((f, k) => ({ f, at: k * gap, dur }));
 
 export const SOUNDS: Sound[] = [
+  { id: 'close-alarm', label: 'Close alarm', sounds: 'a 2.5 s high-low siren, louder', when: 'A position turns Close (Close alarm on): repeats every 30 s until you acknowledge it, at most 5 times', notes: siren(), gain: 0.35 },
   { id: 'close', label: 'Close', sounds: 'two low beeps', when: 'A position turns Close (full check or live volume with confirmation)', notes: run([330, 330], 0.22, 0.17) },
   { id: 'sell-off', label: 'Sell-off', sounds: 'three quick low beeps', when: 'A watched cluster, sniper group or wallet is selling a token you hold', notes: run([294, 294, 294], 0.13, 0.09) },
   { id: 'close-soon', label: 'Close soon', sounds: 'one long low tone', when: 'Volume leaving with borderline signals, or a group starting to sell', notes: run([392], 0, 0.45) },
@@ -49,7 +55,7 @@ export function play(sound: Sound): void {
       const gain = ctx.createGain();
       osc.frequency.value = n.f;
       gain.gain.setValueAtTime(0.0001, t0 + n.at);
-      gain.gain.exponentialRampToValueAtTime(0.15, t0 + n.at + 0.01);
+      gain.gain.exponentialRampToValueAtTime(sound.gain ?? 0.15, t0 + n.at + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + n.at + n.dur);
       osc.connect(gain).connect(ctx.destination);
       osc.start(t0 + n.at);
