@@ -5,6 +5,9 @@
 
 const BASE = 'https://api.geckoterminal.com/api/v2/networks/solana/';
 const MIN = 60_000;
+/** At most this many requests wait for a slot, and none waits for the minute's budget longer than this. */
+const MAX_QUEUED = 4;
+const MAX_WAIT_MS = 3_000;
 
 /** Only Solana pool/token candle and pool-list requests are forwarded. */
 export function allowedPath(path) {
@@ -62,6 +65,15 @@ export class GtProxy {
       return this.inFlight.get(url);
     }
     if (this.now() < this.pausedUntil) return Promise.resolve({ status: 429, body: { error: 'rate limited' }, retryAfterMs: this.pausedUntil - this.now() });
+    // Busy (the minute's budget is spent, or a few already wait): answer at once rather than hold the
+    // request. Held requests tie up the browser's few connections to this machine, which the RPC and
+    // journal calls share; the app uses Meteora meanwhile.
+    while (this.started.length && this.now() - this.started[0] >= MIN) this.started.shift();
+    const budgetWait = this.started.length >= this.perMinute ? MIN - (this.now() - this.started[0]) : 0;
+    if (this.queue.length >= MAX_QUEUED || budgetWait > MAX_WAIT_MS) {
+      this.stats.busy = (this.stats.busy ?? 0) + 1;
+      return Promise.resolve({ status: 429, body: { error: 'busy' }, retryAfterMs: Math.max(5_000, Math.min(budgetWait, 30_000)) });
+    }
     const p = (async () => {
       await new Promise((start) => {
         this.queue.push({ priority, seq: this.seq++, start });

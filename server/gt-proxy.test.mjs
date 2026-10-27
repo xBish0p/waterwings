@@ -51,10 +51,12 @@ test('pauses everyone after a 429, honouring Retry-After', async () => {
   assert.equal(retryAfterMs('2'), 2000);
 });
 
-test('keeps to the per-minute budget', async () => {
-  const { proxy } = fake([]);
+test('keeps to the per-minute budget, answering busy rather than holding a request', async () => {
+  const { proxy, calls } = fake([]);
   proxy.perMinute = 2;
-  const t0 = proxy.now();
-  await Promise.all([1, 2, 3].map((i) => proxy.get(`pools/${POOL}/ohlcv/minute`, `aggregate=1&limit=${i}`)));
-  assert.ok(proxy.now() - t0 >= 59_000);
+  const r = [];
+  for (const i of [1, 2, 3]) r.push(await proxy.get(`pools/${POOL}/ohlcv/minute`, `aggregate=1&limit=${i}`));
+  assert.deepEqual(r.map((x) => x.status), [200, 200, 429]);
+  assert.equal(r[2].body.error, 'busy');
+  assert.equal(calls.length, 2);
 });

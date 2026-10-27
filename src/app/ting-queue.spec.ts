@@ -1,0 +1,51 @@
+import { TING_REUSE_MS, TingDedupe, TingResult, withTimeout } from './ting-queue';
+
+describe('one Ting check per pool or token at a time', () => {
+  it('shares a running check with later alerts on the same token or pool', async () => {
+    const d = new TingDedupe();
+    let starts = 0;
+    let finish!: (r: TingResult) => void;
+    const start = () => {
+      starts++;
+      return new Promise<TingResult>((ok) => (finish = ok));
+    };
+    const a = d.run(['TOKEN'], 0, start);
+    const b = d.run(['POOL', 'TOKEN'], 1000, start);
+    expect(b.shared).toBeTrue();
+    finish({ pool: 'POOL', call: 'Go' });
+    expect((await a.result).call).toBe('Go');
+    const rb = await b.result;
+    expect(rb.call).toBe('Go');
+    expect(rb.sharedFrom).toBe(0);
+    expect(starts).toBe(1);
+  });
+
+  it('reuses a finished check within the window, then checks again', async () => {
+    const d = new TingDedupe();
+    let starts = 0;
+    const start = async (): Promise<TingResult> => ({ pool: 'POOL', call: `Caution ${++starts}` });
+    await d.run(['TOKEN'], 0, start).result;
+    // Keyed by the pool it found, too.
+    expect((await d.run(['POOL'], 60_000, start).result).call).toBe('Caution 1');
+    expect((await d.run(['TOKEN'], TING_REUSE_MS + 1, start).result).call).toBe('Caution 2');
+  });
+
+  it('checks again after a failed check instead of reusing it', async () => {
+    const d = new TingDedupe();
+    let starts = 0;
+    const start = async (): Promise<TingResult> => (++starts === 1 ? { note: 'No Meteora DLMM pool found' } : { pool: 'P', call: 'Skip' });
+    await d.run(['T'], 0, start).result;
+    expect((await d.run(['T'], 1000, start).result).call).toBe('Skip');
+  });
+
+  it('never leaves an alert waiting forever: a slow check frees the queue and fills in later', async () => {
+    let slow = false;
+    let finish!: (v: string) => void;
+    const p = new Promise<string>((ok) => (finish = ok));
+    const r = await withTimeout(p, 10, () => (slow = true));
+    expect(r).toBeUndefined();
+    expect(slow).toBeTrue();
+    finish('done');
+    expect(await p).toBe('done');
+  });
+});

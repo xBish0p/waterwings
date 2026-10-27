@@ -1,3 +1,4 @@
+import { TING_CHECK_TIMEOUT_MS, TingDedupe, TingResult, withTimeout } from './ting-queue';
 import { RpcBudgetService } from './rpc-budget.service';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
@@ -1336,11 +1337,9 @@ export class App {
   // ---- Ting alerts (@tiiding_bot)
 
   private readonly tingSeenKey = 'lp-close-advisor-ting-seen';
-  /** Last pool check per token/pool from a Ting alert, to skip repeats within 15 minutes. */
-  private readonly tingRecent = new Map<string, number>();
   private tingBusy = false;
   /** What each processed alert turned into, for the sidebar. */
-  protected readonly tingResults = signal<Map<number, { pool?: string; symbol?: string; call?: string; held?: boolean; note?: string }>>(new Map());
+  protected readonly tingResults = signal<Map<number, TingResult>>(this.loadTingResults());
 
   protected tingState(): string {
     const s = this.ting.status();
@@ -1391,57 +1390,91 @@ export class App {
     }
   }
 
+  /** One Pool check per pool or token at a time; later alerts share its result (ting-queue.ts). */
+  private readonly tingDedupe = new TingDedupe();
+  /** Alerts whose check is running now (only these show "checking…"). */
+  protected readonly tingPending = signal<Set<number>>(new Set());
+
   private async handleTingAlert(alert: TingAlert): Promise<void> {
-    const set = (r: { pool?: string; symbol?: string; call?: string; held?: boolean; note?: string }) =>
-      this.tingResults.update((m) => new Map(m).set(alert.id, r));
+    const set = (r: TingResult) => this.setTingResult(alert.id, r);
+    const keys = alert.addresses.map((a) => a.address);
+    if (!keys.length) return set({ note: 'No token or pool address in this alert.' });
+    this.tingPending.update((p) => new Set(p).add(alert.id));
     try {
-      let target: PoolSummary | undefined;
-      for (const a of alert.addresses) {
-        if (a.kind !== 'token') {
-          const d = await this.meteora.poolDetail(a.address);
-          if (d) {
-            target = d.summary;
-            break;
-          }
-        }
-        if (a.kind !== 'pool') {
-          // Token: its busiest Meteora DLMM pool.
-          const pools = await this.meteora.poolsForToken(a.address);
-          const best = [...pools].sort((x, y) => y.volume24h - x.volume24h)[0];
-          if (best) {
-            target = best;
-            break;
-          }
-        }
-      }
-      if (!target) return set({ note: alert.addresses.length ? 'No Meteora DLMM pool found for this alert.' : 'No token or pool address in this alert.' });
-      const key = target.address;
-      const mint = this.tokenMint(target);
-      const held = this.heldMint(mint);
-      if (Date.now() - (this.tingRecent.get(key) ?? 0) < 15 * 60_000) {
-        return set({ pool: target.address, symbol: `${target.tokenX}-${target.tokenY}`, held, note: 'Repeat within 15 minutes; not re-checked.' });
-      }
-      this.tingRecent.set(key, Date.now());
-      // Same as a manual Pool check: fill the form and show the result in the Pool check panel.
-      // A check you're running by hand finishes first.
-      while (this.checkBusy()) await new Promise((r) => setTimeout(r, 500));
-      this.checkInput = target.address;
-      this.checkMessage.set('');
-      this.checkChoices.set([]);
-      this.checkBusy.set(true);
-      let v: EntryVerdict;
-      try {
-        v = await this.runCheck(target, { source: 'ting', ting: alert.fields ? { fields: alert.fields, fee: alert.fee, call: tingName(alert.text).call } : undefined });
-      } finally {
-        this.checkBusy.set(false);
-      }
-      set({ pool: target.address, symbol: `${target.tokenX}-${target.tokenY}`, call: v.call, held });
-      if (v.call === 'Go') {
-        this.notify(`ting:${key}`, 'returning', `Ting: ${target.tokenX}-${target.tokenY} looks like an Open`, `${v.reasons[0] ?? ''}${held ? ' (you already hold this token)' : ''}`, 'ting');
-      }
+      const { result } = this.tingDedupe.run(keys, Date.now(), () => this.checkForTing(alert));
+      // A slow check (rate limits) stops holding up the next alert after 90 s and fills in later.
+      const r = await withTimeout(result, TING_CHECK_TIMEOUT_MS, () => set({ pending: true, note: 'Still checking (slow APIs); the result shows here when it lands.' }));
+      if (r) set(r);
+      else result.then(set, (e) => set({ note: `Couldn't check this alert: ${e?.message ?? e}` }));
     } catch (e: any) {
       set({ note: `Couldn't check this alert: ${e?.message ?? e}` });
+    } finally {
+      this.tingPending.update((p) => {
+        const n = new Set(p);
+        n.delete(alert.id);
+        return n;
+      });
     }
+  }
+
+  /** The Pool check for a Ting alert's pool (its token's busiest Meteora pool), shown in the Pool check panel. */
+  private async checkForTing(alert: TingAlert): Promise<TingResult> {
+    let target: PoolSummary | undefined;
+    for (const a of alert.addresses) {
+      if (a.kind !== 'token') {
+        const d = await this.meteora.poolDetail(a.address);
+        if (d) {
+          target = d.summary;
+          break;
+        }
+      }
+      if (a.kind !== 'pool') {
+        // Token: its busiest Meteora DLMM pool.
+        const pools = await this.meteora.poolsForToken(a.address);
+        const best = [...pools].sort((x, y) => y.volume24h - x.volume24h)[0];
+        if (best) {
+          target = best;
+          break;
+        }
+      }
+    }
+    if (!target) return { note: 'No Meteora DLMM pool found for this alert.' };
+    const key = target.address;
+    const mint = this.tokenMint(target);
+    const held = this.heldMint(mint);
+    // Same as a manual Pool check: fill the form and show the result in the Pool check panel.
+    // A check you're running by hand finishes first (at most 90 s).
+    for (let waited = 0; this.checkBusy() && waited < TING_CHECK_TIMEOUT_MS; waited += 500) await new Promise((r) => setTimeout(r, 500));
+    this.checkInput = target.address;
+    this.checkMessage.set('');
+    this.checkChoices.set([]);
+    this.checkBusy.set(true);
+    let v: EntryVerdict;
+    try {
+      v = await this.runCheck(target, { source: 'ting', ting: alert.fields ? { fields: alert.fields, fee: alert.fee, call: tingName(alert.text).call } : undefined });
+    } finally {
+      this.checkBusy.set(false);
+    }
+    if (v.call === 'Go') {
+      this.notify(`ting:${key}`, 'returning', `Ting: ${target.tokenX}-${target.tokenY} looks like an Open`, `${v.reasons[0] ?? ''}${held ? ' (you already hold this token)' : ''}`, 'ting');
+    }
+    return { pool: target.address, symbol: `${target.tokenX}-${target.tokenY}`, call: v.call, held };
+  }
+
+  /** Results by alert id, kept in this browser so a reload doesn't lose them (last 50). */
+  private readonly tingResultsKey = 'lp-close-advisor-ting-results';
+  private loadTingResults(): Map<number, TingResult> {
+    try {
+      return new Map(JSON.parse(localStorage.getItem(this.tingResultsKey) ?? '[]'));
+    } catch {
+      return new Map();
+    }
+  }
+  private setTingResult(id: number, r: TingResult): void {
+    this.tingResults.update((m) => new Map(m).set(id, r));
+    try {
+      localStorage.setItem(this.tingResultsKey, JSON.stringify([...this.tingResults()].filter(([, x]) => !x.pending).slice(-50)));
+    } catch {}
   }
 
   /** Runs a Pool check for a Ting alert's target, shown in the Pool check panel. */

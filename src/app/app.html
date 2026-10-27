@@ -49,7 +49,15 @@
               @let tn = tingName(al.text);
               <span class="shrink-0" [title]="tn.call ? 'LP Army call' : 'Ting volume alert'">{{ tn.icon }}</span>
               <span class="min-w-0 flex-1 truncate">{{ tn.name }}@if (res?.held) { <span class="text-xs text-muted-foreground"> · you hold it</span> }</span>
-              @if (res?.call) { <span hlmBadge [variant]="verdictBadge(res!.call)" title="The Pool check's call">{{ shortCall(res!.call!) }}</span> } @else if (!res && clock() - al.t < 15 * 60_000) { <span class="text-xs text-muted-foreground">checking…</span> } @else if (res?.note) { <span class="text-xs text-muted-foreground" [title]="res!.note!">–</span> }
+              @if (res?.call) {
+                <span hlmBadge [variant]="verdictBadge(res!.call)" [title]="res!.sharedFrom ? 'Same pool or token as an earlier alert: the result of the check at ' + when(res!.sharedFrom) + ' (no second check)' : 'The Pool check\'s call'">{{ shortCall(res!.call!) }}@if (res!.sharedFrom) { <span class="opacity-70"> ·shared</span> }</span>
+              } @else if (tingPending().has(al.id) || res?.pending) {
+                <span class="flex items-center gap-1 text-xs text-muted-foreground" [title]="res?.note ?? 'Checking this pool'"><hlm-spinner aria-label="Checking" />checking</span>
+              } @else if (res?.note) {
+                <span class="text-xs text-muted-foreground" [title]="res!.note!">–</span>
+              } @else {
+                <span class="text-xs text-muted-foreground" title="Not checked: it came in while the app was closed or reloading">–</span>
+              }
               <span class="text-xs text-muted-foreground">{{ age(al.t) }}</span>
               @if (res?.pool) { <button hlmBtn variant="ghost" size="xs" type="button" (click)="checkTingAlert(res!.pool!)">Check</button> }
             </li>

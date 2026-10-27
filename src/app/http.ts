@@ -1,12 +1,16 @@
 import { RateGate, RateLimited } from './rate-gate';
 
+/** No request waits longer than this: a hung connection fails instead of holding up a check. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+
 /** GET a JSON document, with a readable error that names the host when it fails. */
 export async function getJson<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
   const host = new URL(url).host;
   let res: Response;
   try {
-    res = await fetch(url, { headers: { accept: 'application/json', ...headers } });
-  } catch {
+    res = await fetch(url, { headers: { accept: 'application/json', ...headers }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch (e) {
+    if ((e as Error)?.name === 'TimeoutError') throw new Error(`Could not reach ${host} (timed out).`);
     throw new Error(`Could not reach ${host} (network or CORS).`);
   }
   if (!res.ok) throw new Error(`${host} answered ${res.status}.`);
@@ -76,9 +80,10 @@ export async function postJson<T>(url: string, body: unknown, retryDelaysMs?: nu
         method: 'POST',
         headers: { accept: 'application/json', 'content-type': 'application/json' },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-    } catch {
-      throw new Error(`Could not reach ${host} (network or CORS).`);
+    } catch (e) {
+      throw new Error(`Could not reach ${host} (${(e as Error)?.name === 'TimeoutError' ? 'timed out' : 'network or CORS'}).`);
     }
     if (!res.ok) throw new Error(`${host} answered ${res.status}.`);
     return res.json() as Promise<T>;
