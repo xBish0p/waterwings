@@ -24,16 +24,19 @@ const WATCH_MS = 2 * 60 * 60_000;
 
 const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 const BURN = new Set(['1nc1nerator11111111111111111111111111111111', '11111111111111111111111111111111']);
-const TTL_MS = 10 * 60_000;
-/** Spacing between the per-holder history calls, for the public RPC's rate limit. */
-const SPACING_MS = 250;
+const TTL_MS = 30 * 60_000;
+/** Holders whose first-buy time is looked up (the biggest), signatures read per holder, and how many at once. */
+const HISTORY_HOLDERS = 10;
+const HISTORY_SIGS = 200;
+const HISTORY_CONCURRENT = 3;
 
 /**
- * Top holders and holder clusters (cluster.ts) for one token. Read-only: the top 20 holders
+ * Top holders and holder clusters (cluster.ts) for one token. Read-only: the top holders
  * (RugCheck, else the RPC), pools and program accounts left out, and when each first got the token
  * (RPC signatures).
- * With a GMGN key, funding (who first sent each wallet SOL) is merged in. Cached per token for 10
- * minutes; Pool checks call it, position cards only read the cache.
+ * With a GMGN key, funding (who first sent each wallet SOL) is merged in. Cached per token for 30
+ * minutes; Pool checks call it (in the background, after the first verdict), position cards only
+ * read the cache.
  */
 @Injectable({ providedIn: 'root' })
 export class HoldersService {
@@ -104,9 +107,8 @@ export class HoldersService {
           for (const s of group.samples) s.amounts.push(amount);
         }
       } catch {
-        // Skip this wallet this time.
+        // Skip this wallet this time (the shared RPC gate spaces these calls).
       }
-      await new Promise((ok) => setTimeout(ok, SPACING_MS));
     }
   }
 
@@ -317,15 +319,21 @@ export class HoldersService {
       if (a.owner && isWallet(a.owner) && a.amount > 0 && a.pct !== undefined) holders.push({ owner: a.owner, account: a.address, amount: a.amount, pct: a.pct });
     }
 
-    // When each first got the token: the oldest signature on its token account (if under 1000).
-    for (const h of holders) {
-      try {
-        const sigs: any[] = await this.call('getSignaturesForAddress', [h.account, { limit: 1000 }]);
-        if (sigs.length && sigs.length < 1000) h.firstAt = sigs[sigs.length - 1]?.blockTime ?? undefined;
-      } catch {
-        // Leave this holder's time unknown.
-      }
-      await new Promise((ok) => setTimeout(ok, SPACING_MS));
+    // When each of the biggest holders first got the token: the oldest signature on its token
+    // account, if it has fewer than HISTORY_SIGS (a long history means it isn't a launch buy to
+    // judge). A few at a time through the shared RPC gate.
+    const byPct = [...holders].sort((a, b) => b.pct - a.pct).slice(0, HISTORY_HOLDERS);
+    for (let i = 0; i < byPct.length; i += HISTORY_CONCURRENT) {
+      await Promise.all(
+        byPct.slice(i, i + HISTORY_CONCURRENT).map(async (h) => {
+          try {
+            const sigs: any[] = await this.call('getSignaturesForAddress', [h.account, { limit: HISTORY_SIGS }]);
+            if (sigs.length && sigs.length < HISTORY_SIGS) h.firstAt = sigs[sigs.length - 1]?.blockTime ?? undefined;
+          } catch {
+            // Leave this holder's time unknown.
+          }
+        }),
+      );
     }
 
     // Funding from GMGN, when a key is set.
