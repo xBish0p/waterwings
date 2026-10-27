@@ -270,7 +270,7 @@ export class HoldersService {
   }
 
   private async call(method: string, params: unknown[]): Promise<any> {
-    const res = await postJson<any>(this.settings.keys().solanaRpc || DEFAULT_RPC, { jsonrpc: '2.0', id: 1, method, params });
+    const res = await postJson<any>(DEFAULT_RPC, { jsonrpc: '2.0', id: 1, method, params });
     if (res.error) throw new Error(`Solana RPC: ${res.error.message ?? 'error'}`);
     return res.result;
   }

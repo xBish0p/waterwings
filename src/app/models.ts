@@ -72,6 +72,10 @@ export interface Thresholds {
   horizonAlerts: number;
   /** How long you plan to hold a position, hours: an SL that fees can't win back within it is flagged. */
   plannedHoldHours: number;
+  /** Backup RPC (e.g. Helius) credits per billing period; it's left out at 80% of it (public RPC only). */
+  rpcBudget: number;
+  /** Day of the month the backup RPC's credits renew (1-31). */
+  rpcRenewDay: number;
   /** Solana Tracker credits per billing period; calls pause at 80% of it. */
   stBudget: number;
   /** Day of the month the Solana Tracker credits renew (1-31). */
@@ -128,6 +132,8 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   minAlertAgeMin: 30,
   gmgnPlan: 5,
   stBudget: 2500,
+  rpcBudget: 1_000_000,
+  rpcRenewDay: 1,
   plannedHoldHours: 4,
   horizonAlerts: 1,
   stRenewDay: 1,

@@ -26,6 +26,7 @@ const POSITION_LOWER_BIN = 8 + 32 + 32 + 70 * 16 + 70 * 48 + 70 * 48;
 const PAIR_ACTIVE_ID = 8 + 32 + 32 + 1 + 2 + 1;
 
 /** Served by the dev server's proxy (proxy.conf.mjs): the public RPC refuses browser origins. */
+/** Every RPC call goes to the public RPC first; your own RPC (Settings) is its backup (http.ts). */
 export const DEFAULT_RPC = '/solana-rpc';
 
 export type AddressKind = 'wallet' | 'position' | 'hawkfi';
@@ -154,7 +155,7 @@ export class SolanaService {
   }
 
   private async findPrevious(owner: string, pool: string, position: string, t: number, isPosition: (addr: string) => Promise<string | undefined>, gapSec: number): Promise<string | null> {
-    const url = this.settings.keys().solanaRpc || DEFAULT_RPC;
+    const url = DEFAULT_RPC;
     const call = (method: string, params: unknown[]) => postJson<any>(url, { jsonrpc: '2.0', id: 1, method, params });
     // Owner signatures, newest first, paged back until they cover the window (at most 5 pages).
     let c = this.sigCache.get(owner);
@@ -197,9 +198,10 @@ export class SolanaService {
    */
   binLiquidity(pool: string): Promise<BinLiquidity> {
     const hit = this.binCache.get(pool);
-    if (hit && Date.now() - hit.at < 60_000) return hit.value;
+    // Two minutes: on a private RPC this read costs 10 credits (Helius).
+    if (hit && Date.now() - hit.at < 120_000) return hit.value;
     const value = (async () => {
-      const url = this.settings.keys().solanaRpc || DEFAULT_RPC;
+      const url = DEFAULT_RPC;
       const [arrays, pair] = await Promise.all([
         postJson<any>(url, {
           jsonrpc: '2.0',
@@ -269,7 +271,7 @@ export class SolanaService {
 
   private flush(): void {
     this.flushTimer = undefined;
-    const url = this.settings.keys().solanaRpc || DEFAULT_RPC;
+    const url = DEFAULT_RPC;
     const groups = [...this.waiting.values()];
     this.waiting.clear();
     for (const g of groups) {

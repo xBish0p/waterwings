@@ -31,6 +31,8 @@ const FILES = {
 const MODEL = join(DATA, 'model.json');
 // Solana Tracker credits used this billing period (no key, just counts).
 const ST_USAGE = join(DATA, 'st-usage.json');
+// Backup RPC (e.g. Helius) credits used this billing period (counts only, never the URL or key).
+const USAGE_FILES = { 'st-usage': ST_USAGE, 'rpc-usage': join(DATA, 'rpc-usage.json') };
 const MAX_BODY = 5 * 1024 * 1024;
 
 async function readJsonl(file) {
@@ -120,10 +122,11 @@ createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
     }
-    if (kind === 'st-usage') {
+    if (kind in USAGE_FILES) {
+      const file = USAGE_FILES[kind];
       if (req.method === 'GET') {
         try {
-          return send(res, 200, JSON.parse(await readFile(ST_USAGE, 'utf8')));
+          return send(res, 200, JSON.parse(await readFile(file, 'utf8')));
         } catch {
           return send(res, 200, {});
         }
@@ -132,7 +135,7 @@ createServer(async (req, res) => {
         const b = await body(req);
         const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
         const u = { periodStart: n(b?.periodStart), credits: n(b?.credits) ?? 0, pausedUntil: n(b?.pausedUntil), pauseReason: typeof b?.pauseReason === 'string' ? b.pauseReason.slice(0, 80) : undefined };
-        await writeFile(ST_USAGE, JSON.stringify(u));
+        await writeFile(file, JSON.stringify(u));
         return send(res, 200, { ok: true });
       }
     }

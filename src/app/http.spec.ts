@@ -8,7 +8,9 @@ describe('postJson', () => {
 
   it('retries a rate-limited (429) call, then succeeds', async () => {
     let calls = 0;
-    (window as any).fetch = async () => {
+    // Count only this test's calls (timers from other specs may call other URLs meanwhile).
+    (window as any).fetch = async (url: string) => {
+      if (!String(url).includes('rpc.test')) return new Response('{}', { status: 200 });
       calls++;
       return calls < 3 ? new Response('', { status: 429 }) : new Response('{"ok":1}', { status: 200 });
     };

@@ -1,3 +1,4 @@
+import { RpcBudgetService } from './rpc-budget.service';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { HorizonService } from './horizon.service';
@@ -37,7 +38,7 @@ import { RerangeService } from './rerange.service';
 import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
 import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
 import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
-import { getJson, postJson, rpcGate, setRpcLimits } from './http';
+import { getJson, postJson, rpcGate, rpcStats } from './http';
 import { SCENARIOS, SCENARIO_LABEL, ShapeAdvice, ShapeName, ShapeResult, classifyShape, compareShapes, distancesOf, shapeAdvice, weightsByDistance, shapeNote } from './shapes';
 import { RhythmService } from './rhythm.service';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
@@ -91,8 +92,18 @@ export class App {
   /** "GeckoTerminal rate limited, retrying after 10:42:05 PM" while a shared gate is paused (refreshed by the clock). */
   protected limitNote(): string | undefined {
     const now = this.clock() && Date.now();
-    const paused = [geckoGate, rpcGate].filter((g) => g.pausedUntil > now);
-    return paused.length ? paused.map((g) => `${g.host} rate limited, retrying after ${new Date(g.pausedUntil).toLocaleTimeString()}`).join(' · ') : undefined;
+    const notes: string[] = [];
+    if (geckoGate.pausedUntil > now) notes.push(`GeckoTerminal rate limited, retrying after ${new Date(geckoGate.pausedUntil).toLocaleTimeString()}`);
+    if (rpcGate.pausedUntil > now) {
+      // With a backup RPC under budget, the public RPC's pause just means the backup is answering.
+      notes.push(this.rpcBudget.configured && this.rpcBudget.gate().ok ? `Public RPC rate limited, using ${this.rpcBudget.name()}` : `Solana RPC rate limited, retrying after ${new Date(rpcGate.pausedUntil).toLocaleTimeString()}`);
+    }
+    return notes.length ? notes.join(' · ') : undefined;
+  }
+  protected readonly rpcBudget = inject(RpcBudgetService);
+  protected readonly rpcStats = rpcStats;
+  protected rpcPeriodStart(): string {
+    return new Date(this.rpcBudget.usage().periodStart).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   }
   protected gmgnUsage(): string {
     const c = this.gmgnService.client;
@@ -676,8 +687,6 @@ export class App {
       clearInterval(timer);
       if (seconds > 0) timer = setInterval(() => this.whenDue('analyze', HIDDEN_REFRESH_MS) && this.analyze(), Math.max(15, seconds) * 1000);
     });
-    // A private RPC (Settings) gets more calls a second than the public one.
-    effect(() => setRpcLimits(!!this.settings.keys().solanaRpc));
     let liveTimer: ReturnType<typeof setInterval> | undefined;
     effect(() => {
       const seconds = this.settings.thresholds().liveVolumeSeconds;
