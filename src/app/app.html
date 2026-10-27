@@ -53,8 +53,11 @@
                 <span hlmBadge [variant]="verdictBadge(res!.call)" [title]="res!.sharedFrom ? 'Same pool or token as an earlier alert: the result of the check at ' + when(res!.sharedFrom) + ' (no second check)' : 'The Pool check\'s call'">{{ shortCall(res!.call!) }}@if (res!.sharedFrom) { <span class="opacity-70"> ·shared</span> }</span>
               } @else if (tingPending().has(al.id) || res?.pending) {
                 <span class="flex items-center gap-1 text-xs text-muted-foreground" [title]="res?.note ?? 'Checking this pool'"><hlm-spinner aria-label="Checking" />checking</span>
+              } @else if (res?.noPool; as np) {
+                <!-- No Meteora pool yet: it looks again a few times (pools often appear minutes after the alert). -->
+                <span class="flex items-center gap-1 text-xs text-muted-foreground" [title]="res!.note ?? ''">@if (np.retryAt) { <hlm-spinner aria-label="Looking again" />no pool yet } @else { no pool }</span>
               } @else if (res?.note) {
-                <span class="text-xs text-muted-foreground" [title]="res!.note!">–</span>
+                <span class="text-xs text-watch" [title]="res!.note!">check failed</span>
               } @else {
                 <span class="text-xs text-muted-foreground" title="Not checked: it came in while the app was closed or reloading">–</span>
               }

@@ -15,6 +15,8 @@ export interface TingResult {
   sharedFrom?: number;
   /** Still running after the time limit: the result replaces this when the check finishes. */
   pending?: boolean;
+  /** No Meteora DLMM pool found (yet): looked `tries` times; looks again at `retryAt` unless done. */
+  noPool?: { tries: number; retryAt?: number };
 }
 
 /** A finished check is reused for later alerts on the same pool or token this long. */
@@ -76,4 +78,25 @@ export function withTimeout<T>(p: Promise<T>, ms: number, onSlow: () => void): P
       },
     );
   });
+}
+
+/**
+ * A token's Meteora pool often appears (or reaches Meteora's search) minutes after the Ting alert:
+ * look again this many minutes after the alert, then give up.
+ */
+export const NO_POOL_RETRY_MIN = [2, 5, 10, 20];
+
+/** When to look for the pool again after `tries` misses (epoch ms), or undefined when done trying. */
+export function nextPoolLookup(alertAt: number, tries: number): number | undefined {
+  const m = NO_POOL_RETRY_MIN[tries];
+  return m === undefined ? undefined : alertAt + m * 60_000;
+}
+
+/** Alerts that came in while the app was closed or reloading: the last hour's without a result, newest first, at most `max`. */
+export function backfillIds(alerts: { id: number; t: number }[], results: Map<number, unknown>, now: number, max = 10): number[] {
+  return alerts
+    .filter((a) => now - a.t < 60 * 60_000 && !results.has(a.id))
+    .sort((a, b) => b.t - a.t)
+    .slice(0, max)
+    .map((a) => a.id);
 }

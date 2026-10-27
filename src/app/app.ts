@@ -1,5 +1,6 @@
 import { ALARM_ICON, Alarm, SNOOZE_MS, alarmActive, inQuietHours, sirenDue } from './close-alarm';
-import { TING_CHECK_TIMEOUT_MS, TingDedupe, TingResult, withTimeout } from './ting-queue';
+import { TING_CHECK_TIMEOUT_MS, TingDedupe, TingResult, backfillIds, nextPoolLookup, withTimeout } from './ting-queue';
+import { geckoJson } from './gecko';
 import { RpcBudgetService } from './rpc-budget.service';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
@@ -1409,11 +1410,24 @@ export class App {
         } catch {}
         return;
       }
+      // Alerts from the last hour that came in while the app was closed or reloading: checked now.
+      if (!this.tingBackfilled) {
+        this.tingBackfilled = true;
+        const ids = new Set(backfillIds(s.alerts.filter((a) => a.id <= seen), this.tingResults(), Date.now()));
+        for (const alert of s.alerts.filter((a) => ids.has(a.id)).sort((a, b) => b.id - a.id)) await this.handleTingAlert(alert);
+      }
       for (const alert of s.alerts.filter((a) => a.id > seen).sort((a, b) => a.id - b.id)) {
         await this.handleTingAlert(alert);
         try {
           localStorage.setItem(this.tingSeenKey, String(alert.id));
         } catch {}
+      }
+      // Alerts whose token had no Meteora pool yet: look again when due (one per tick).
+      const now = Date.now();
+      const due = [...this.tingRetries.values()].filter((r) => r.at <= now).sort((a, b) => a.at - b.at)[0];
+      if (due) {
+        this.tingRetries.delete(due.alert.id);
+        await this.handleTingAlert(due.alert, due.tries);
       }
     } finally {
       this.tingBusy = false;
@@ -1425,8 +1439,20 @@ export class App {
   /** Alerts whose check is running now (only these show "checking…"). */
   protected readonly tingPending = signal<Set<number>>(new Set());
 
-  private async handleTingAlert(alert: TingAlert): Promise<void> {
-    const set = (r: TingResult) => this.setTingResult(alert.id, r);
+  /** Alerts waiting to look for their token's Meteora pool again (it often appears minutes later). */
+  private readonly tingRetries = new Map<number, { alert: TingAlert; tries: number; at: number }>();
+  private tingBackfilled = false;
+
+  private async handleTingAlert(alert: TingAlert, tries = 0): Promise<void> {
+    const set = (r: TingResult) => {
+      if (r.noPool) {
+        // No pool yet: say when it looks again, or that it stopped looking.
+        const retryAt = nextPoolLookup(alert.t, tries);
+        if (retryAt) this.tingRetries.set(alert.id, { alert, tries: tries + 1, at: retryAt });
+        r = { ...r, noPool: { tries: tries + 1, retryAt }, note: retryAt ? `No Meteora DLMM pool for this token yet; looking again at ${new Date(retryAt).toLocaleTimeString()}.` : 'No Meteora DLMM pool for this token (looked for 20 minutes).' };
+      }
+      this.setTingResult(alert.id, r);
+    };
     const keys = alert.addresses.map((a) => a.address);
     if (!keys.length) return set({ note: 'No token or pool address in this alert.' });
     this.tingPending.update((p) => new Set(p).add(alert.id));
@@ -1468,7 +1494,9 @@ export class App {
         }
       }
     }
-    if (!target) return { note: 'No Meteora DLMM pool found for this alert.' };
+    // Meteora's search can lag behind a new pool: GeckoTerminal's list of the token's pools as backup.
+    if (!target) target = await this.dlmmPoolViaGecko(alert.addresses.filter((a) => a.kind !== 'pool').map((a) => a.address));
+    if (!target) return { note: 'No Meteora DLMM pool for this token yet.', noPool: { tries: 0 } };
     const key = target.address;
     const mint = this.tokenMint(target);
     const held = this.heldMint(mint);
@@ -1489,6 +1517,23 @@ export class App {
       this.notify(`ting:${key}`, 'returning', `Ting: ${target.tokenX}-${target.tokenY} looks like an Open`, `${v.reasons[0] ?? ''}${held ? ' (you already hold this token)' : ''}`, 'ting');
     }
     return { pool: target.address, symbol: `${target.tokenX}-${target.tokenY}`, call: v.call, held };
+  }
+
+  /** The token's busiest Meteora DLMM pool from GeckoTerminal's list of its pools (dex "meteora"). */
+  private async dlmmPoolViaGecko(mints: string[]): Promise<PoolSummary | undefined> {
+    for (const m of mints) {
+      try {
+        const res = await geckoJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${m}/pools?page=1`);
+        const dlmm = (res.data ?? [])
+          .filter((p: any) => p.relationships?.dex?.data?.id === 'meteora')
+          .sort((a: any, b: any) => Number(b.attributes?.reserve_in_usd ?? 0) - Number(a.attributes?.reserve_in_usd ?? 0))[0];
+        const d = dlmm ? await this.meteora.poolDetail(String(dlmm.attributes.address)) : undefined;
+        if (d) return d.summary;
+      } catch {
+        // Next token, or none.
+      }
+    }
+    return undefined;
   }
 
   /** Results by alert id, kept in this browser so a reload doesn't lose them (last 50). */

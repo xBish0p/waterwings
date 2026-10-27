@@ -1,4 +1,4 @@
-import { TING_REUSE_MS, TingDedupe, TingResult, withTimeout } from './ting-queue';
+import { TING_REUSE_MS, TingDedupe, TingResult, backfillIds, nextPoolLookup, withTimeout } from './ting-queue';
 
 describe('one Ting check per pool or token at a time', () => {
   it('shares a running check with later alerts on the same token or pool', async () => {
@@ -47,5 +47,18 @@ describe('one Ting check per pool or token at a time', () => {
     expect(slow).toBeTrue();
     finish('done');
     expect(await p).toBe('done');
+  });
+
+  it('looks for a missing Meteora pool again at 2, 5, 10 and 20 minutes after the alert, then stops', () => {
+    expect([0, 1, 2, 3].map((k) => nextPoolLookup(0, k)! / 60_000)).toEqual([2, 5, 10, 20]);
+    expect(nextPoolLookup(0, 4)).toBeUndefined();
+  });
+
+  it('backfills the last hour of alerts that have no result, newest first, at most 10', () => {
+    const now = 100 * 60_000;
+    const alerts = Array.from({ length: 15 }, (_, i) => ({ id: i, t: now - i * 5 * 60_000 }));
+    const results = new Map<number, unknown>([[1, {}]]);
+    // 5-minute steps: alerts 0-11 are within the hour; 1 already has a result.
+    expect(backfillIds(alerts, results, now)).toEqual([0, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 });
