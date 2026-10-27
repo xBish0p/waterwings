@@ -211,6 +211,10 @@ export interface PoolStats {
   dynamicFeePct?: number;
   /** When the pool was created, epoch ms (when known). */
   createdAt?: number;
+  /** Price of token X in token Y at the active bin, and the amounts of each the pool holds (UI units). */
+  currentPrice?: number;
+  xAmount?: number;
+  yAmount?: number;
 }
 
 /** Token risk signals normalised across providers. Every field is optional: providers differ. */

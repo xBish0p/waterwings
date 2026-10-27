@@ -156,3 +156,60 @@ export function detectCluster(holders: Holder[], s: ClusterSettings): HolderClus
     text: `${members.length} of the top ${considered} ${parts.join(', ')} · ${pctText(pct)}% of supply`,
   };
 }
+
+/** Proven links between top holders (CrawlScan's idea): bought in the same transaction, or sent the token by the same wallet. */
+export interface LinkedHolders {
+  groups: { wallets: number; pct: number; how: 'same buy' | 'same block' | 'same distributor' }[];
+  /** Distinct wallets in any group, and their combined token amount (UI units) and % of supply. */
+  wallets: number;
+  amount: number;
+  pct: number;
+  /** The wallets, for the sell-off watch. Never shown. */
+  members: string[];
+}
+
+/**
+ * Groups of 2+ top holders whose first token transaction was the same one (bought together), or
+ * who first got the token by a plain transfer from the same wallet (a distributor). Show-only.
+ */
+export function linkedHolders(holders: (Holder & { firstSig?: string; firstSlot?: number; distributor?: string })[]): LinkedHolders | undefined {
+  const groups: LinkedHolders['groups'] = [];
+  const members = new Set<string>();
+  const add = (by: (h: (typeof holders)[number]) => string | undefined, how: 'same buy' | 'same block' | 'same distributor') => {
+    const m = new Map<string, typeof holders>();
+    for (const h of holders) {
+      const k = by(h);
+      if (k) m.set(k, [...(m.get(k) ?? []), h]);
+    }
+    for (const g of m.values()) {
+      if (g.length < 2) continue;
+      groups.push({ wallets: g.length, pct: g.reduce((s, h) => s + h.pct, 0), how });
+      for (const h of g) members.add(h.owner);
+    }
+  };
+  add((h) => h.firstSig, 'same buy');
+  // Different transactions in the same block: a bundle (wallets already counted above aren't double-grouped).
+  add((h) => (h.firstSlot !== undefined && !holders.some((o) => o !== h && o.firstSig && o.firstSig === h.firstSig) ? String(h.firstSlot) : undefined), 'same block');
+  add((h) => h.distributor, 'same distributor');
+  if (!groups.length) return undefined;
+  const linked = holders.filter((h) => members.has(h.owner));
+  return { groups, wallets: linked.length, amount: linked.reduce((s, h) => s + h.amount, 0), pct: linked.reduce((s, h) => s + h.pct, 0), members: [...members] };
+}
+
+/**
+ * How far price falls if `tokens` (UI units) are sold into a DLMM pool, walking down its bins:
+ * each bin below the active one holds `sol` SOL, bought at that bin's price. `priceSol` is the
+ * active price (SOL per token). Returns the drop in % and whether the pool's liquidity ran out first.
+ */
+export function sellImpact(binsBelowSol: number[], binStepBps: number, priceSol: number, tokens: number): { dropPct: number; exhausted: boolean } | undefined {
+  if (!(priceSol > 0) || !(tokens > 0) || !binsBelowSol.length) return undefined;
+  const step = 1 + binStepBps / 10000;
+  let left = tokens;
+  for (let k = 0; k < binsBelowSol.length; k++) {
+    const price = priceSol * Math.pow(step, -(k + 1));
+    const can = binsBelowSol[k] / price;
+    if (can >= left) return { dropPct: (1 - Math.pow(step, -(k + 1) + (1 - left / can))) * 100, exhausted: false };
+    left -= can;
+  }
+  return { dropPct: (1 - Math.pow(step, -binsBelowSol.length)) * 100, exhausted: true };
+}

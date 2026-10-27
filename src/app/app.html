@@ -133,12 +133,15 @@
               </span>
               <!-- Notes on their own line, so the name and calls above are never covered. -->
               @let exits = exitsOf(p.mint);
-              @if (exits.length || p.gmgn === 'missing') {
+              @let sn = p.plan?.sanity;
+              @if (exits.length || p.gmgn === 'missing' || (sn && sn.level !== 'ok' && sn.level !== 'unknown')) {
                 <span class="flex flex-wrap items-center gap-1 pl-5">
                   @for (x of exits; track x.kind) {
                     <span class="whitespace-nowrap rounded-md border px-1.5 text-[11px] leading-5" [class.border-close]="x.level === 'close' || x.level === 'watch'" [class.text-close]="x.level === 'close' || x.level === 'watch'" [class.bg-close-bg]="x.level === 'close' || x.level === 'watch'" [class.border-hold]="x.level === 'adding'" [class.text-hold]="x.level === 'adding'" [class.bg-hold-bg]="x.level === 'adding'" [class.text-muted-foreground]="x.level === 'out'" [title]="x.text">{{ groupLabel[x.kind] }} {{ groupWord(x.level) }}</span>
                   }
                   @if (p.gmgn === 'missing') { <span class="whitespace-nowrap rounded-md border border-watch bg-watch-bg px-1.5 text-[11px] leading-5 text-watch" title="Made without GMGN data (rate limited or unreachable)">GMGN missing</span> }
+                  @if (sn && sn.solSide !== undefined && sn.solSide < 0.5) { <span class="whitespace-nowrap rounded-md border border-close bg-close-bg px-1.5 text-[11px] leading-5 text-close" title="Almost no SOL in the pool at check time: arb risk">{{ sn.solSide | number: '1.0-2' }} SOL side</span> }
+                  @if (sn && sn.gapPct !== undefined && (sn.gapPct > 5 || sn.gapPct < -5)) { <span class="whitespace-nowrap rounded-md border px-1.5 text-[11px] leading-5" [class.border-close]="sn.gapPct > 15 || sn.gapPct < -15" [class.text-close]="sn.gapPct > 15 || sn.gapPct < -15" [class.border-watch]="!(sn.gapPct > 15 || sn.gapPct < -15)" [class.text-watch]="!(sn.gapPct > 15 || sn.gapPct < -15)" title="Pool price vs the market at check time">price {{ sn.gapPct >= 0 ? '+' : '' }}{{ sn.gapPct | number: '1.0-0' }}%</span> }
                 </span>
               }
               @if (r.newest && r.count > 1) {
@@ -758,6 +761,14 @@
     <!-- Status: the latest alert when it adds something, and the holders line. -->
     <ng-template #cardStatus let-raw>
       @let a = asAssessment(raw);
+      @let rr = rugRisk(a.risks[0]);
+      @if (rr.level === 'High' || rr.level === 'Elevated') {
+        <span class="flex h-5 items-center gap-2 text-xs" [title]="'Rug risk (shown only, not in the verdict): ' + rr.reasons.join(' · ')">
+          <span hlmBadge [variant]="rr.level === 'High' ? 'close' : 'watch'">Rug risk {{ rr.level }}</span>
+          @if (feeTier(a.pool?.baseFeePct); as ft) { <span hlmBadge [variant]="ft.label === 'too low' ? 'watch' : 'hold'" title="Fee tier for a knowing gamble: under 3% too low, 3-5% good, 10% amazing">Fee {{ ft.pct | number: '1.0-2' }}% · {{ ft.label }}</span> }
+          <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ rr.reasons[0] }}</span>
+        </span>
+      }
       @let hzr = hzByRow().get(rowId(a));
       @if (!hzr) {
         <span class="flex h-5 items-center gap-2 text-xs text-muted-foreground"><hlm-spinner aria-label="Reading the trend" /><span hlmSkeleton class="h-3 w-24 rounded bg-muted"></span></span>
@@ -914,6 +925,21 @@
             @else if (g.state === 'ok' && cr.gmgnRetry) { <span hlmBadge variant="outline" title="Checked again now that GMGN answered">with GMGN (late)</span> }
             @else if (g.state === 'ok' && g.message) { <span class="text-xs text-watch" [title]="g.message">GMGN partial</span> }
           }
+          @if (cr.sanity; as sn) {
+            <!-- Pool sanity, always shown: fee, TVL, the SOL side and the price vs the market (arb risk). -->
+            <span class="flex w-full flex-wrap items-center gap-2 text-sm">
+              <span class="font-mono" title="Base fee / TVL">Fee {{ cr.a.pool?.baseFeePct | number: '1.0-2' }}% · TVL {{ usdShort(sn.tvlUsd ?? 0) }}</span>
+              @if (sn.solSide !== undefined) {
+                <span hlmBadge [variant]="sn.solSide < 0.5 ? 'close' : 'outline'" [title]="sn.solSide < 0.5 ? 'Almost no SOL in the pool: adding liquidity here gets arbed' : 'SOL held by the pool'">{{ sn.solSide | number: '1.0-2' }} SOL side</span>
+              }
+              @if (sn.gapPct !== undefined) {
+                <span hlmBadge [variant]="sn.level === 'bad' && (sn.gapPct > 15 || sn.gapPct < -15) ? 'close' : (sn.gapPct > 5 || sn.gapPct < -5) ? 'watch' : 'outline'" [title]="'Pool price vs the market (' + sn.marketSource + '): within 5% is fine; a bigger gap gets arbed. ' + sn.notes.join(' · ')">Price {{ sn.gapPct >= 0 ? '+' : '' }}{{ sn.gapPct | number: '1.0-1' }}% vs market</span>
+              } @else {
+                <span class="text-xs text-muted-foreground" title="No market price to compare with">price vs market: n/a</span>
+              }
+              @if (sn.notes.length) { <span class="min-w-0 flex-1 truncate text-xs text-close" [title]="sn.notes.join(' · ')">{{ sn.notes[0] }}</span> }
+            </span>
+          }
           @if (!savedAt) {
             <!-- One fixed line: what's still being filled in, then whether it changed the call. -->
             <span class="flex h-5 w-full items-center gap-1.5 text-xs" [class.text-muted-foreground]="!cr.updatedFrom" [class.text-watch]="!!cr.updatedFrom">
@@ -1016,6 +1042,18 @@
             @if (cr.a.outlook?.accumulation) { <span hlmBadge variant="default" [title]="cr.a.outlook!.accumulation!">Accumulation</span> }
             @if (cr.a.pace?.borrowedFrom; as bf) { <span hlmBadge variant="outline" title="This pool is too new for its own price history">New pool · history from {{ bf }}</span> }
             @if (cr.filling?.holders) { <span hlmBadge variant="outline" class="gap-1"><hlm-spinner aria-label="Reading top holders" class="text-[length:--spacing(3)]" />Holders</span> }
+            <!-- Rug risk and linked holders: shown and logged, never part of the call. -->
+            @if (cr.rug; as rg) {
+              @if (rg.level !== 'Unknown') { <span hlmBadge [variant]="rg.level === 'High' ? 'close' : rg.level === 'Elevated' ? 'watch' : 'outline'" [title]="'Rug risk (shown only, not in the call): ' + rg.reasons.join(' · ')">Rug risk {{ rg.level }}@if ((rg.unlockedPct ?? 0) >= 1) { · LP {{ rg.unlockedPct | number: '1.0-0' }}% unlocked }</span> }
+            }
+            @if (cr.rug && gamble(cr.rug, cr.a.pool?.createdAt)) {
+              @if (feeTier(cr.a.pool?.baseFeePct); as ft) {
+                <span hlmBadge [variant]="ft.label === 'too low' ? 'watch' : 'hold'" [title]="ft.label === 'too low' && cr.rug.level !== 'Low' ? 'A fresh pool with rug traits at a low fee: some rug pools launch at 1% as part of the trap. For a knowing gamble you want 3%+ (10% is rare and great).' : 'Fee tier for a knowing gamble: under 3% too low, 3-5% good, 10% amazing.'">Fee {{ ft.pct | number: '1.0-2' }}% · {{ ft.label }}</span>
+              }
+            }
+            @if (cr.linked; as lk) {
+              <span hlmBadge [variant]="(lk.impact?.dropPct ?? 0) >= 30 ? 'watch' : 'outline'" [title]="'Linked top holders (' + lk.how.join(', ') + '). If they sold through the liquidity of this pool, price would fall about this much. Shown only, not in the call.'">Linked {{ lk.wallets }} · {{ lk.pct | number: '1.0-0' }}%@if (lk.impact; as im) { · if sold −{{ im.dropPct | number: '1.0-0' }}%{{ im.exhausted ? '+' : '' }} }</span>
+            }
             @for (r of cr.a.risks; track r.mint) {
               @if (r.holderCluster; as hc) { <span hlmBadge variant="outline" title="Top holders that look like one operator. Watched for selling.">Holder cluster {{ hc.wallets }} · {{ hc.pct | number: '1.0-0' }}%</span> }
               @else if (r.holderCluster === null && $first) { <span hlmBadge variant="outline" class="text-muted-foreground" title="Top holders checked: none look like one operator">No holder cluster</span> }

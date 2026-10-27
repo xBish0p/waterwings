@@ -4,7 +4,7 @@ import { SettingsService } from './settings.service';
 import { DEFAULT_RPC } from './solana.service';
 import { GMGN_HELD, GMGN_REST, GmgnCallOpts, GmgnHolder, taggedHolders } from './gmgn';
 import { GmgnService } from './gmgn.service';
-import { Holder, HolderCluster, detectCluster } from './cluster';
+import { Holder, HolderCluster, LinkedHolders, detectCluster, linkedHolders } from './cluster';
 import { ExitSettings, GroupExit, WalletFlow, WatchGroup, addSample, exitOf, newGroup, walletFlows } from './exitwatch';
 
 /** Programs a plain wallet-to-wallet transfer touches; anything else (a DEX) means a sale. */
@@ -245,6 +245,26 @@ export class HoldersService {
   }
 
   /** The cached result for a token, without fetching. */
+  /** Linked top holders (same buy transaction or same distributor) from the last holder check: show-only. */
+  private readonly linkedByMint = new Map<string, LinkedHolders | null>();
+  linked(mint: string | undefined): LinkedHolders | null | undefined {
+    return mint ? this.linkedByMint.get(mint) : undefined;
+  }
+
+  /** Who sent `account` its first tokens, when that was a plain transfer (no swap or other program). */
+  private async distributorOf(signature: string, account: string, owner: string): Promise<string | undefined> {
+    try {
+      const tx = await this.call('getTransaction', [signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]);
+      const ixs = [...(tx?.transaction?.message?.instructions ?? []), ...(tx?.meta?.innerInstructions ?? []).flatMap((x: any) => x.instructions)];
+      if (!ixs.every((ix: any) => TRANSFER_PROGRAMS.has(ix.programId))) return undefined;
+      const t = ixs.find((ix: any) => ['transfer', 'transferChecked'].includes(ix.parsed?.type) && ix.parsed?.info?.destination === account);
+      const from = t?.parsed?.info?.authority ?? t?.parsed?.info?.multisigAuthority;
+      return from && from !== owner ? from : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   peek(mint: string): HolderCluster | null | undefined {
     return this.done.get(mint);
   }
@@ -314,7 +334,7 @@ export class HoldersService {
       // Owner types unknown: keep everything but burns (pools are already left out above).
     }
 
-    const holders: (Holder & { account: string })[] = [];
+    const holders: (Holder & { account: string; firstSig?: string; firstSlot?: number; distributor?: string })[] = [];
     for (const a of accounts) {
       if (a.owner && isWallet(a.owner) && a.amount > 0 && a.pct !== undefined) holders.push({ owner: a.owner, account: a.address, amount: a.amount, pct: a.pct });
     }
@@ -328,7 +348,15 @@ export class HoldersService {
         byPct.slice(i, i + HISTORY_CONCURRENT).map(async (h) => {
           try {
             const sigs: any[] = await this.call('getSignaturesForAddress', [h.account, { limit: HISTORY_SIGS }]);
-            if (sigs.length && sigs.length < HISTORY_SIGS) h.firstAt = sigs[sigs.length - 1]?.blockTime ?? undefined;
+            if (sigs.length && sigs.length < HISTORY_SIGS) {
+              const first = sigs[sigs.length - 1];
+              h.firstAt = first?.blockTime ?? undefined;
+              // Linked holders (show-only): the first transaction itself, and who sent the token if it
+              // was a plain transfer (a distributor) rather than a buy.
+              h.firstSig = first?.signature;
+              h.firstSlot = typeof first?.slot === 'number' ? first.slot : undefined;
+              if (first?.signature) h.distributor = await this.distributorOf(first.signature, h.account, h.owner);
+            }
           } catch {
             // Leave this holder's time unknown.
           }
@@ -349,6 +377,7 @@ export class HoldersService {
       }
     }
     const cluster = detectCluster(holders, { strongWallets: t.clusterStrongWallets, strongPct: t.clusterStrongPct }) ?? null;
+    this.linkedByMint.set(mint, linkedHolders(byPct) ?? null);
 
     // Groups for the sell-off watch. Kept from an earlier check if already watched, so its history stays.
     if (!this.groups.get(mint)?.some((g) => g.kind !== 'watched')) {

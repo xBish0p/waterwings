@@ -351,6 +351,8 @@ export interface CheckPlan {
   source?: 'ting';
   /** Suggested range for the planned hold (range-suggest.ts), logged to score later: did price stay inside? */
   suggestedRange?: import('./range-suggest').RangeSuggestion;
+  /** Pool sanity at check time (pool-sanity.ts): SOL side, TVL and the price gap vs the market, logged to score later. */
+  sanity?: { solSide?: number; tvlUsd?: number; gapPct?: number; level: string };
   /** Ting checks: the alert's token stats (log only, not part of the score). */
   ting?: import('./ting-fields').TingStats;
 }

@@ -119,6 +119,9 @@ export class MeteoraService {
         num(p.dynamic_fee_pct || p.pool_config?.base_fee_pct) * (1 - num(p.pool_config?.protocol_fee_pct) / 100),
       baseFeePct: num(p.pool_config?.base_fee_pct),
       dynamicFeePct: num(p.dynamic_fee_pct) || undefined,
+      currentPrice: num(p.current_price) || undefined,
+      xAmount: Number.isFinite(Number(p.token_x_amount)) ? Number(p.token_x_amount) : undefined,
+      yAmount: Number.isFinite(Number(p.token_y_amount)) ? Number(p.token_y_amount) : undefined,
     };
   }
 }

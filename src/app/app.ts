@@ -1,3 +1,6 @@
+import { PoolSanity, poolSanity } from './pool-sanity';
+import { RugRisk, feeTier, gambleView, rugRisk } from './rug-risk';
+import { sellImpact } from './cluster';
 import { ALARM_ICON, Alarm, SNOOZE_MS, alarmActive, inQuietHours, sirenDue } from './close-alarm';
 import { TING_CHECK_TIMEOUT_MS, TingDedupe, TingResult, backfillIds, nextPoolLookup, withTimeout } from './ting-queue';
 import { geckoJson } from './gecko';
@@ -1084,6 +1087,8 @@ export class App {
     // The pool's bins (RPC) are read alongside the rest; the SOL-sided plan below needs them.
     const liqP = this.solana.binLiquidity(p.address);
     liqP.catch(() => undefined);
+    // The token's market price (Jupiter, else GeckoTerminal), to compare with the pool's own price.
+    const marketP = mints[0] ? this.marketPrice(mints[0]) : Promise.resolve(undefined);
     const [pool, shortPace, risks] = await Promise.all([
       this.meteora.pool(p.address).catch(() => undefined),
       this.candles.pace(p.address, now, checkPriority),
@@ -1241,8 +1246,21 @@ export class App {
     // Fast drops vs the planned range over the last hour: shown, not part of the call yet.
     const drops = pace ? entryDrops(pace.candles, plannedWidth(Math.max(1, Math.round(this.checkBins || 60)), p.binStep)) : undefined;
     const mcap = risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
+    // Pool sanity (show and log only): SOL side, TVL and the pool's price vs the market.
+    const market = await marketP;
+    const sanity = poolSanity({
+      solSide: p.tokenYMint === SOL ? pool?.yAmount : p.tokenXMint === SOL ? pool?.xAmount : undefined,
+      tvlUsd: pool?.tvl,
+      poolPriceSol: p.tokenYMint === SOL ? pool?.currentPrice : undefined,
+      marketPriceUsd: market?.usd,
+      marketSource: market?.source,
+      solUsd,
+    });
+    // Rug risk and linked holders (show and log only): filled in with the holder data below.
+    let rug = rugRisk(risks[0]);
+    let linked: { wallets: number; pct: number; how: string[]; impact?: { dropPct: number; exhausted: boolean } } | undefined;
     const resultOf = (gmgn: CheckResult['gmgn'], filling?: CheckResult['filling'], updatedFrom?: string): CheckResult => ({
-      a, v: calls.best, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, drops, gmgn, gmgnRetry: opts.gmgnRetry, ranges, filling, updatedFrom,
+      a, v: calls.best, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, drops, gmgn, gmgnRetry: opts.gmgnRetry, ranges, filling, updatedFrom, rug, linked, sanity,
     });
     // Progressive: show this first verdict now, then fill in holders, Solana Tracker and GMGN.
     const callText = () => `${calls.quick.call} / ${calls.hold.call}`;
@@ -1263,6 +1281,23 @@ export class App {
     const cluster = await clusterP.catch(() => null);
     if (risks[0]) {
       risks[0] = { ...risks[0], holderCluster: cluster, groupExits: this.holders.exits(mints[0], now), watchedFlows: this.holders.flows(mints[0], now), freshKols: this.holders.freshKols(mints[0], now) };
+      // Linked top holders (same buy, same distributor) and what their selling would do through this pool's bins.
+      const lh = this.holders.linked(mints[0]);
+      const soldPct = Math.max(lh?.pct ?? 0, cluster?.pct ?? 0);
+      const lastUsd = pace?.candles.at(-1)?.close;
+      let impact: { dropPct: number; exhausted: boolean } | undefined;
+      if (soldPct > 0 && lastUsd && mcap && p.tokenYMint === SOL) {
+        const liq = await liqP.catch(() => undefined);
+        if (liq) {
+          const below = Array.from({ length: 300 }, (_, k) => {
+            const b = liq.bins.get(liq.activeId - 1 - k);
+            return b ? Number(b.y) / 1e9 : 0;
+          });
+          impact = sellImpact(below, p.binStep, lastUsd / solUsd, ((soldPct / 100) * mcap) / lastUsd);
+        }
+      }
+      if (lh || cluster) linked = { wallets: Math.max(lh?.wallets ?? 0, cluster?.wallets ?? 0), pct: soldPct, how: [...new Set([...(lh?.groups.map((g) => g.how) ?? []), ...(cluster ? ['look-alike cluster'] : [])])], impact };
+      rug = rugRisk(risks[0], lh?.pct);
       a = assessWith(risks);
       calls = callsFor(a);
       if (current()) this.checkResult.set(resultOf({ state: this.gmgnService.enabled ? 'skipped' : 'off' }, { st: this.st.enabled && !!mints[0] && notSkip(), gmgn: this.gmgnService.enabled && !!mints[0] && notSkip() }, callText() !== firstCall ? firstCall : undefined));
@@ -1315,8 +1350,9 @@ export class App {
           source: opts.source,
           ting: opts.ting,
           suggestedRange: ranges?.hold,
+          sanity: { solSide: sanity.solSide, tvlUsd: sanity.tvlUsd, gapPct: sanity.gapPct, level: sanity.level },
         }
-      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source, ting: opts.ting, suggestedRange: ranges?.hold };
+      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source, ting: opts.ting, suggestedRange: ranges?.hold, sanity: { solSide: sanity.solSide, tvlUsd: sanity.tvlUsd, gapPct: sanity.gapPct, level: sanity.level } };
     const checkPos =
       checkPlan?.shares && checkPlan.weights && pool
         ? posModel(
@@ -1533,6 +1569,21 @@ export class App {
         // Next token, or none.
       }
     }
+    return undefined;
+  }
+
+  /** A token's market price in USD: Jupiter, else GeckoTerminal. */
+  private async marketPrice(mint: string): Promise<{ usd: number; source: 'Jupiter' | 'GeckoTerminal' } | undefined> {
+    try {
+      const j = await getJson<any>(`https://lite-api.jup.ag/price/v3?ids=${mint}`);
+      const usd = Number(j?.[mint]?.usdPrice);
+      if (usd > 0) return { usd, source: 'Jupiter' };
+    } catch {}
+    try {
+      const g = await geckoJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${mint}`);
+      const usd = Number(g?.data?.attributes?.price_usd);
+      if (usd > 0) return { usd, source: 'GeckoTerminal' };
+    } catch {}
     return undefined;
   }
 
@@ -2335,6 +2386,12 @@ export class App {
     return seen.length ? (Date.now() - Math.min(...seen)) / 60_000 : 0;
   }
   protected readonly trendText = trendText;
+  protected readonly rugRisk = rugRisk;
+  protected readonly feeTier = feeTier;
+  /** The gamble view (fee tier with rug traits) for a pool: rug risk Elevated/High, or under a day old. */
+  protected gamble(rug: RugRisk, createdAt: number | undefined): boolean {
+    return gambleView(rug, createdAt ? (Date.now() - createdAt) / 3_600_000 : undefined);
+  }
   protected readonly nowSec = () => this.clock() / 1000;
   /** Logged when either way of judging volume changes level, so both can be scored later. */
   private readonly lastLive = new Map<string, string>();
@@ -2465,6 +2522,11 @@ type CheckResult = {
   filling?: { holders?: boolean; st?: boolean; gmgn?: boolean };
   /** The first verdict's calls ("Quick / Hold") when the filled-in data changed them. */
   updatedFrom?: string;
+  /** Rug risk (rug-risk.ts) and linked top holders with their sell impact through this pool: show and log only. */
+  rug?: RugRisk;
+  /** Pool sanity: SOL side, TVL and price gap vs the market (pool-sanity.ts). */
+  sanity?: PoolSanity;
+  linked?: { wallets: number; pct: number; how: string[]; impact?: { dropPct: number; exhausted: boolean } };
   a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean; ranges?: { quick?: RangeSuggestion; hold?: RangeSuggestion; planStay?: number; holdMin: number } };
 
 type BaseColor = 'stone' | 'slate' | 'zinc' | 'neutral' | 'gray';
