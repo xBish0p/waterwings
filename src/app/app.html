@@ -1407,7 +1407,8 @@
           </div>
           <div class="flex flex-col gap-1.5">
             <label hlmLabel for="data-rpc">Solana RPC URL</label>
-            <input hlmInput id="data-rpc" name="data-rpc" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().solanaRpc" (ngModelChange)="setKey('solanaRpc', $event)" placeholder="Blank = public RPC via the dev server" />
+            <!-- A private RPC URL usually carries an API key: hidden like the keys above. -->
+            <span class="flex gap-1.5"><input hlmInput id="data-rpc" name="data-rpc" type="text" class="flex-1 font-mono" [class.[-webkit-text-security:disc]]="!showKeys()" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().solanaRpc" (ngModelChange)="setKey('solanaRpc', $event)" placeholder="Blank = public RPC via the dev server" /><button hlmBtn variant="ghost" size="sm" type="button" (click)="showKeys.set(!showKeys())" [attr.aria-pressed]="showKeys()">{{ showKeys() ? 'Hide' : 'Show' }}</button></span>
             <span class="text-xs text-muted-foreground">Resolves pasted position addresses; holder checks</span>
           </div>
         </div>

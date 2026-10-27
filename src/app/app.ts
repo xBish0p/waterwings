@@ -37,7 +37,7 @@ import { RerangeService } from './rerange.service';
 import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
 import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
 import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
-import { getJson, postJson, rpcGate } from './http';
+import { getJson, postJson, rpcGate, setRpcLimits } from './http';
 import { SCENARIOS, SCENARIO_LABEL, ShapeAdvice, ShapeName, ShapeResult, classifyShape, compareShapes, distancesOf, shapeAdvice, weightsByDistance, shapeNote } from './shapes';
 import { RhythmService } from './rhythm.service';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
@@ -676,6 +676,8 @@ export class App {
       clearInterval(timer);
       if (seconds > 0) timer = setInterval(() => this.whenDue('analyze', HIDDEN_REFRESH_MS) && this.analyze(), Math.max(15, seconds) * 1000);
     });
+    // A private RPC (Settings) gets more calls a second than the public one.
+    effect(() => setRpcLimits(!!this.settings.keys().solanaRpc));
     let liveTimer: ReturnType<typeof setInterval> | undefined;
     effect(() => {
       const seconds = this.settings.thresholds().liveVolumeSeconds;

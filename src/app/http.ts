@@ -21,6 +21,14 @@ export async function getJson<T>(url: string, headers: Record<string, string> = 
 export const rpcGate = new RateGate('Solana RPC', { perMinute: 240, concurrent: 4, minGapMs: 120, pauseMs: 1000, maxPauseMs: 30_000 });
 
 /**
+ * Your own RPC URL (Settings) allows more than the public one: sized for Helius's free tier
+ * (10 requests a second; kept at 7 to leave room). The public RPC stays at about 4 a second.
+ */
+export function setRpcLimits(customRpc: boolean): void {
+  rpcGate.configure(customRpc ? { perMinute: 420, concurrent: 6, minGapMs: 80 } : { perMinute: 240, concurrent: 4, minGapMs: 120 });
+}
+
+/**
  * POST a JSON body and read a JSON reply, with the same readable errors as getJson. JSON-RPC
  * bodies go through rpcGate; a 429 pauses the gate and the call is tried again up to 3 times
  * (`retryDelaysMs` fixes the pauses, for tests).

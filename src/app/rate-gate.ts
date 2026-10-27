@@ -76,6 +76,12 @@ export class RateGate {
     return (this.o.sleep ?? ((t: number) => new Promise<void>((ok) => setTimeout(ok, t))))(ms);
   }
 
+  /** New limits from now on (e.g. a private RPC allows more than the public one). */
+  configure(o: Partial<Pick<GateOptions, 'perMinute' | 'concurrent' | 'minGapMs'>>): void {
+    Object.assign(this.o, o);
+    this.pump();
+  }
+
   /** The cached answer for a key, if still fresh. */
   peek<T>(key: string, ttlMs: number): T | undefined {
     const hit = this.cache.get(key);
