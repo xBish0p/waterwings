@@ -64,6 +64,11 @@ export interface Thresholds {
   minAlertAgeMin: number;
   /** GMGN plan rate limit, requests per second = burst: 5 Free, 20 Plus, 50 Pro. */
   gmgnPlan: number;
+  /**
+   * Live volume alerts: 0 = fixed ratios on 1m candles (last 5 min vs 30 min), 1 = sliding horizon
+   * (candle size grows with time held) against each pool's own normal drift, with the price trend.
+   */
+  horizonAlerts: number;
   /** How long you plan to hold a position, hours: an SL that fees can't win back within it is flagged. */
   plannedHoldHours: number;
   /** Solana Tracker credits per billing period; calls pause at 80% of it. */
@@ -123,6 +128,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   gmgnPlan: 5,
   stBudget: 2500,
   plannedHoldHours: 4,
+  horizonAlerts: 1,
   stRenewDay: 1,
   rerangeMarginPct: 2,
   rugScoreClose: 60,

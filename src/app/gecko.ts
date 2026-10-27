@@ -13,6 +13,8 @@ export const geckoGate = new RateGate('GeckoTerminal', { perMinute: 24, concurre
 export function geckoTtl(url: string): number {
   if (url.includes('/ohlcv/hour')) return 30 * 60_000;
   if (url.includes('before_timestamp=')) return 24 * 3600_000; // A fixed window in the past never changes.
+  if (url.includes('/ohlcv/minute?aggregate=15')) return 5 * 60_000;
+  if (url.includes('/ohlcv/minute?aggregate=5')) return 2 * 60_000;
   if (url.includes('/ohlcv/minute')) return 55_000;
   if (url.includes('/pools?')) return 10 * 60_000;
   return 60_000;

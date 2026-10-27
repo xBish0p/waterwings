@@ -1,4 +1,4 @@
-import { alertFor, liveCall, livePaceRatio, volumeTrend } from './monitor';
+import { alertFor, horizonCall, liveCall, livePaceRatio, volumeTrend } from './monitor';
 import { Assessment, DEFAULT_THRESHOLDS, RecoveryOutlook, VolumePace } from './models';
 
 const END = 1_800_000_000;
@@ -79,5 +79,34 @@ describe('live pace', () => {
     expect(liveCall(young('Hold', outlook({ holdersShrinking: true })), 0.2, undefined, t, now).level).toBe('Close');
     const older = { ...card('Hold'), holding: { openedAt: now - 60 * 60_000 } as any } as Assessment;
     expect(liveCall(older, 0.6, undefined, t, now).level).toBe('Watch');
+  });
+});
+
+describe('sliding horizon live call', () => {
+  const band = { band: 3 as const, resolutionSec: 900, recentMin: 60, baselineMin: 1440, label: '15m' };
+  const drift = (z: number, ratio: number) => ({ z, ratio, pctile: 0.01, n: 96, recentVolume: 1, medianVolume: 1 });
+  const up = { dir: 'up' as const, aboveEma: true };
+  const down = { dir: 'down' as const, aboveEma: false, flippedAt: 1000 };
+
+  it('calls a quiet spell inside the pool’s normal drift normal, not fading', () => {
+    const c = horizonCall(card('Hold'), { band, drift: drift(-1.2, 0.6), trend: up, quietStreak: 0 }, 2000);
+    expect(c.level).toBe('Stay');
+    expect(c.reason).toContain('normal for this pool');
+  });
+
+  it('needs the drop to persist before it says fading, and keeps it a Watch while the trend is up', () => {
+    expect(horizonCall(card('Hold'), { band, drift: drift(-3.5, 0.2), trend: up, quietStreak: 1 }, 2000).level).toBe('Stay');
+    const c = horizonCall(card('Hold'), { band, drift: drift(-3.5, 0.2), trend: up, quietStreak: 2 }, 2000);
+    expect(c.level).toBe('Watch');
+    expect(c.reason).toContain("down 80% vs this pool's 24h median over the last 1h, 3.5× its usual swing (15m candles); trend intact");
+  });
+
+  it('says Close soon when volume leaves and the trend turns down, and stays quiet while waiting for recovery', () => {
+    const r = { band, drift: drift(-3.5, 0.2), trend: down, quietStreak: 3 };
+    const c = horizonCall(card('Hold'), r, 1000 + 40 * 60);
+    expect(c.level).toBe('Close soon');
+    expect(c.reason).toContain('Trend down on 15m, flipped 40m ago, under the 20 EMA');
+    expect(horizonCall(card('Hold'), { ...r, waiting: true }, 2000).level).toBe('Stay');
+    expect(horizonCall(card('Close'), { ...r, waiting: true }, 2000).level).toBe('Close');
   });
 });

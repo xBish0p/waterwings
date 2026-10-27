@@ -346,6 +346,10 @@
                   <span class="text-xs text-muted-foreground">live volume · {{ secondsAgo(lv.at) }}s ago</span>
                 </div>
               }
+              <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <button hlmBtn size="sm" [variant]="waitingRows().has(rowId(a)) ? 'secondary' : 'outline'" type="button" (click)="toggleWaiting(rowId(a))" [attr.aria-pressed]="waitingRows().has(rowId(a))">Waiting for recovery</button>
+                <span>Judges this position on hourly candles and only alerts on crash events (fast drop, sell-offs, serious risk, Close checks).</span>
+              </div>
 
               @if (tpByRow().get(rowId(a)); as row) {
                 <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
@@ -706,6 +710,14 @@
     <!-- Status: the latest alert when it adds something, and the holders line. -->
     <ng-template #cardStatus let-raw>
       @let a = asAssessment(raw);
+      @if (hzByRow().get(rowId(a)); as hz) {
+        @if (trendText(hz.trend, hz.band.label, nowSec()); as tt) {
+          <span class="flex items-center gap-2 text-xs" [title]="'Supertrend (10, 3×ATR) and the 20 EMA on ' + hz.band.label + ' candles: the timeframe grows with how long you have held.' + (hz.drift ? ' Volume ' + (hz.drift.ratio * 100 | number: '1.0-0') + '% of this pool normal, ' + (hz.drift.z | number: '1.1-1') + ' usual swings.' : '')">
+            <span hlmBadge [variant]="hz.trend!.dir === 'up' && hz.trend!.aboveEma !== false ? 'hold' : hz.trend!.dir === 'down' && hz.trend!.aboveEma === false ? 'close' : 'watch'">Trend {{ hz.trend!.dir }} · {{ hz.band.label }}</span>
+            <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ tt }}@if (hz.waiting) { · waiting for recovery }</span>
+          </span>
+        }
+      }
       @if (liveDrop().get(rowId(a)); as fd) {
         <span class="flex items-center gap-2 text-xs" title="Speed of the drop against your range width (shown and alerted; not part of the verdict yet)">
           <span hlmBadge [variant]="fd.level === 'close' ? 'close' : 'watch'">{{ fd.level === 'close' ? 'Fast drop' : fd.level === 'close-soon' ? 'Dropping' : 'Slow drop' }}</span>

@@ -1,6 +1,7 @@
+import { HorizonService } from './horizon.service';
+import { bandFor } from './horizon';
 import { PRIORITY_HELD, PRIORITY_OPEN, PRIORITY_REST } from './rate-gate';
 import { geckoGate } from './gecko';
-import { rpcGate } from './http';
 import { RangeSuggestion, stayProb, suggestRange } from './range-suggest';
 import { RangeBar, rangeBar } from './range-bar';
 import { StService } from './st.service';
@@ -12,7 +13,7 @@ import { assess, momentum, poolAge, short, usd } from './advisor';
 import { usdShort } from './poolcheck';
 import { Tier, tierOf } from './tier';
 import { AlertRow, AlertSource, addAlert, repeatsReason, sortAlerts, withoutFirstSeen } from './alerts';
-import { AlertKind, LiveCall, alertFor, liveCall, livePaceRatio, volumeTrend } from './monitor';
+import { AlertKind, HorizonRead, LiveCall, alertFor, horizonCall, liveCall, livePaceRatio, trendText, volumeTrend } from './monitor';
 import { Assessment, Thresholds, TokenRisk, TrackedWallet, VolumePace, Verdict } from './models';
 import { CandlesService, LongHistory } from './candles.service';
 import { RefLevel } from './fib';
@@ -34,7 +35,7 @@ import { RerangeService } from './rerange.service';
 import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightRanking } from './learn';
 import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
 import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
-import { getJson } from './http';
+import { getJson, postJson, rpcGate } from './http';
 import { SCENARIOS, SCENARIO_LABEL, ShapeAdvice, ShapeName, ShapeResult, classifyShape, compareShapes, distancesOf, shapeAdvice, weightsByDistance, shapeNote } from './shapes';
 import { RhythmService } from './rhythm.service';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
@@ -590,6 +591,7 @@ export class App {
     { key: 'refreshSeconds', label: 'Refresh automatically every', unit: 'sec (0 = off)' },
     { key: 'liveVolumeSeconds', label: 'Fast volume check on open positions every', unit: 'sec (0 = off)' },
     { key: 'alertSound', label: 'Play a sound with alerts', unit: '1 = on, 0 = off' },
+    { key: 'horizonAlerts', label: 'Volume alerts on a sliding horizon (candles grow with time held, vs each pool’s own normal)', unit: '1 = on, 0 = fixed 5 vs 30 min' },
     { key: 'volumeFadeClosePct', label: 'Close when recent volume pace is below the 4h pace by', unit: '%' },
     { key: 'volumeFadeWatchPct', label: 'Watch when it is below by', unit: '%' },
     { key: 'volumeSpikeMultiple', label: 'Call it a spike when recent pace is at least', unit: '× the 4h pace' },
@@ -625,7 +627,7 @@ export class App {
   /** Settings sections; anything not listed lands under Advanced. */
   protected readonly thresholdGroups = (() => {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
-      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'interestingVolumePerMin'], open: true },
+      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'horizonAlerts', 'interestingVolumePerMin'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct'] },
       { title: 'Exit: SL and sell-offs', keys: ['slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
@@ -2046,7 +2048,16 @@ export class App {
         const id = this.rowId(a);
         const pace = await this.candles.quickPace(a.holding.poolAddress, Date.now(), PRIORITY_HELD);
         const ratio = livePaceRatio(pace);
-        const call = liveCall(a, ratio, volumeTrend(pace), t);
+        const fixed = liveCall(a, ratio, volumeTrend(pace), t);
+        // Sliding horizon: read every refresh (shown on the card and logged), used for alerts when on.
+        const waiting = this.waitingRows().has(id);
+        const band = bandFor(this.heldMin(a), this.outOfRangeMin(a), waiting);
+        const hr = await this.horizon.read(a.holding.poolAddress, band, pace, this.hzState.get(id), waiting);
+        this.hzState.set(id, { streak: hr.quietStreak, barT: hr.barT });
+        this.hzByRow.update((m) => new Map(m).set(id, { ...hr, at: Date.now() }));
+        const sliding = horizonCall(a, hr);
+        this.logLive(a, id, fixed, sliding, hr);
+        const call = t.horizonAlerts ? sliding : fixed;
         const alert = alertFor(`${a.holding.tokenX}-${a.holding.tokenY}`, next.get(id), call);
         if (alert) {
           this.notify(id, alert.kind, alert.title, alert.body);
@@ -2081,6 +2092,69 @@ export class App {
   private stEvent(a: Assessment): void {
     const mint = this.tokenMint(a.holding);
     if (mint && this.st.enabled) void this.st.fetch(mint, 'event');
+  }
+
+  // ---- Sliding horizon (horizon.ts, drift.ts, indicators.ts) --------------------------------
+
+  private readonly horizon = inject(HorizonService);
+  /** Each card's band, drift and trend from the last live check. */
+  protected readonly hzByRow = signal<Map<string, HorizonRead & { at: number }>>(new Map());
+  private readonly hzState = new Map<string, { streak: number; barT?: number }>();
+  /** Positions marked "Waiting for recovery": judged on the longest band, only crash alerts. */
+  private readonly waitingKey = 'lp-close-advisor-waiting';
+  protected readonly waitingRows = signal<Set<string>>(this.loadWaiting());
+  private loadWaiting(): Set<string> {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(this.waitingKey) ?? '[]'));
+    } catch {
+      return new Set();
+    }
+  }
+  protected toggleWaiting(id: string): void {
+    const n = new Set(this.waitingRows());
+    if (n.has(id)) n.delete(id);
+    else n.add(id);
+    this.waitingRows.set(n);
+    this.hzState.delete(id);
+    try {
+      localStorage.setItem(this.waitingKey, JSON.stringify([...n]));
+    } catch {}
+  }
+  /** Minutes held: from the start of the run in this pool (HawkFi rebalances don't reset it). */
+  private heldMin(a: Assessment): number {
+    const since = a.holding.runStart ?? a.holding.openedAt;
+    return since ? (Date.now() - since) / 60_000 : 0;
+  }
+  /** Minutes the whole holding has been out of range (0 when any position is in range). */
+  private outOfRangeMin(a: Assessment): number {
+    const h = a.holding;
+    if (!h.positions.length || h.positionsOutOfRange.length < h.positions.length) return 0;
+    const since = this.settings.outOfRangeSince();
+    const seen = h.positionsOutOfRange.map((p) => since[p]).filter((x): x is number => x !== undefined);
+    return seen.length ? (Date.now() - Math.min(...seen)) / 60_000 : 0;
+  }
+  protected readonly trendText = trendText;
+  protected readonly nowSec = () => this.clock() / 1000;
+  /** Logged when either way of judging volume changes level, so both can be scored later. */
+  private readonly lastLive = new Map<string, string>();
+  private logLive(a: Assessment, id: string, fixed: LiveCall, sliding: LiveCall, hr: HorizonRead): void {
+    const sig = `${fixed.level}|${sliding.level}`;
+    if (this.lastLive.get(id) === sig) return;
+    const first = !this.lastLive.has(id);
+    this.lastLive.set(id, sig);
+    if (first && fixed.level === 'Stay' && sliding.level === 'Stay') return;
+    const t = Date.now();
+    const row = {
+      id: `${id}:${t}`,
+      t,
+      key: id,
+      pool: a.holding.poolAddress,
+      symbol: `${a.holding.tokenX}-${a.holding.tokenY}`,
+      mode: this.settings.thresholds().horizonAlerts ? 'horizon' : 'fixed',
+      fixed: { level: fixed.level, paceRatio: fixed.paceRatio },
+      horizon: { level: sliding.level, band: hr.band.label, z: hr.drift?.z, ratio: hr.drift?.ratio, n: hr.drift?.n, streak: hr.quietStreak, trend: hr.trend?.dir, aboveEma: hr.trend?.aboveEma, waiting: hr.waiting || undefined },
+    };
+    void postJson(`${location.origin}/api/journal/live-alerts`, row).catch(() => undefined);
   }
 
   /** Desktop notification (and optional sound), at most once per position and kind per 5 minutes. */

@@ -123,6 +123,72 @@ export function liveCall(a: Assessment, paceRatio: number | undefined, trend: Vo
   return { ...base, level: 'Stay', reason: pace ? `Volume holding up (${pace}).` : 'Nothing flagged.' };
 }
 
+/** What the horizon mode reads for one position: its band, the pool's own drift and the price trend. */
+export interface HorizonRead {
+  band: import('./horizon').Band;
+  drift?: import('./drift').Drift;
+  trend?: import('./indicators').TrendState;
+  /** Bars in a row that were at least 2 usual swings quieter than normal (persistence). */
+  quietStreak: number;
+  waiting?: boolean;
+}
+
+/** Bars in a row needed before a quiet spell is called (one bar of the band's size each). */
+export const QUIET_BARS = 2;
+/** Usual swings (MAD of log volume) below this pool's median for a Watch, and for Close soon. */
+export const QUIET_Z = -2;
+export const LEAVING_Z = -3;
+
+/** "40m", "5h", "2d": rounded to the unit that reads best. */
+const span = (min: number) => (min < 120 && min % 60 !== 0 ? `${Math.round(min)}m` : min < 120 ? `${min / 60}h` : min < 2880 ? `${Math.round(min / 60)}h` : `${Math.round(min / 1440)}d`);
+
+/** "Trend: down on 5m, flipped 40m ago, under the 20 EMA". */
+export function trendText(tr: import('./indicators').TrendState | undefined, label: string, nowSec: number): string | undefined {
+  if (!tr) return undefined;
+  const ago = tr.flippedAt !== undefined ? `, flipped ${span(Math.max(1, Math.round((nowSec - tr.flippedAt) / 60)))} ago` : '';
+  const emaText = tr.aboveEma === undefined ? '' : tr.aboveEma ? ', over the 20 EMA' : ', under the 20 EMA';
+  return `Trend ${tr.dir} on ${label}${ago}${emaText}`;
+}
+
+/**
+ * Live call in horizon mode: volume is judged against this pool's own normal drift on the
+ * position's band (horizon.ts, drift.ts), and the price trend on the same candles decides how
+ * serious a quiet spell is. Crash alerts (fast drop, sell-offs) are separate and unchanged.
+ */
+export function horizonCall(a: Assessment, r: HorizonRead, nowSec = Date.now() / 1000): LiveCall {
+  const o = a.outlook;
+  if (a.verdict === 'Close') {
+    const why = a.reasons.find((x) => x.level === 'Close')?.text ?? 'close signals on the last full check';
+    return { level: 'Close', reason: why };
+  }
+  const d = r.drift;
+  const b = r.band;
+  const tr = r.trend;
+  const trendDown = !!tr && (tr.dir === 'down' || tr.aboveEma === false);
+  const trendUp = !!tr && tr.dir === 'up' && tr.aboveEma !== false;
+  // The baseline actually covered (a younger pool, or a backup source, has less history than the band asks for).
+  const covered = d ? Math.min(b.baselineMin, ((d.n + Math.round((b.recentMin * 60) / b.resolutionSec) - 1) * b.resolutionSec) / 60) : b.baselineMin;
+  const where = d
+    ? `volume ${d.ratio >= 1 ? 'up' : 'down'} ${Math.round(Math.abs(1 - d.ratio) * 100)}% vs this pool's ${span(covered)} median over the last ${span(b.recentMin)}, ${Math.abs(d.z).toFixed(1)}× its usual swing (${b.label} candles)`
+    : '';
+  const tt = trendText(tr, b.label, nowSec);
+  const suffix = tt ? ` ${tt}.` : '';
+  if (d && d.z <= LEAVING_Z && r.quietStreak >= QUIET_BARS && trendDown && !r.waiting) {
+    const confirm = confirmations(o);
+    if (confirm.length) return { level: 'Close', cause: 'volume', reason: `Volume leaving: ${where}, and ${confirm.join(', ')}.${suffix}` };
+    return { level: 'Close soon', cause: 'volume', reason: `Volume leaving: ${where}.${suffix}` };
+  }
+  if (d && d.z <= QUIET_Z && r.quietStreak >= QUIET_BARS && !r.waiting) {
+    return { level: 'Watch', cause: 'volume', reason: `Volume fading: ${where}${trendUp ? '; trend intact' : ''}.${suffix}` };
+  }
+  if (a.verdict === 'Watch') {
+    const why = a.reasons.find((x) => x.level === 'Watch')?.text ?? 'watch signals on the last full check';
+    return { level: 'Watch', cause: 'check', reason: why };
+  }
+  if (!d) return { level: 'Stay', reason: `Not enough ${b.label} history to judge this pool's normal volume yet.${suffix}` };
+  return { level: 'Stay', reason: d.z <= QUIET_Z ? `Volume quiet (${where}); waiting for it to persist.${suffix}` : `Volume normal for this pool (${where}).${suffix}` };
+}
+
 /** Kinds of live alert, each with its own cooldown per position. */
 export type AlertKind = 'fading' | 'watch' | 'close-soon' | 'close' | 'returning';
 

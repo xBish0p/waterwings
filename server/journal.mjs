@@ -23,6 +23,8 @@ const FILES = {
   // Re-range or wait suggestions and their scores (append-only, like the journal).
   rerange: join(DATA, 'rerange.jsonl'),
   'rerange-outcomes': join(DATA, 'rerange-outcomes.jsonl'),
+  // Live volume calls, both ways (fixed ratios and the sliding horizon), each time either changes.
+  'live-alerts': join(DATA, 'live-alerts.jsonl'),
 };
 const MODEL = join(DATA, 'model.json');
 // Solana Tracker credits used this billing period (no key, just counts).
