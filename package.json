@@ -9,7 +9,7 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "ting-login": "node scripts/ting-login.mjs",
-    "test:server": "node --test server/ting.test.mjs server/forms.test.mjs",
+    "test:server": "node --test server/ting.test.mjs server/forms.test.mjs server/gt-proxy.test.mjs",
     "ting-status": "node scripts/ting-status.mjs"
   },
   "prettier": {

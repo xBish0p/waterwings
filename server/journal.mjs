@@ -9,11 +9,13 @@
 //   POST /api/journal/outcomes           append one or more outcomes
 //   GET  /api/journal/model              learned model state ({} if none)
 //   PUT  /api/journal/model              replace learned model state
+//   GET  /api/journal/gt/<path>?<query>  GeckoTerminal, shared by every tab (gt-proxy.mjs)
 import { createServer } from 'node:http';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { feeTags, parseFields } from './ting-parse.mjs';
+import { GtProxy, allowedPath } from './gt-proxy.mjs';
 
 const PORT = Number(process.env.JOURNAL_PORT ?? 4310);
 const DATA = process.env.JOURNAL_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -78,11 +80,24 @@ function send(res, status, data) {
 }
 
 await mkdir(DATA, { recursive: true });
+const gt = new GtProxy();
 
 createServer(async (req, res) => {
   try {
-    const path = new URL(req.url, 'http://x').pathname.replace(/^\/api\/journal/, '');
+    const u = new URL(req.url, 'http://x');
+    const path = u.pathname.replace(/^\/api\/journal/, '');
     const kind = path.slice(1);
+    // GeckoTerminal through one shared budget and cache (gt-proxy.mjs).
+    if (kind.startsWith('gt/') && req.method === 'GET') {
+      const gtPath = kind.slice(3);
+      if (!allowedPath(gtPath)) return send(res, 400, { error: 'not an allowed GeckoTerminal path' });
+      const priority = Math.max(0, Math.min(2, Number(u.searchParams.get('_p') ?? 2) || 0));
+      u.searchParams.delete('_p');
+      const r = await gt.get(gtPath, u.searchParams.toString(), priority);
+      if (r.retryAfterMs !== undefined) res.setHeader('retry-after', String(Math.ceil(r.retryAfterMs / 1000)));
+      return send(res, r.status, r.body);
+    }
+    if (kind === 'gt-stats') return send(res, 200, { ...gt.stats, pausedUntil: gt.pausedUntil, queued: gt.queue.length });
     if (kind in FILES) {
       if (req.method === 'GET') return send(res, 200, await readJsonl(FILES[kind]));
       if (req.method === 'POST') {
