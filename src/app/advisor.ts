@@ -1,4 +1,4 @@
-import { LEAVING_Z, QUIET_BARS, QUIET_Z, horizonWhere } from './monitor';
+import { LEAVING_Z, QUIET_BARS, QUIET_Z, horizonWhere, noVolumeRead } from './monitor';
 import { projectTp } from './tp';
 import { recoveryOutlook } from './recovery';
 import { Model } from './learn';
@@ -345,7 +345,7 @@ function volumeReasons(
 export function horizonVolumeReasons(r: import('./monitor').HorizonRead, o?: RecoveryOutlook): Reason[] {
   const d = r.drift;
   const b = r.band;
-  if (!d) return [{ level: 'Hold', criterion: 'Volume', text: `Not enough ${b.label} history to judge this pool's normal volume yet.` }];
+  if (!d) return [{ level: 'Hold', criterion: 'Volume', text: noVolumeRead(r) }];
   const where = horizonWhere(r);
   const tr = r.trend;
   const trendDown = !!tr && (tr.dir === 'down' || tr.aboveEma === false);

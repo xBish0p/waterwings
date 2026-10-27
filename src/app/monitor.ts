@@ -131,6 +131,9 @@ export interface HorizonRead {
   /** Bars in a row that were at least 2 usual swings quieter than normal (persistence). */
   quietStreak: number;
   waiting?: boolean;
+  /** No volume call: the newest candle is this many minutes old (stale), or only coarser candles were available. */
+  staleMin?: number;
+  coarser?: boolean;
 }
 
 /** Bars in a row needed before a quiet spell is called (one bar of the band's size each). */
@@ -148,6 +151,13 @@ export function trendText(tr: import('./indicators').TrendState | undefined, lab
   const ago = tr.flippedAt !== undefined ? `, flipped ${span(Math.max(1, Math.round((nowSec - tr.flippedAt) / 60)))} ago` : '';
   const emaText = tr.aboveEma === undefined ? '' : tr.aboveEma ? ', over the 20 EMA' : ', under the 20 EMA';
   return `Trend ${tr.dir} on ${label}${ago}${emaText}`;
+}
+
+/** Why there's no volume call for a read without drift: stale data, only coarser candles, or too little history. */
+export function noVolumeRead(r: HorizonRead): string {
+  if (r.staleMin !== undefined) return `No volume call: the newest ${r.band.label} candle is ${Math.round(r.staleMin)} min old.`;
+  if (r.coarser) return `No volume call: ${r.band.label} candles unavailable right now (rate limited), retrying.`;
+  return `Not enough ${r.band.label} history to judge this pool's normal volume yet.`;
 }
 
 /** "volume down 55% vs this pool's 24h median over the last 1h, 2.6× its usual swing (15m candles)". */
@@ -191,7 +201,7 @@ export function horizonCall(a: Assessment, r: HorizonRead, nowSec = Date.now() /
     const why = a.reasons.find((x) => x.level === 'Watch')?.text ?? 'watch signals on the last full check';
     return { level: 'Watch', cause: 'check', reason: why };
   }
-  if (!d) return { level: 'Stay', reason: `Not enough ${b.label} history to judge this pool's normal volume yet.${suffix}` };
+  if (!d) return { level: 'Stay', reason: `${noVolumeRead(r)}${suffix}` };
   return { level: 'Stay', reason: d.z <= QUIET_Z ? `Volume quiet (${where}); waiting for it to persist.${suffix}` : `Volume normal for this pool (${where}).${suffix}` };
 }
 

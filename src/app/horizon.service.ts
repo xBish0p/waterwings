@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { VolumePace } from './models';
-import { Band, Bar, fillGaps, rollUp } from './horizon';
+import { Band, Bar, readyBars, rollUp } from './horizon';
 import { volumeDrift } from './drift';
 import { trendState } from './indicators';
 import { HorizonRead } from './monitor';
@@ -20,9 +20,14 @@ const fromGecko = (res: any): Bar[] =>
  */
 @Injectable({ providedIn: 'root' })
 export class HorizonService {
-  /** Bars for a pool at a band: from the 1m pace for band 1, else the band's own candles. */
-  async bars(pool: string, band: Band, pace?: VolumePace): Promise<Bar[]> {
-    if (band.resolutionSec === 60) return (pace?.candles ?? []).map((c) => ({ ...c }));
+  /** Bars for a pool at a band (and their candle size): from the pace for band 1, else the band's own candles. */
+  async bars(pool: string, band: Band, pace?: VolumePace): Promise<{ bars: Bar[]; res: number }> {
+    // Band 1 reads the live pace, which is Meteora 5m candles when GeckoTerminal is unavailable.
+    if (band.resolutionSec === 60) return { bars: (pace?.candles ?? []).map((c) => ({ ...c })), res: pace?.resolutionSec ?? 60 };
+    return { bars: await this.bandBars(pool, band), res: band.resolutionSec };
+  }
+
+  private async bandBars(pool: string, band: Band): Promise<Bar[]> {
     const done = (b: Bar[]) => b.filter((x) => x.t + band.resolutionSec <= Date.now() / 1000);
     try {
       if (band.resolutionSec === 3600) return done(fromGecko(await geckoJson<any>(`${G}${pool}/ohlcv/hour?aggregate=1&limit=200&currency=usd`, PRIORITY_HELD)));
@@ -43,9 +48,11 @@ export class HorizonService {
 
   /** Drift and trend for one position at its band; `prevStreak` carries the quiet streak between reads. */
   async read(pool: string, band: Band, pace: VolumePace | undefined, prev: { streak: number; barT?: number } | undefined, waiting = false): Promise<HorizonRead & { barT?: number }> {
-    const raw = await this.bars(pool, band, pace).catch(() => [] as Bar[]);
-    // Intervals with no trades are zero volume (sources skip them), so windows cover real time.
-    const bars = fillGaps(raw, band.resolutionSec, Math.floor(Date.now() / 1000 / band.resolutionSec) * band.resolutionSec);
+    const raw = await this.bars(pool, band, pace).catch(() => ({ bars: [] as Bar[], res: band.resolutionSec }));
+    // On the band's grid, no-trade intervals as zero; nothing assumed past the newest candle, and no
+    // reading from coarser candles or stale data (unknown is not zero).
+    const ready = readyBars(raw.bars, raw.res, band, Date.now() / 1000);
+    const bars = ready.bars;
     const drift = volumeDrift(bars, Math.max(1, Math.round((band.recentMin * 60) / band.resolutionSec)), Math.round((band.baselineMin * 60) / band.resolutionSec));
     const ohlc = bars.filter((b) => b.close).slice(-200).map((b) => ({ t: b.t, high: b.high ?? b.close!, low: b.low ?? b.close!, close: b.close! }));
     const trend = ohlc.length >= 30 ? trendState(ohlc) : undefined;
@@ -53,6 +60,6 @@ export class HorizonService {
     const barT = bars.at(-1)?.t;
     let streak = prev?.streak ?? 0;
     if (barT !== undefined && barT !== prev?.barT) streak = drift && drift.z <= -2 ? streak + 1 : 0;
-    return { band, drift, trend, quietStreak: streak, waiting, barT };
+    return { band, drift, trend, quietStreak: streak, waiting, barT, staleMin: ready.staleMin, coarser: ready.coarser };
   }
 }

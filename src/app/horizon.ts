@@ -84,3 +84,18 @@ export function fillGaps(bars: Bar[], resSec: number, endT: number): Bar[] {
   return out;
 }
 
+/**
+ * Bars ready to judge at a band: on the band's grid, with intervals between candles counted as
+ * no trades. Not read when the source is coarser than the band (e.g. Meteora 5m candles standing
+ * in for 1m), and nothing after the newest candle is assumed: a source can lag, so a quiet tail is
+ * unknown, not zero. Too old a newest candle means the data is stale (no volume call).
+ */
+export function readyBars(raw: Bar[], sourceResSec: number, band: Band, nowSec: number): { bars: Bar[]; staleMin?: number; coarser?: boolean } {
+  if (sourceResSec > band.resolutionSec) return { bars: [], coarser: true };
+  if (!raw.length) return { bars: [] };
+  const end = Math.floor(raw[raw.length - 1].t / band.resolutionSec) * band.resolutionSec + band.resolutionSec;
+  const staleSec = nowSec - end;
+  if (staleSec > Math.max(band.recentMin * 60, 600)) return { bars: [], staleMin: staleSec / 60 };
+  return { bars: fillGaps(raw, band.resolutionSec, end) };
+}
+

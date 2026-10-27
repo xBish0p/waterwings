@@ -1,5 +1,5 @@
 import { atr, ema, supertrend, trendState, trueRange } from './indicators';
-import { bandFor, fillGaps, rollUp } from './horizon';
+import { BANDS, bandFor, fillGaps, readyBars, rollUp } from './horizon';
 import { MIN_WINDOWS, volumeDrift } from './drift';
 
 const candle = (t: number, close: number, spread = 0.5) => ({ t, high: close + spread, low: close - spread, close });
@@ -47,6 +47,19 @@ describe('time horizon', () => {
     // Out of range for an hour or more: one band up; waiting for recovery: the longest.
     expect(bandFor(3 * 60, 90).label).toBe('15m');
     expect(bandFor(10, 0, true).label).toBe('1h');
+  });
+
+  it('never reads coarser candles as finer ones, or a quiet tail past the newest candle as zero', () => {
+    // Meteora 5m candles standing in for 1m (DICTATOR-SOL, 27 Oct): not read at all.
+    const m5 = Array.from({ length: 12 }, (_, i) => ({ t: 6000 + i * 300, volume: 100, close: 1 }));
+    expect(readyBars(m5, 300, BANDS[0], 6000 + 12 * 300 + 120)).toEqual({ bars: [], coarser: true });
+    // 1m candles ending at 15:14 read at 15:16: the grid stops at the newest candle, no zero minutes after it.
+    const m1 = Array.from({ length: 40 }, (_, i) => ({ t: 60_000 + i * 60, volume: 20, close: 1 }));
+    const r = readyBars(m1, 60, BANDS[0], 60_000 + 42 * 60);
+    expect(r.bars.length).toBe(40);
+    expect(r.bars.at(-1)!.volume).toBe(20);
+    // Newest candle over 10 minutes old: stale, no volume call.
+    expect(readyBars(m1, 60, BANDS[0], 60_000 + 55 * 60).staleMin).toBeCloseTo(15, 5);
   });
 
   it('fills minutes with no trades as zero volume', () => {

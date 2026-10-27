@@ -30,12 +30,26 @@ describe('addAlert', () => {
     expect(list[0].t).toBe(2.5 * 60_000);
   });
 
-  it('keeps different kinds, sources and positions apart', () => {
+  it('keeps different sources, positions and opportunities apart', () => {
     let list = add([], 'pos1', at(0));
-    list = add(list, 'pos1', at(0.5, { kind: 'close' }));
+    list = add(list, 'pos1', at(0.5, { kind: 'returning' }));
     list = add(list, 'pos1', at(0.6, { source: 'sell-off' }));
     list = add(list, 'pos2', at(0.7));
     expect(list.length).toBe(4);
+  });
+
+  it('makes one escalating warning one row at its highest level (Fading, Close soon, Close)', () => {
+    let list = add([], 'pos1', at(0, { kind: 'fading', title: 'Volume fading' }));
+    list = add(list, 'pos1', at(0.3, { kind: 'close-soon', title: 'Close soon' }));
+    list = add(list, 'pos1', at(0.6, { kind: 'close', title: 'Close' }));
+    expect(list.length).toBe(1);
+    expect(list[0].latestKind).toBe('close');
+    expect(list[0].count).toBe(3);
+    // A milder warning straight after doesn't downgrade it.
+    list = add(list, 'pos1', at(1, { kind: 'fading', title: 'Volume fading' }));
+    expect(list.length).toBe(1);
+    expect(list[0].latestKind).toBe('close');
+    expect(list[0].title).toBe('Close');
   });
 });
 
