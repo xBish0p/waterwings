@@ -1,3 +1,5 @@
+import { RateGate, RateLimited } from './rate-gate';
+
 /** GET a JSON document, with a readable error that names the host when it fails. */
 export async function getJson<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
   const host = new URL(url).host;
@@ -12,12 +14,20 @@ export async function getJson<T>(url: string, headers: Record<string, string> = 
 }
 
 /**
- * POST a JSON body and read a JSON reply, with the same readable errors as getJson. Solana RPC
- * calls go through here: a 429 (the public RPC's rate limit) is retried after 1, 2 and 4 seconds.
+ * Solana RPC calls (the app's /solana-rpc proxy to the public RPC, or your own RPC) share one gate:
+ * about 4 a second, 4 at a time, identical requests in flight shared, and after a 429 everyone
+ * pauses together (1s, doubling up to 30s) instead of each call retrying into the limit.
  */
-export async function postJson<T>(url: string, body: unknown, retryDelaysMs = [1000, 2000, 4000]): Promise<T> {
+export const rpcGate = new RateGate('Solana RPC', { perMinute: 240, concurrent: 4, minGapMs: 120, pauseMs: 1000, maxPauseMs: 30_000 });
+
+/**
+ * POST a JSON body and read a JSON reply, with the same readable errors as getJson. JSON-RPC
+ * bodies go through rpcGate; a 429 pauses the gate and the call is tried again up to 3 times
+ * (`retryDelaysMs` fixes the pauses, for tests).
+ */
+export async function postJson<T>(url: string, body: unknown, retryDelaysMs?: number[]): Promise<T> {
   const host = new URL(url, location.href).host;
-  for (let attempt = 0; ; attempt++) {
+  const send = async (): Promise<T> => {
     let res: Response;
     try {
       res = await fetch(url, {
@@ -28,11 +38,22 @@ export async function postJson<T>(url: string, body: unknown, retryDelaysMs = [1
     } catch {
       throw new Error(`Could not reach ${host} (network or CORS).`);
     }
-    if (res.status === 429 && attempt < retryDelaysMs.length) {
-      await new Promise((ok) => setTimeout(ok, retryDelaysMs[attempt]));
-      continue;
-    }
     if (!res.ok) throw new Error(`${host} answered ${res.status}.`);
     return res.json() as Promise<T>;
+  };
+  if (!(body && typeof body === 'object' && 'jsonrpc' in body)) return send();
+  const tries = (retryDelaysMs ?? [0, 0, 0]).length;
+  const key = `${url} ${JSON.stringify(body)}`;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await rpcGate.run<T>(key, send, {}, (e) => {
+        const limit = /answered 429/.test(String((e as Error)?.message));
+        if (limit && retryDelaysMs) rpcGate.trip(retryDelaysMs[attempt] ?? 0, true);
+        return limit && !retryDelaysMs;
+      });
+    } catch (e) {
+      const limit = e instanceof RateLimited || /answered 429/.test(String((e as Error)?.message));
+      if (!limit || attempt >= tries) throw e instanceof RateLimited ? new Error(`${host} answered 429.`) : e;
+    }
   }
 }

@@ -1,3 +1,4 @@
+import { geckoJson } from './gecko';
 import { Injectable, computed, signal } from '@angular/core';
 import { Assessment } from './models';
 import {
@@ -140,7 +141,7 @@ async function outcomeCandles(pool: string, from: number, to: number, tf: '5m' |
   }
   if (to - from > 16 * 3600) return [];
   const limit = Math.ceil((to - from) / 60) + 5;
-  const res = await getJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/minute?aggregate=1&before_timestamp=${to + 60}&limit=${limit}&currency=usd`);
+  const res = await geckoJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/minute?aggregate=1&before_timestamp=${to + 60}&limit=${limit}&currency=usd`);
   return (res.data?.attributes?.ohlcv_list ?? []).map(([t, , , l, c, v]: number[]) => ({ t, low: l, close: c, volume: v || 0 }));
 }
 

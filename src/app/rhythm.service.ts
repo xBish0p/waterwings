@@ -1,3 +1,4 @@
+import { geckoJson } from './gecko';
 import { Injectable, signal } from '@angular/core';
 import { getJson } from './http';
 import { MarketRhythm, RHYTHM_BASKET, buildRhythm } from './rhythm';
@@ -30,7 +31,7 @@ export class RhythmService {
       const series: [number, number][][] = [];
       for (const [, pool] of RHYTHM_BASKET) {
         try {
-          const res = await getJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/hour?aggregate=1&limit=1000&currency=usd`);
+          const res = await geckoJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/hour?aggregate=1&limit=1000&currency=usd`);
           series.push((res.data?.attributes?.ohlcv_list ?? []).map((c: number[]) => [c[0], c[5]] as [number, number]));
         } catch {
           // Skip this pool; the curve needs at least 3.

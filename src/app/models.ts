@@ -300,6 +300,8 @@ export interface Reason {
 /** Recent volume pace from short candles (15s, 1m or 5m), compared with a 30 minute baseline. */
 export interface VolumePace {
   source: string;
+  /** Set when a refresh failed (rate limit) and these are the last good candles, fetched at this time. */
+  fromCacheAt?: number;
   resolutionSec: number;
   recentMinutes: number;
   recentPerMin: number;

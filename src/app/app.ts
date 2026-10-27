@@ -1,3 +1,6 @@
+import { PRIORITY_HELD, PRIORITY_OPEN, PRIORITY_REST } from './rate-gate';
+import { geckoGate } from './gecko';
+import { rpcGate } from './http';
 import { RangeSuggestion, stayProb, suggestRange } from './range-suggest';
 import { RangeBar, rangeBar } from './range-bar';
 import { StService } from './st.service';
@@ -78,6 +81,15 @@ export class App {
   protected readonly stPauseShare = ST_PAUSE_SHARE;
   protected stPeriodStart(): string {
     return new Date(this.st.usage().periodStart).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  /** Last good candles and pool stats per pool, for refreshes that fail. */
+  private readonly lastPaces = new Map<string, { pace: VolumePace; at: number }>();
+  private readonly lastPools = new Map<string, { pool: NonNullable<Assessment['pool']>; at: number }>();
+  /** "GeckoTerminal rate limited, retrying after 10:42:05 PM" while a shared gate is paused (refreshed by the clock). */
+  protected limitNote(): string | undefined {
+    const now = this.clock() && Date.now();
+    const paused = [geckoGate, rpcGate].filter((g) => g.pausedUntil > now);
+    return paused.length ? paused.map((g) => `${g.host} rate limited, retrying after ${new Date(g.pausedUntil).toLocaleTimeString()}`).join(' · ') : undefined;
   }
   protected gmgnUsage(): string {
     const c = this.gmgnService.client;
@@ -768,7 +780,12 @@ export class App {
         const note = (n: string): void => void out.set(id, { note: n, solUsd });
         if (!solUsd) return note('No SOL price, so no TP.');
         if (h.tokenYMint !== SOL) return note('TP needs a TOKEN-SOL pool.');
-        if (!pace || !pool) return note('No candle data, so no TP.');
+        if (!pace || !pool) {
+          // Keep the last good TP/SL (marked as old) when the candles didn't arrive this time.
+          const prev = this.tpByRow().get(id);
+          if (prev && (prev.tp || prev.sl)) return void out.set(id, { ...prev, stale: true, note: 'No candle data this refresh (rate limited?): showing the last good figures.' });
+          return note('No candle data, so no TP.');
+        }
         if (historyMinutes(pace) < MIN_HISTORY_MIN) return note(`Only ${Math.round(historyMinutes(pace))} minutes of price history, so no TP yet.`);
         try {
           const [liq, shapes] = await Promise.all([
@@ -978,11 +995,13 @@ export class App {
     // Holder clusters: ~20 RPC calls, so started now and cached per token for 10 minutes.
     // GMGN calls for this check share a tag, so they can be dropped if the check comes out Skip.
     const checkTag = `check:${p.address}:${now}`;
+    // Rate-limited APIs: a check you opened goes ahead of background (Ting) checks, behind held positions.
+    const checkPriority = opts.silent ? PRIORITY_REST : PRIORITY_OPEN;
     // On the Free GMGN plan the funding call (top holders, weight 5) is left to held tokens.
     const clusterP = mints[0] ? this.holders.cluster(mints[0], now, undefined, { priority: GMGN_REST, tag: checkTag, skip: this.settings.thresholds().gmgnPlan < 20 }) : Promise.resolve(null);
     const [pool, shortPace, risks] = await Promise.all([
       this.meteora.pool(p.address).catch(() => undefined),
-      this.candles.pace(p.address, now),
+      this.candles.pace(p.address, now, checkPriority),
       // Launch time first, so the holder check can tell snipers (early buyers) apart.
       // GMGN comes second, below: only if the cheap checks don't already say Skip.
       Promise.all(mints.map((m) => this.tokenRisk.get(m, { gmgn: 'skip' }))).then((r) => {
@@ -992,13 +1011,13 @@ export class App {
     ]);
     // Established tokens are judged on longer windows (1h/6h volume, 3h/12h trend on 5m candles).
     const established = this.tierFor(risks, now) === 'established';
-    let pace = established ? ((await this.candles.establishedPace(p.address, now).catch(() => undefined)) ?? shortPace) : shortPace;
+    let pace = established ? ((await this.candles.establishedPace(p.address, now, checkPriority).catch(() => undefined)) ?? shortPace) : shortPace;
     // A brand-new pool of an older token: borrow price history from the token's main pool.
     if (historyMinutes(pace) < MIN_HISTORY_MIN && mints[0]) {
-      const borrowed = await this.candles.tokenMainPace(mints[0], pool?.tvl, now, established).catch(() => undefined);
+      const borrowed = await this.candles.tokenMainPace(mints[0], pool?.tvl, now, established, checkPriority).catch(() => undefined);
       if (borrowed && historyMinutes(borrowed) >= MIN_HISTORY_MIN) pace = borrowed;
     }
-    const long = mints.length ? await this.candles.longHistory(mints[0], p.address) : undefined;
+    const long = mints.length ? await this.candles.longHistory(mints[0], p.address, checkPriority) : undefined;
     const cluster = await clusterP;
     if (risks[0]) risks[0] = { ...risks[0], holderCluster: cluster, groupExits: this.holders.exits(mints[0], now), watchedFlows: this.holders.flows(mints[0], now), freshKols: this.holders.freshKols(mints[0], now) };
     pace = withNormal(pace, this.rhythm.rhythm(), now);
@@ -1733,9 +1752,21 @@ export class App {
       const paces = new Map<string, VolumePace | undefined>();
       await Promise.all(
         poolAddrs.map(async (a) => {
-          paces.set(a, await this.candles.pace(a, now));
+          paces.set(a, await this.candles.pace(a, now, PRIORITY_HELD));
         }),
       );
+      // A refresh that failed (usually a rate limit) keeps the last good pool stats and candles for
+      // up to 30 minutes, marked with their time, instead of blanking the card.
+      for (const a of poolAddrs) {
+        const pc = paces.get(a);
+        const lp = this.lastPaces.get(a);
+        if (pc) this.lastPaces.set(a, { pace: pc, at: now });
+        else if (lp && now - lp.at < 30 * 60_000) paces.set(a, { ...lp.pace, staleSec: lp.pace.staleSec + Math.round((now - lp.at) / 1000), fromCacheAt: lp.pace.fromCacheAt ?? lp.at });
+        const pl = pools.get(a);
+        const lpl = this.lastPools.get(a);
+        if (pl) this.lastPools.set(a, { pool: pl, at: now });
+        else if (lpl && now - lpl.at < 30 * 60_000) pools.set(a, lpl.pool);
+      }
       const mints = [...new Set(holdings.flatMap((h) => [h.tokenXMint, h.tokenYMint]))].filter((m) =>
         this.tokenRisk.shouldCheck(m),
       );
@@ -1752,7 +1783,7 @@ export class App {
           }),
         ).then((e) => new Map(e)),
         Promise.all(
-          mints.map(async (m) => [m, await this.candles.longHistory(m, holdings.find((h) => h.tokenXMint === m || h.tokenYMint === m)?.poolAddress)] as const),
+          mints.map(async (m) => [m, await this.candles.longHistory(m, holdings.find((h) => h.tokenXMint === m || h.tokenYMint === m)?.poolAddress, PRIORITY_HELD)] as const),
         ).then((e) => new Map(e)),
       ]);
 
@@ -1763,12 +1794,12 @@ export class App {
           const h = holdings.find((x) => x.poolAddress === addr)!;
           const established = this.tierFor([h.tokenXMint, h.tokenYMint].map((m) => risks.get(m)), now) === 'established';
           if (established) {
-            const est = await this.candles.establishedPace(addr, now).catch(() => undefined);
+            const est = await this.candles.establishedPace(addr, now, PRIORITY_HELD).catch(() => undefined);
             if (est) paces.set(addr, est);
           }
           const mint = this.tokenMint(h);
           if (historyMinutes(paces.get(addr)) < MIN_HISTORY_MIN && mint) {
-            const borrowed = await this.candles.tokenMainPace(mint, pools.get(addr)?.tvl, now, established).catch(() => undefined);
+            const borrowed = await this.candles.tokenMainPace(mint, pools.get(addr)?.tvl, now, established, PRIORITY_HELD).catch(() => undefined);
             if (borrowed && historyMinutes(borrowed) >= MIN_HISTORY_MIN) paces.set(addr, borrowed);
           }
         }),
@@ -2013,7 +2044,7 @@ export class App {
       const next = new Map(this.liveByRow());
       for (const a of this.assessments()) {
         const id = this.rowId(a);
-        const pace = await this.candles.quickPace(a.holding.poolAddress, Date.now());
+        const pace = await this.candles.quickPace(a.holding.poolAddress, Date.now(), PRIORITY_HELD);
         const ratio = livePaceRatio(pace);
         const call = liveCall(a, ratio, volumeTrend(pace), t);
         const alert = alertFor(`${a.holding.tokenX}-${a.holding.tokenY}`, next.get(id), call);

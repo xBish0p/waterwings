@@ -1,6 +1,8 @@
 import { Injectable } from '@angular/core';
 import { VolumePace } from './models';
 import { getJson } from './http';
+import { geckoJson } from './gecko';
+import { PRIORITY_REST } from './rate-gate';
 import { ESTABLISHED_WINDOWS, TierWindows } from './tier';
 
 interface Candle {
@@ -30,10 +32,10 @@ const HISTORY_MIN = 360;
  */
 @Injectable({ providedIn: 'root' })
 export class CandlesService {
-  async pace(pool: string, nowMs: number): Promise<VolumePace | undefined> {
+  async pace(pool: string, nowMs: number, priority = PRIORITY_REST): Promise<VolumePace | undefined> {
     const now = Math.floor(nowMs / 1000);
     const from = now - HISTORY_MIN * 60;
-    const attempts: (() => Promise<Series>)[] = [() => geckoTerminal(pool), () => meteora(pool, from, now)];
+    const attempts: (() => Promise<Series>)[] = [() => geckoTerminal(pool, priority), () => meteora(pool, from, now)];
     for (const attempt of attempts) {
       try {
         const series = await attempt();
@@ -52,14 +54,14 @@ export class CandlesService {
    * Hourly candles since launch for a token, from its biggest pool on any DEX (GeckoTerminal), so
    * the ATH covers trading before the Meteora pool existed. Cached for 15 minutes per token.
    */
-  longHistory(mint: string, pool?: string): Promise<LongHistory | undefined> {
+  longHistory(mint: string, pool?: string, priority = PRIORITY_REST): Promise<LongHistory | undefined> {
     const hit = this.longCache.get(mint);
     if (hit && Date.now() - hit.at < 15 * 60_000) return hit.value;
     const gecko = async (): Promise<LongHistory | undefined> => {
-      const pools = await getJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${mint}/pools?page=1`);
+      const pools = await geckoJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${mint}/pools?page=1`, priority);
       const top = (pools.data ?? []).sort((a: any, b: any) => Number(b.attributes?.reserve_in_usd ?? 0) - Number(a.attributes?.reserve_in_usd ?? 0))[0];
       if (!top) return undefined;
-      const res = await getJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${top.attributes.address}/ohlcv/hour?aggregate=1&limit=1000&currency=usd&token=${mint}`);
+      const res = await geckoJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${top.attributes.address}/ohlcv/hour?aggregate=1&limit=1000&currency=usd&token=${mint}`, priority);
       const list: number[][] = res.data?.attributes?.ohlcv_list ?? [];
       const hourly = list
         .map(([t, , h, l, c]) => ({ t, high: h, low: l, close: c }))
@@ -97,12 +99,12 @@ export class CandlesService {
    * (GeckoTerminal), since price action belongs to the token. Volumes are scaled by this pool's TVL
    * against that pool's reserves, as a rough guide to this pool's share of trading (fees).
    */
-  async tokenMainPace(mint: string, thisPoolTvlUsd: number | undefined, nowMs: number, established: boolean): Promise<VolumePace | undefined> {
-    const pools = await getJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${mint}/pools?page=1`);
+  async tokenMainPace(mint: string, thisPoolTvlUsd: number | undefined, nowMs: number, established: boolean, priority = PRIORITY_REST): Promise<VolumePace | undefined> {
+    const pools = await geckoJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${mint}/pools?page=1`, priority);
     const top = (pools.data ?? []).sort((a: any, b: any) => Number(b.attributes?.reserve_in_usd ?? 0) - Number(a.attributes?.reserve_in_usd ?? 0))[0];
     if (!top) return undefined;
     const addr = String(top.attributes.address);
-    const base = established ? await this.establishedPace(addr, nowMs) : await this.pace(addr, nowMs);
+    const base = established ? await this.establishedPace(addr, nowMs, priority) : await this.pace(addr, nowMs, priority);
     if (!base) return undefined;
     const reserve = Number(top.attributes.reserve_in_usd) || 0;
     const scale = thisPoolTvlUsd && reserve > 0 ? Math.min(1, thisPoolTvlUsd / (reserve + thisPoolTvlUsd)) : 1;
@@ -117,14 +119,14 @@ export class CandlesService {
     };
   }
 
-  establishedPace(pool: string, nowMs: number): Promise<VolumePace | undefined> {
+  establishedPace(pool: string, nowMs: number, priority = PRIORITY_REST): Promise<VolumePace | undefined> {
     const hit = this.longPaceCache.get(pool);
     if (hit && nowMs - hit.at < 60_000) return hit.value;
     const now = Math.floor(nowMs / 1000);
     const value = (async () => {
       const attempts: (() => Promise<Series>)[] = [
         async () => {
-          const res = await getJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/minute?aggregate=5&limit=160&currency=usd`);
+          const res = await geckoJson<any>(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/minute?aggregate=5&limit=160&currency=usd`, priority);
           const list: number[][] = res.data?.attributes?.ohlcv_list ?? [];
           return { source: 'GeckoTerminal 5m (pool)', resolutionSec: 300, candles: list.map(([t, , h, l, c, v]) => ({ t, volume: v || 0, close: c || undefined, high: h || undefined, low: l || undefined })) };
         },
@@ -152,15 +154,15 @@ export class CandlesService {
   private readonly quickCache = new Map<string, { at: number; value: Promise<VolumePace | undefined> }>();
 
   /**
-   * Cheap volume-only refresh for the fast check: the last ~45 one-minute candles from
-   * GeckoTerminal (Meteora 5m candles if that fails), cached for 10 seconds per pool.
+   * Volume refresh for the fast check: the same 1m candle request as the full pace (so the
+   * GeckoTerminal gate's 55s cache serves both), Meteora 5m candles if that fails.
    */
-  quickPace(pool: string, nowMs: number): Promise<VolumePace | undefined> {
+  quickPace(pool: string, nowMs: number, priority = PRIORITY_REST): Promise<VolumePace | undefined> {
     const hit = this.quickCache.get(pool);
     if (hit && nowMs - hit.at < 10_000) return hit.value;
     const now = Math.floor(nowMs / 1000);
     const value = (async () => {
-      for (const attempt of [() => geckoTerminal(pool, 45), () => meteora(pool, now - 3600, now)]) {
+      for (const attempt of [() => geckoTerminal(pool, priority), () => meteora(pool, now - 3600, now)]) {
         try {
           const pace = toPace(await attempt(), now);
           if (pace) return pace;
@@ -175,9 +177,11 @@ export class CandlesService {
   }
 }
 
-async function geckoTerminal(pool: string, limit = HISTORY_MIN): Promise<Series> {
+/** 1m candles for a pool: one request shape for every caller, so the gate's cache serves them all. */
+async function geckoTerminal(pool: string, priority: number): Promise<Series> {
+  const limit = HISTORY_MIN;
   const url = `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/minute?aggregate=1&limit=${limit}&currency=usd`;
-  const res = await getJson<any>(url);
+  const res = await geckoJson<any>(url, priority);
   const list: number[][] = res.data?.attributes?.ohlcv_list ?? [];
   return {
     source: 'GeckoTerminal 1m (pool)',
