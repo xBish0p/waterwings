@@ -234,6 +234,12 @@
         </button>
       }
       <span class="ml-auto font-mono text-sm text-muted-foreground">{{ usd(totalValue()) }} in open positions</span>
+      <!-- Card layout, the same setting as Settings > Appearance: switches at once, no refetch. -->
+      <span class="flex items-center gap-0.5 rounded-md border p-0.5" role="group" aria-label="Card layout">
+        @for (l of cardLayouts; track l.id) {
+          <button hlmBtn size="xs" [variant]="cardLayout() === l.id ? 'secondary' : 'ghost'" type="button" [attr.aria-pressed]="cardLayout() === l.id" (click)="setCardLayout(l.id)" [title]="l.title">{{ l.label }}</button>
+        }
+      </span>
     </div>
 
     @for (e of walletErrors(); track e.wallet.address) {
@@ -545,7 +551,7 @@
           <span class="block truncate pr-14 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}</span>
           <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi }@if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { · in pool {{ age(h.runStart) }} } @else if (h.openedAt) { · age {{ age(h.openedAt) }} }@if (h.lastRebalance) { · rebalanced {{ age(h.lastRebalance) }} ago }@if (a.pace?.fromCacheAt; as fc) { <span class="text-watch" title="This refresh couldn't get candles (rate limited); showing the last good ones. Retrying."> · candles as of {{ age(fc) }} ago</span> }@if (a.risks[0]?.gmgnStatus?.state === 'missing') { <span class="text-watch" [title]="'GMGN missing: ' + (a.risks[0]!.gmgnStatus!.message ?? '') + ' Tried again on the next refresh.'"> · GMGN missing</span> }</span>
           @if (cardLayout() !== 'grouped') {
-            <span class="line-clamp-2 text-xs text-muted-foreground/80">{{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (a.outlook?.windows?.tier === 'established') { · established }</span>
+            <span class="line-clamp-2 text-xs text-muted-foreground/80">{{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (mcapOf(a); as mc) { · MC <span class="font-mono text-foreground">{{ usdShort(mc) }}</span> }@if (a.outlook?.windows?.tier === 'established') { · established }</span>
           }
         </span>
         <svg aria-hidden="true" class="mt-1 size-4 shrink-0 text-muted-foreground transition-transform" [class.rotate-180]="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg>

@@ -397,6 +397,11 @@ export class App {
   private readonly cardLayoutKey = 'lp-close-advisor-card-layout';
   /** Position card layout: Compact (tidy) or Grouped (zones in order of focus). */
   protected readonly cardLayout = signal<'compact' | 'grouped'>(this.loadCardLayout());
+  /** The Positions toolbar's layout switch (same setting as Settings > Appearance). */
+  protected readonly cardLayouts = [
+    { id: 'compact' as const, label: 'Compact', title: 'Compact cards: the key numbers, reason at the bottom' },
+    { id: 'grouped' as const, label: 'Grouped', title: 'Grouped cards: position, range and volume, and pool in sections' },
+  ];
 
   private loadCardLayout(): 'compact' | 'grouped' {
     try {

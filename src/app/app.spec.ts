@@ -26,4 +26,17 @@ describe('App shell', () => {
     expect(errors).toEqual([]);
     fixture.destroy();
   });
+
+  it('switches the card layout from the Positions toolbar, kept as the same setting', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as any;
+    const layouts = app.cardLayouts.map((l: { id: string }) => l.id);
+    expect(layouts).toEqual(['compact', 'grouped']);
+    app.setCardLayout('grouped');
+    expect(app.cardLayout()).toBe('grouped');
+    expect(localStorage.getItem('lp-close-advisor-card-layout')).toBe('grouped');
+    app.setCardLayout('compact');
+    expect(app.cardLayout()).toBe('compact');
+    fixture.destroy();
+  });
 });
