@@ -1,3 +1,5 @@
+import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
+import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { HorizonService } from './horizon.service';
 import { bandFor } from './horizon';
 import { PRIORITY_HELD, PRIORITY_OPEN, PRIORITY_REST } from './rate-gate';
@@ -61,7 +63,7 @@ interface WalletError {
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports],
+  imports: [FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
 })
@@ -115,6 +117,16 @@ export class App {
   protected checkDepositSol = 1;
   protected checkBins = 60;
   protected readonly checkBusy = signal(false);
+  /** The shown check's verdict is up; holders, Solana Tracker and GMGN are still being filled in. */
+  protected readonly checkFilling = signal(false);
+  /** "holders, Solana Tracker and GMGN" for the fill-in line. */
+  protected fillingText(f: { holders?: boolean; st?: boolean; gmgn?: boolean }): string {
+    const parts = [f.holders && 'holders', f.st && 'Solana Tracker', f.gmgn && 'GMGN'].filter((x): x is string => !!x);
+    return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? 'the rest');
+  }
+  /** Bumped by each shown check, so an older check's late data doesn't overwrite a newer one. */
+  private checkGen = 0;
+  private checkTagShown?: string;
   protected readonly checkMessage = signal('');
   protected readonly checkChoices = signal<(PoolSummary & { tvl: number; volume24h: number })[]>([]);
   protected readonly checkResult = signal<CheckResult | undefined>(undefined);
@@ -418,6 +430,8 @@ export class App {
 
   setTab(t: string): void {
     this.tab.set(t);
+    // Opening Track record re-scores past checks now (otherwise every 10 minutes).
+    if (t === 'record') void this.refreshReplays(true);
     try {
       localStorage.setItem(this.tabKey, t);
     } catch {
@@ -705,7 +719,10 @@ export class App {
     this.journal.load();
     // Check straight away on page load (and after a dev-server reload) when wallets are saved.
     if (this.settings.wallets().length) setTimeout(() => this.analyze(), 0);
-    this.journal.load().then(() => this.refreshReplays()).catch(() => undefined);
+    this.journal.load().then(() => this.refreshReplays(true)).catch(() => undefined);
+    // Past checks' marks: re-scored every 10 minutes (a check needs 10+ minutes of candles anyway).
+    const replayTimer = setInterval(() => void this.refreshReplays(true), 10 * 60_000);
+    destroyRef.onDestroy(() => clearInterval(replayTimer));
     this.scoreShapes().catch(() => undefined);
     const shapeTimer = setInterval(() => this.scoreShapes().catch(() => undefined), 10 * 60_000);
     destroyRef.onDestroy(() => clearInterval(shapeTimer));
@@ -1012,16 +1029,20 @@ export class App {
       }),
     ]);
     // Established tokens are judged on longer windows (1h/6h volume, 3h/12h trend on 5m candles).
+    // Their longer candles and the token's long history don't depend on each other: fetched together.
     const established = this.tierFor(risks, now) === 'established';
-    let pace = established ? ((await this.candles.establishedPace(p.address, now, checkPriority).catch(() => undefined)) ?? shortPace) : shortPace;
+    const [estPace, long] = await Promise.all([
+      established ? this.candles.establishedPace(p.address, now, checkPriority).catch(() => undefined) : Promise.resolve(undefined),
+      mints.length ? this.candles.longHistory(mints[0], p.address, checkPriority) : Promise.resolve(undefined),
+    ]);
+    let pace = estPace ?? shortPace;
     // A brand-new pool of an older token: borrow price history from the token's main pool.
     if (historyMinutes(pace) < MIN_HISTORY_MIN && mints[0]) {
       const borrowed = await this.candles.tokenMainPace(mints[0], pool?.tvl, now, established, checkPriority).catch(() => undefined);
       if (borrowed && historyMinutes(borrowed) >= MIN_HISTORY_MIN) pace = borrowed;
     }
-    const long = mints.length ? await this.candles.longHistory(mints[0], p.address, checkPriority) : undefined;
-    const cluster = await clusterP;
-    if (risks[0]) risks[0] = { ...risks[0], holderCluster: cluster, groupExits: this.holders.exits(mints[0], now), watchedFlows: this.holders.flows(mints[0], now), freshKols: this.holders.freshKols(mints[0], now) };
+    // Holder cluster, snipers and watched wallets are filled in after the first verdict (below).
+    if (risks[0]) risks[0] = { ...risks[0], holderCluster: this.holders.peek(mints[0]) ?? undefined, groupExits: this.holders.exits(mints[0], now), watchedFlows: this.holders.flows(mints[0], now), freshKols: this.holders.freshKols(mints[0], now) };
     pace = withNormal(pace, this.rhythm.rhythm(), now);
     // Entries use the hand-set score (plus the entry model once it has learned), not the models
     // trained on held positions' dips, which answer a different question.
@@ -1146,6 +1167,40 @@ export class App {
       });
     };
     let calls = callsFor(a);
+    const holdMin = this.settings.thresholds().plannedHoldHours * 60;
+    // Suggested range width for the Quick window and the planned hold (display and log only).
+    const ranges = calm
+      ? { quick: suggestRange(calm.sigma, p.binStep, 20), hold: suggestRange(calm.sigma, p.binStep, holdMin), planStay: sided ? stayProb(sided.rangeDropPct, calm.sigma, holdMin) : undefined, holdMin }
+      : undefined;
+    // Fast drops vs the planned range over the last hour: shown, not part of the call yet.
+    const drops = pace ? entryDrops(pace.candles, plannedWidth(Math.max(1, Math.round(this.checkBins || 60)), p.binStep)) : undefined;
+    const mcap = risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
+    const resultOf = (gmgn: CheckResult['gmgn'], filling?: CheckResult['filling'], updatedFrom?: string): CheckResult => ({
+      a, v: calls.best, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, drops, gmgn, gmgnRetry: opts.gmgnRetry, ranges, filling, updatedFrom,
+    });
+    // Progressive: show this first verdict now, then fill in holders, Solana Tracker and GMGN.
+    const callText = () => `${calls.quick.call} / ${calls.hold.call}`;
+    const firstCall = callText();
+    const notSkip = () => !(calls.quick.call === 'Skip' && calls.hold.call === 'Skip');
+    const gen = opts.silent ? this.checkGen : ++this.checkGen;
+    if (!opts.silent) {
+      // A newer check drops the older one's queued GMGN calls; its other lookups finish into the caches.
+      if (this.checkTagShown && this.checkTagShown !== checkTag) this.tokenRisk.cancelGmgn(this.checkTagShown);
+      this.checkTagShown = checkTag;
+      this.checkResult.set(resultOf({ state: this.gmgnService.enabled ? 'skipped' : 'off' }, { holders: !!mints[0], st: this.st.enabled && !!mints[0] && notSkip(), gmgn: this.gmgnService.enabled && !!mints[0] && notSkip() }));
+      this.showLog(p.address, this.tokenMint(p));
+      this.checkBusy.set(false);
+      this.checkFilling.set(true);
+    }
+    const current = () => !opts.silent && gen === this.checkGen;
+    // Holder cluster (RPC, cached 30 min per token): snipers, clusters, watched wallets.
+    const cluster = await clusterP.catch(() => null);
+    if (risks[0]) {
+      risks[0] = { ...risks[0], holderCluster: cluster, groupExits: this.holders.exits(mints[0], now), watchedFlows: this.holders.flows(mints[0], now), freshKols: this.holders.freshKols(mints[0], now) };
+      a = assessWith(risks);
+      calls = callsFor(a);
+      if (current()) this.checkResult.set(resultOf({ state: this.gmgnService.enabled ? 'skipped' : 'off' }, { st: this.st.enabled && !!mints[0] && notSkip(), gmgn: this.gmgnService.enabled && !!mints[0] && notSkip() }, callText() !== firstCall ? firstCall : undefined));
+    }
     // Solana Tracker holder data (credits): only when the check isn't Skip on both calls, reused for 30 min.
     if (this.st.enabled && mints[0] && risks[0] && !(calls.quick.call === 'Skip' && calls.hold.call === 'Skip')) {
       risks[0] = this.tokenRisk.withSt(risks[0], await this.tokenRisk.stFor(mints[0], 'check'));
@@ -1171,18 +1226,10 @@ export class App {
       }
     }
     const v = calls.best;
-    const mcap = risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
-    // Fast drops vs the planned range over the last hour: shown, not part of the call yet.
-    // Suggested range width for the Quick window and the planned hold (display and log only).
-    const holdMin = this.settings.thresholds().plannedHoldHours * 60;
-    const ranges = calm
-      ? { quick: suggestRange(calm.sigma, p.binStep, 20), hold: suggestRange(calm.sigma, p.binStep, holdMin), planStay: sided ? stayProb(sided.rangeDropPct, calm.sigma, holdMin) : undefined, holdMin }
-      : undefined;
-    const drops = pace ? entryDrops(pace.candles, plannedWidth(Math.max(1, Math.round(this.checkBins || 60)), p.binStep)) : undefined;
-    const result = { a, v, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, drops, gmgn, gmgnRetry: opts.gmgnRetry, ranges };
-    if (!opts.silent) {
+    const result = resultOf(gmgn, undefined, callText() !== firstCall ? firstCall : undefined);
+    if (current()) {
       this.checkResult.set(result);
-      this.showLog(p.address, this.tokenMint(p));
+      this.checkFilling.set(false);
     }
     const checkPlan: CheckPlan | undefined = sided
       ? {
@@ -1216,7 +1263,6 @@ export class App {
     this.journal
       .recordPredictions([a], now, { call: v.call, calls: { quick: calls.quick.call, hold: calls.hold.call }, reasons: [...calls.quick.reasons, ...calls.hold.reasons].filter((r, i, all) => all.indexOf(r) === i), plan: checkPlan, pos: checkPos, snapshot: compactResult(result), gmgn: gmgn.state })
       .catch(() => undefined);
-    this.refreshReplays().catch(() => undefined);
     return v;
   }
 
@@ -1598,7 +1644,15 @@ export class App {
    * the first 6h, 30m after that. At most 12 checks per call, each re-fetched at most every 10
    * minutes, and checks older than 24h are only fetched once.
    */
-  private async refreshReplays(): Promise<void> {
+  private lastReplayRun = 0;
+  /**
+   * Scores past checks from their candles (Meteora 5m/30m, up to 12 checks a run). Runs on load,
+   * every 10 minutes and when Track record opens (`force`); other callers only if 10 minutes passed.
+   */
+  private async refreshReplays(force = false): Promise<void> {
+    const t = Date.now();
+    if (!force && t - this.lastReplayRun < 10 * 60_000) return;
+    this.lastReplayRun = t;
     const next = new Map(this.replays());
     // The latest check per pool, then the rest of the open check log.
     const seen = new Set<string>();
@@ -1812,7 +1866,6 @@ export class App {
       this.lastRun.set(new Date(now));
       const tpPass = this.updatePositionTps(holdings, paces, pools).catch(() => undefined);
       this.liveTick().catch(() => undefined);
-      this.refreshReplays().catch(() => undefined);
       // Journal the outlooks and score earlier ones in the background; never blocks the check.
       const snapshot = this.assessments();
       tpPass
@@ -2175,7 +2228,12 @@ export class App {
 }
 
 /** What the Pool check result view shows. */
-type CheckResult = { a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean; ranges?: { quick?: RangeSuggestion; hold?: RangeSuggestion; planStay?: number; holdMin: number } };
+type CheckResult = {
+  /** Background parts still being fetched after the first verdict (shown as loaders). */
+  filling?: { holders?: boolean; st?: boolean; gmgn?: boolean };
+  /** The first verdict's calls ("Quick / Hold") when the filled-in data changed them. */
+  updatedFrom?: string;
+  a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean; ranges?: { quick?: RangeSuggestion; hold?: RangeSuggestion; planStay?: number; holdMin: number } };
 
 type BaseColor = 'stone' | 'slate' | 'zinc' | 'neutral' | 'gray';
 
