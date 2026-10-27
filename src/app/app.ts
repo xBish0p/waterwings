@@ -655,6 +655,18 @@ export class App {
   })();
 
   private previousVerdicts = new Map<string, Verdict>();
+  /** When each repeating job last ran, for the slower pace while the tab is hidden. */
+  private readonly lastRunAt = new Map<string, number>();
+  /**
+   * Whether a repeating job should run now: always while the tab is visible; while it's hidden,
+   * only every `hiddenMs` (fewer API calls when you're elsewhere; fast drops still checked).
+   */
+  private whenDue(job: string, hiddenMs: number): boolean {
+    const now = Date.now();
+    if (document.hidden && now - (this.lastRunAt.get(job) ?? 0) < hiddenMs) return false;
+    this.lastRunAt.set(job, now);
+    return true;
+  }
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -662,13 +674,13 @@ export class App {
     effect(() => {
       const seconds = this.settings.thresholds().refreshSeconds;
       clearInterval(timer);
-      if (seconds > 0) timer = setInterval(() => this.analyze(), Math.max(15, seconds) * 1000);
+      if (seconds > 0) timer = setInterval(() => this.whenDue('analyze', HIDDEN_REFRESH_MS) && this.analyze(), Math.max(15, seconds) * 1000);
     });
     let liveTimer: ReturnType<typeof setInterval> | undefined;
     effect(() => {
       const seconds = this.settings.thresholds().liveVolumeSeconds;
       clearInterval(liveTimer);
-      if (seconds > 0) liveTimer = setInterval(() => this.liveTick(), Math.max(10, seconds) * 1000);
+      if (seconds > 0) liveTimer = setInterval(() => this.whenDue('live', HIDDEN_LIVE_MS) && this.liveTick(), Math.max(10, seconds) * 1000);
     });
     // Theme: spartan's components key off a `dark` class on <html> (index.html sets it before first paint).
     const darkQuery = matchMedia('(prefers-color-scheme: dark)');
@@ -700,8 +712,16 @@ export class App {
     const rhythmTimer = setInterval(() => this.rhythm.refresh().catch(() => undefined), 10 * 60_000);
     destroyRef.onDestroy(() => clearInterval(rhythmTimer));
     // Cluster / sniper sell-off watch: one pass every 15s (each token polled every 45s held, 2 min checked).
-    const exitTimer = setInterval(() => this.exitTick().catch(() => undefined), 15_000);
+    const exitTimer = setInterval(() => this.whenDue('exit', HIDDEN_LIVE_MS) && this.exitTick().catch(() => undefined), 15_000);
     destroyRef.onDestroy(() => clearInterval(exitTimer));
+    // Back in view after a slower spell: refresh at once.
+    const onVisible = () => {
+      if (document.hidden || !this.settings.wallets().length) return;
+      if (Date.now() - (this.lastRunAt.get('analyze') ?? 0) > 30_000) void this.analyze();
+      if (Date.now() - (this.lastRunAt.get('live') ?? 0) > 15_000) void this.liveTick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    destroyRef.onDestroy(() => document.removeEventListener('visibilitychange', onVisible));
     // Re-range or wait: score logged suggestions once their 1h / 4h have passed.
     void this.rerange.score();
     const gmgnRetryTimer = setInterval(() => void this.gmgnRetryTick(), 30_000);
@@ -2228,6 +2248,10 @@ export class App {
 }
 
 /** What the Pool check result view shows. */
+/** While the tab is hidden: positions refresh every 3 minutes, live volume and sell-off watch every minute. */
+const HIDDEN_REFRESH_MS = 3 * 60_000;
+const HIDDEN_LIVE_MS = 60_000;
+
 type CheckResult = {
   /** Background parts still being fetched after the first verdict (shown as loaders). */
   filling?: { holders?: boolean; st?: boolean; gmgn?: boolean };
