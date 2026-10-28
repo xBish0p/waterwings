@@ -138,17 +138,21 @@ export class SolanaService {
   }
 
   private readonly sigCache = new Map<string, { sigs: { signature: string; blockTime: number; err: unknown }[]; oldestDone: boolean }>();
-  private readonly prevCache = new Map<string, Promise<string | null>>();
+  private readonly prevCache = new Map<string, Promise<string | null | undefined>>();
 
   /**
    * The position (in the same pool, same owner) that was closed within `gapSec` before `openedAtMs`,
    * i.e. the one a HawkFi rebalance replaced. Reads the owner's transactions around that time.
-   * Cached per position: closed positions never change.
+   * Cached per position (closed positions never change), but a failed lookup (rate limit, network)
+   * isn't kept: it resolves to undefined and is tried again on the next refresh.
    */
-  previousPosition(owner: string, pool: string, position: string, openedAtMs: number, isPosition: (addr: string) => Promise<string | undefined>, gapSec = 600): Promise<string | null> {
+  previousPosition(owner: string, pool: string, position: string, openedAtMs: number, isPosition: (addr: string) => Promise<string | undefined>, gapSec = 600): Promise<string | null | undefined> {
     let hit = this.prevCache.get(position);
     if (!hit) {
-      hit = this.findPrevious(owner, pool, position, openedAtMs / 1000, isPosition, gapSec).catch(() => null);
+      hit = this.findPrevious(owner, pool, position, openedAtMs / 1000, isPosition, gapSec).catch(() => {
+        this.prevCache.delete(position);
+        return undefined;
+      });
       this.prevCache.set(position, hit);
     }
     return hit;

@@ -1,3 +1,4 @@
+import { mergeRunStart } from './run-start';
 import { PoolSanity, poolSanity } from './pool-sanity';
 import { RugRisk, feeTier, gambleView, rugRisk } from './rug-risk';
 import { sellImpact } from './cluster';
@@ -2228,7 +2229,25 @@ export class App {
       busyAhead: r ? busyHourAhead(r, this.clock()) : undefined,
     };
   });
-  private readonly runStarts = new Map<string, number>();
+  /**
+   * Run starts and the holdings seen on the last refresh (a run continues while it's still held),
+   * kept in this browser so a reload within 15 minutes doesn't lose them.
+   */
+  private readonly runsKey = 'lp-close-advisor-runs';
+  private readonly runStarts = new Map<string, number>(this.loadRuns().starts);
+  private heldLast = new Set<string>(this.loadRuns().held);
+  private loadRuns(): { starts: [string, number][]; held: string[] } {
+    try {
+      const r = JSON.parse(localStorage.getItem(this.runsKey) ?? 'null');
+      if (r && Date.now() - r.at < 15 * 60_000) return { starts: r.starts ?? [], held: r.held ?? [] };
+    } catch {}
+    return { starts: [], held: [] };
+  }
+  private saveRuns(): void {
+    try {
+      localStorage.setItem(this.runsKey, JSON.stringify({ at: Date.now(), starts: [...this.runStarts], held: [...this.heldLast] }));
+    } catch {}
+  }
 
   /** "40m", "3h", "2d" for a duration in hours. */
   protected hoursText(h: number): string {
@@ -2255,6 +2274,7 @@ export class App {
       let start = opened;
       for (let step = 0; step < 40 && opened; step++) {
         const prev = await this.solana.previousPosition(owner, h.poolAddress, pos, opened, async (a) => (await this.meteora.positionOpened(a)).pool);
+        // undefined: the lookup failed (tried again next refresh); null: no earlier position.
         if (!prev) break;
         const prevOpened = (await this.meteora.positionOpened(prev)).openedAt;
         if (!prevOpened) break;
@@ -2263,11 +2283,16 @@ export class App {
         start = prevOpened;
       }
       const key = `${h.wallet.address}:${h.poolAddress}`;
-      if (start && this.runStarts.get(key) !== start) {
-        this.runStarts.set(key, start);
+      // A holding that was here last refresh keeps the earliest start found so far: after a rebalance
+      // the chain may come up short (failed lookup), which mustn't reset the age to 0m.
+      const merged = mergeRunStart(this.runStarts.get(key), start, this.heldLast.has(key));
+      if (merged && this.runStarts.get(key) !== merged) {
+        this.runStarts.set(key, merged);
         changed = true;
       }
     }
+    this.heldLast = new Set(holdings.map((h) => `${h.wallet.address}:${h.poolAddress}`));
+    this.saveRuns();
     if (changed && this.raw) {
       this.raw.holdings = this.raw.holdings.map((h) => ({ ...h, runStart: this.runStarts.get(`${h.wallet.address}:${h.poolAddress}`) }));
       this.reassess();
