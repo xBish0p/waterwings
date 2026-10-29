@@ -15,6 +15,7 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { feeTags, parseFields } from './ting-parse.mjs';
+import { parseSmartLp } from './smartlp-parse.mjs';
 import { GtProxy, allowedPath } from './gt-proxy.mjs';
 
 const PORT = Number(process.env.JOURNAL_PORT ?? 4310);
@@ -146,8 +147,11 @@ createServer(async (req, res) => {
         status = JSON.parse(await readFile(join(DATA, 'ting-status.json'), 'utf8'));
       } catch {}
       let enabled = false;
+      let smartOn = true;
       try {
-        enabled = !!JSON.parse(await readFile(join(DATA, 'ting-config.json'), 'utf8')).enabled;
+        const c = JSON.parse(await readFile(join(DATA, 'ting-config.json'), 'utf8'));
+        enabled = !!c.enabled;
+        smartOn = c.smartLp !== false;
       } catch {}
       // Every stored alert's stats are parsed from its text here (the file itself is never
       // rewritten), with fees-for-age percentiles taken across all of them.
@@ -157,11 +161,18 @@ createServer(async (req, res) => {
       // The latest stats per pool / token address, so older Ting checks can show theirs too.
       const byAddress = {};
       for (const a of withStats) for (const ad of a.addresses ?? []) byAddress[ad.address] = { fields: a.fields, fee: a.fee, t: a.t, call: /LP Army/i.test(a.text ?? '') };
-      return send(res, 200, { ...status, enabled, alerts: withStats.slice(-50), byAddress });
+      // Smart LP topic alerts, with the smart wallets parsed from the text.
+      const smart = (await readJsonl(join(DATA, 'smartlp-alerts.jsonl'))).slice(-50).map((a) => ({ ...a, smart: parseSmartLp(a.text) }));
+      return send(res, 200, { ...status, enabled, alerts: withStats.slice(-50), byAddress, smartLp: { ...(status.smartLp ?? { state: 'stopped' }), enabled: smartOn, alerts: smart } });
     }
     if (kind === 'ting-config' && req.method === 'PUT') {
       const b = await body(req);
-      await writeFile(join(DATA, 'ting-config.json'), JSON.stringify({ enabled: !!b?.enabled }));
+      let prev = {};
+      try {
+        prev = JSON.parse(await readFile(join(DATA, 'ting-config.json'), 'utf8'));
+      } catch {}
+      const next = { enabled: typeof b?.enabled === 'boolean' ? b.enabled : !!prev.enabled, smartLp: typeof b?.smartLp === 'boolean' ? b.smartLp : prev.smartLp !== false };
+      await writeFile(join(DATA, 'ting-config.json'), JSON.stringify(next));
       return send(res, 200, { ok: true });
     }
     if (kind === 'health') return send(res, 200, { ok: true, data: DATA });

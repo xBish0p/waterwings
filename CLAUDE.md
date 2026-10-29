@@ -12,7 +12,8 @@ describes the features and data sources.
   percentages. In the UI, respect privacy mode (addresses masked by default).
 - Never ask for, print, log or store private keys, seed phrases, passwords, Telegram codes,
   api_hash or session strings. GMGN uses a read-only API key only, never a private key.
-- The Ting reader is read-only: only the chat with @tiiding_bot, never send.
+- The Telegram reader is read-only: only the chat with @tiiding_bot and the Smart LP topic in its one
+  group (approved by Corey, 29 Oct 2026). Never send, react, join, or mark anything read.
 - `data/`, `.env.local`, `public/wallet-restore.json` and wallet lists stay git-ignored and are never
   printed or committed.
 - Not financial advice: explain the maths and the tool's output, not what to do with the money.

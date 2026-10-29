@@ -5,7 +5,8 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { feeTags, parseAlert, parseFields, urlsOf } from './ting-parse.mjs';
-import { createWatcher, paths } from './ting.mjs';
+import { SMART_LP, createWatcher, inTopic, paths } from './ting.mjs';
+import { minutes, parseSmartLp, usd } from './smartlp-parse.mjs';
 
 const POOL = '6o59SycG85bY81wEd8Tf2S8ETj2N6CcHU1XXyPLo59eZ';
 const MINT = 'GWe3TNg1UPxeaSazxK8U49PDAqXCaX9Jc8zbttFLpump';
@@ -37,21 +38,63 @@ test('ignores messages with no addresses but keeps them', () => {
   assert.deepEqual(parseAlert({ text: 'Good morning! No alerts.' }), []);
 });
 
-/** A fake Telegram client: two old messages in the chat, and a way to push a new one. */
+/** A Smart LP alert (made up, same layout as the real ones). */
+const SMART_TEXT = `🧠 Smart LP alert · Test - Wrapped SOL
+📍 ${MINT}
+📐 bin step 200 · fee 2% · Quote-only
+🔗 Meteora · GMGN chart
+✅ 2 proven wallets (strong lifetime PnL, win rate and recent form) are LPing here:
+
+━━━━━━━━━━━━━━
+
+👛 Smart wallet 1
+🏅 75% win rate
+🗓 30D +$1,275 · 7D -$2,264 · holds ~2.2h
+📦 In this pool now: 2 positions · $703 deployed · +$6.59 (+0.9%)
+
+1️⃣ Spot · Imbalanced · 🔴 Out of range ↑ (price is above)
+├ 💵 Put in $503 → worth $502 now
+├ 💸 Fees $13.84 ($0.00 claimed + $13.84 unclaimed)
+├ 📈 PnL +$12.80 (+2.5%) · open 1m
+├ 🎯 Range 0.0₄317 → 0.0₃124 (292% wide, 70 bins)
+└ 🧮 Holding 0% Test / 100% SOL
+
+2️⃣ LP position · 🟢 In range
+├ 💵 Put in $200 → worth $192 now
+├ 📉 PnL -$6.20 (-3.1%) · open 1h 5m
+├ 🎯 Range 0.0₃14 → 0.0₃549 (97% wide, 40 bins)
+└ 🧮 Holding 8% Test / 92% SOL
+
+━━━━━━━━━━━━━━
+
+👛 Smart wallet 2
+🏅 65% win rate
+🗓 30D +$28.8K · 7D +$568 · holds ~22m
+📦 No open position in this pool right now (it was only seen closing positions).`;
+
+/** A fake Telegram client: two old messages in the chat, two posts in the Smart LP topic, and a way to push new ones. */
 function fakeClient(state) {
-  let handler;
+  const handlers = new Map();
   return async () => ({
     connect: async () => (state.connected = true),
     checkAuthorization: async () => state.authorized,
-    getEntity: async (u) => ({ id: 42, username: u }),
-    getMessages: async () => [
-      { id: 2, date: 1_800_000_100, message: `New pool https://app.meteora.ag/dlmm/${POOL}` },
-      { id: 1, date: 1_800_000_000, message: 'older', out: false },
-    ],
-    onNewMessage: (chatId, h) => {
-      state.chatId = chatId;
-      handler = h;
-      state.push = (m) => handler(m);
+    getEntity: async (u) => (u === SMART_LP.chat ? { id: 77, username: u } : { id: 42, username: u }),
+    getMessages: async (e, o) =>
+      e.id === 77
+        ? (state.topicAsked = o.replyTo, [
+            { id: 11, date: 1_800_000_150, message: 'chat in the topic', replyTo: { forumTopic: true, replyToMsgId: SMART_LP.topic } },
+            { id: 10, date: 1_800_000_100, message: SMART_TEXT, replyTo: { forumTopic: true, replyToMsgId: SMART_LP.topic }, entities: [{ url: `https://app.meteora.ag/dlmm/${POOL}` }] },
+          ])
+        : [
+            { id: 2, date: 1_800_000_100, message: `New pool https://app.meteora.ag/dlmm/${POOL}` },
+            { id: 1, date: 1_800_000_000, message: 'older', out: false },
+          ],
+    onNewMessage: (chat, h) => {
+      const id = typeof chat === 'object' ? chat.id : chat;
+      if (state.chatId === undefined) state.chatId = id;
+      handlers.set(id, h);
+      state.push = (m) => handlers.get(42)(m);
+      state.pushGroup = (m) => handlers.get(77)?.(m);
     },
     disconnect: async () => (state.connected = false),
     send: () => {
@@ -177,4 +220,63 @@ test('tags fees for age within an age bucket, and not with too few alerts', () =
   // Alone in its bucket: no tag.
   assert.equal(tags.get(100).tag, undefined);
   assert.equal(tags.get(100).bucketN, 1);
+});
+
+test('reads the Smart LP topic too: alerts only, from that topic only, read-only', async () => {
+  const { files, state, logs, w } = await setup();
+  await writeFile(files.config, JSON.stringify({ enabled: true }));
+  await w.tick();
+  assert.equal(state.topicAsked, SMART_LP.topic);
+  let saved = await rows(files.smartAlerts);
+  // The chat message in the topic isn't kept.
+  assert.deepEqual(saved.map((r) => r.id), [10]);
+  assert.equal(saved[0].addresses[0].kind, 'pool');
+  // Full text kept (longer than the Ting limit would allow for big alerts).
+  assert.equal(saved[0].text, SMART_TEXT);
+  // A new alert in the topic is saved; one in another topic of the group, or the General topic, isn't.
+  await state.pushGroup({ id: 12, date: 1_800_000_200, message: SMART_TEXT, replyTo: { forumTopic: true, replyToMsgId: SMART_LP.topic } });
+  await state.pushGroup({ id: 13, date: 1_800_000_210, message: SMART_TEXT, replyTo: { forumTopic: true, replyToMsgId: 5 } });
+  await state.pushGroup({ id: 14, date: 1_800_000_220, message: SMART_TEXT });
+  saved = await rows(files.smartAlerts);
+  assert.deepEqual(saved.map((r) => r.id), [10, 12]);
+  assert.ok(logs.some((l) => l.startsWith('Smart LP alert:')));
+  const st = JSON.parse(await readFile(files.status, 'utf8'));
+  assert.equal(st.smartLp.state, 'connected');
+  // Ting alerts still go to their own file.
+  assert.deepEqual((await rows(files.alerts)).map((r) => r.id), [1, 2]);
+  await w.stop();
+});
+
+test('Smart LP can be switched off on its own', async () => {
+  const { files, state, w } = await setup();
+  await writeFile(files.config, JSON.stringify({ enabled: true, smartLp: false }));
+  await w.tick();
+  assert.equal(state.topicAsked, undefined);
+  assert.equal(JSON.parse(await readFile(files.status, 'utf8')).smartLp.state, 'off');
+  await w.stop();
+});
+
+test('knows which messages belong to a forum topic', () => {
+  assert.equal(inTopic({ id: 48 }, 48), true);
+  assert.equal(inTopic({ id: 50, replyTo: { forumTopic: true, replyToMsgId: 48 } }, 48), true);
+  assert.equal(inTopic({ id: 51, replyTo: { forumTopic: true, replyToMsgId: 50, replyToTopId: 48 } }, 48), true);
+  assert.equal(inTopic({ id: 52, replyTo: { forumTopic: true, replyToMsgId: 9 } }, 48), false);
+  assert.equal(inTopic({ id: 53 }, 48), false);
+});
+
+test('parses a Smart LP alert: pool setup, wallets, their record and positions', () => {
+  const f = parseSmartLp(SMART_TEXT);
+  assert.equal(f.name, 'Test - Wrapped SOL');
+  assert.deepEqual([f.binStep, f.feePct, f.side, f.walletCount, f.wallets.length], [200, 2, 'Quote-only', 2, 2]);
+  const [a, b] = f.wallets;
+  assert.deepEqual([a.n, a.winRatePct, a.pnl30dUsd, a.pnl7dUsd, a.holdMin, a.positionsNow, a.deployedUsd, a.pnlUsd, a.pnlPct], [1, 75, 1275, -2264, 132, 2, 703, 6.59, 0.9]);
+  assert.equal(a.positions.length, 2);
+  assert.deepEqual(
+    [a.positions[0].shape, a.positions[0].inRange, a.positions[0].side, a.positions[0].putInUsd, a.positions[0].feesUsd, a.positions[0].pnlPct, a.positions[0].openMin, a.positions[0].widthPct, a.positions[0].bins, a.positions[0].tokenPct],
+    ['Spot', false, 'above', 503, 13.84, 2.5, 1, 292, 70, 0],
+  );
+  assert.deepEqual([a.positions[1].inRange, a.positions[1].pnlUsd, a.positions[1].openMin, a.positions[1].bins], [true, -6.2, 65, 40]);
+  assert.deepEqual([b.pnl30dUsd, b.holdMin, b.positionsNow, b.closingOnly], [28800, 22, 0, true]);
+  assert.equal(parseSmartLp('damn this tracker is getting better'), undefined);
+  assert.deepEqual([usd('-$1.2M'), usd('$0.00'), minutes('2d 3h')], [-1.2e6, 0, 3060]);
 });
