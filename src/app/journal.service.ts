@@ -30,6 +30,9 @@ const EPISODE_GAP_MS = 2 * 3_600_000;
 const LABEL_H = 240;
 const SHORT_H = 15;
 /** Candle fetches per check for outcome scoring (one fetch covers many outcomes of a pool). */
+/** Outcomes that couldn't be scored are asked for again after this long, doubling up to the max. */
+const SCORE_RETRY_MS = 10 * 60_000;
+const SCORE_RETRY_MAX_MS = 60 * 60_000;
 const FETCH_BUDGET = 8;
 
 export interface ModelState {
@@ -164,6 +167,8 @@ export interface CheckRecordInput {
 @Injectable({ providedIn: 'root' })
 export class JournalService {
   private store?: Store;
+  /** When each unscored (prediction, horizon) may be asked for again, and the last wait. */
+  private readonly scoreRetry = new Map<string, { at: number; wait: number }>();
   readonly where = signal<'server' | 'browser' | 'unavailable'>('unavailable');
   readonly predictions = signal<Prediction[]>([]);
   readonly outcomes = signal<Outcome[]>([]);
@@ -343,7 +348,9 @@ export class JournalService {
       .flatMap((p) => horizonsFor(p).map((h) => ({ p, h })))
       .filter(({ p, h }) => now >= p.t + h * 60_000 + 60_000 && !done.has(`${p.id}|${h}`))
       // Old candles may no longer be served; stop retrying two days past the horizon.
-      .filter(({ p, h }) => now - (p.t + h * 60_000) < 48 * 3_600_000);
+      .filter(({ p, h }) => now - (p.t + h * 60_000) < 48 * 3_600_000)
+      // Not scorable last time (no candles yet, a dead pool): wait before asking again.
+      .filter(({ p, h }) => now >= (this.scoreRetry.get(`${p.id}|${h}`)?.at ?? 0));
     if (!due.length) return;
     // Group by pool and candle size; each group becomes one fetch covering all of its windows.
     const groups = new Map<string, { pool: string; tf: '5m' | '30m'; from: number; to: number; items: typeof due }>();
@@ -368,10 +375,19 @@ export class JournalService {
     const rows: Outcome[] = [];
     for (const g of [...groups.values()].sort((a, b) => a.from - b.from).slice(0, FETCH_BUDGET)) {
       let candles: CandleLite[];
+      const scored = rows.length;
+      const backOff = (items: typeof due) => {
+        for (const { p, h } of items) {
+          const k = `${p.id}|${h}`;
+          const wait = Math.min(SCORE_RETRY_MAX_MS, (this.scoreRetry.get(k)?.wait ?? SCORE_RETRY_MS / 2) * 2);
+          this.scoreRetry.set(k, { at: now + wait, wait });
+        }
+      };
       try {
         candles = await outcomeCandles(g.pool, g.from, g.to, g.tf);
       } catch {
-        continue; // Rate limited or no data: try again next check.
+        backOff(g.items); // Rate limited or no data: try again later.
+        continue;
       }
       for (const { p, h } of g.items) {
         const t1 = Math.floor(p.t / 1000) + h * 60;
@@ -390,6 +406,9 @@ export class JournalService {
         });
         if (out) rows.push(out);
       }
+      // Items this group's candles couldn't score yet back off (10 min, doubling to an hour).
+      const got = new Set(rows.slice(scored).map((o) => `${o.id}|${o.h}`));
+      backOff(g.items.filter(({ p, h }) => !got.has(`${p.id}|${h}`)));
     }
     if (rows.length) {
       try {
