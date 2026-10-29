@@ -182,6 +182,7 @@ export class HoldersService {
    */
   async tick(held: Map<string, number | undefined>, now = Date.now()): Promise<string[]> {
     const polled: string[] = [];
+    const due: string[] = [];
     for (const [mint, createdAt] of held) {
       if (createdAt) this.launch.set(mint, createdAt);
       if (!this.cache.has(mint)) {
@@ -199,14 +200,58 @@ export class HoldersService {
         continue;
       }
       if (now - (this.polledAt.get(mint) ?? 0) < (isHeld ? 45_000 : 120_000)) continue;
-      try {
-        await this.poll(mint, now);
-        polled.push(mint);
-      } catch {
-        // Try again next pass.
-      }
+      due.push(mint);
     }
+    // Every due token at once: their account reads go out as one getMultipleAccounts (readAmounts).
+    const results = await Promise.allSettled(due.map((mint) => this.poll(mint, now)));
+    results.forEach((r, i) => r.status === 'fulfilled' && polled.push(due[i]));
     return polled;
+  }
+
+  private readonly amountWaiting: { accounts: string[]; ok: (v: Map<string, number>) => void; fail: (e: unknown) => void }[] = [];
+  private amountTimer?: ReturnType<typeof setTimeout>;
+
+  /**
+   * Token balances of watched accounts. Reads asked for together (one per due token) are merged into
+   * one getMultipleAccounts (up to 100 accounts); if a merged read fails, each token's is sent alone.
+   */
+  private readAmounts(accounts: string[]): Promise<Map<string, number>> {
+    return new Promise((ok, fail) => {
+      this.amountWaiting.push({ accounts, ok, fail });
+      this.amountTimer ??= setTimeout(() => void this.flushAmounts(), 15);
+    });
+  }
+
+  private async flushAmounts(): Promise<void> {
+    this.amountTimer = undefined;
+    const waiting = this.amountWaiting.splice(0);
+    const read = async (accounts: string[]) => {
+      this.watchCalls++;
+      const res = await this.call('getMultipleAccounts', [accounts, { encoding: 'jsonParsed' }]);
+      return new Map(accounts.map((a, i) => [a, Number(res?.value?.[i]?.data?.parsed?.info?.tokenAmount?.uiAmount) || 0]));
+    };
+    // Pack whole tokens into reads of at most 100 accounts.
+    const packs: (typeof waiting)[] = [];
+    let size = 0;
+    for (const w of waiting) {
+      if (!packs.length || size + w.accounts.length > 100) {
+        packs.push([]);
+        size = 0;
+      }
+      packs.at(-1)!.push(w);
+      size += w.accounts.length;
+    }
+    await Promise.all(
+      packs.map(async (pack) => {
+        try {
+          const amounts = await read([...new Set(pack.flatMap((w) => w.accounts))]);
+          pack.forEach((w) => w.ok(amounts));
+        } catch (e) {
+          if (pack.length === 1) return pack[0].fail(e);
+          await Promise.all(pack.map((w) => read(w.accounts).then(w.ok, w.fail)));
+        }
+      }),
+    );
   }
 
   /** Reads every watched account of a token in one call, then classifies any drops (max 3). */
@@ -215,9 +260,7 @@ export class HoldersService {
     const accounts = [...new Set(groups.flatMap((g) => g.accounts))];
     if (!accounts.length) return;
     this.polledAt.set(mint, now);
-    this.watchCalls++;
-    const res = await this.call('getMultipleAccounts', [accounts, { encoding: 'jsonParsed' }]);
-    const amount = new Map(accounts.map((a, i) => [a, Number(res?.value?.[i]?.data?.parsed?.info?.tokenAmount?.uiAmount) || 0]));
+    const amount = await this.readAmounts(accounts);
     let classified = 0;
     for (const g of groups) {
       const drops = addSample(g, now, g.accounts.map((a) => amount.get(a) ?? 0));

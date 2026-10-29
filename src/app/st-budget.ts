@@ -24,6 +24,8 @@ export const ST_MAX_AGE_MS: Record<StReason, number> = {
 
 /** Credits per token fetch: the token (risk) and bundlers requests. */
 export const ST_CREDITS_PER_FETCH = 2;
+/** Pause after a rate-limit answer (429): the limit is per second, so a day-long pause lost data for nothing. */
+export const ST_LIMIT_PAUSE_MS = 15 * MIN;
 /** Share of the monthly budget at which Solana Tracker pauses. */
 export const ST_PAUSE_SHARE = 0.8;
 
@@ -37,7 +39,7 @@ export interface StUsage {
   /** Start of the billing period these credits belong to (ms epoch, local midnight). */
   periodStart: number;
   credits: number;
-  /** After a 402, 429 or out-of-credits error: no calls until this time (next local midnight). */
+  /** After a 402 or out-of-credits error: no calls until next local midnight; after a 429, for 15 minutes. */
   pausedUntil?: number;
   pauseReason?: string;
 }
@@ -71,7 +73,10 @@ export type StGate = { ok: true } | { ok: false; reason: 'budget' | 'error'; mes
 
 /** Whether Solana Tracker may be called now: under 80% of the budget and not paused after an error. */
 export function stGate(u: StUsage, budget: number, now: number): StGate {
-  if (u.pausedUntil && now < u.pausedUntil) return { ok: false, reason: 'error', message: `Solana Tracker paused until tomorrow: ${u.pauseReason ?? 'error'}` };
+  if (u.pausedUntil && now < u.pausedUntil) {
+    const when = u.pausedUntil - now > 60 * MIN ? 'tomorrow' : new Date(u.pausedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return { ok: false, reason: 'error', message: `Solana Tracker paused until ${when}: ${u.pauseReason ?? 'error'}` };
+  }
   if (budget > 0 && u.credits >= budget * ST_PAUSE_SHARE) return { ok: false, reason: 'budget', message: 'Solana Tracker paused: budget' };
   return { ok: true };
 }

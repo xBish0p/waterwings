@@ -89,16 +89,44 @@ function jupiter(key: () => string): RiskProvider {
     }
     return trending.list;
   };
+  // Token lookups asked for together (a refresh loads every held token at once) go in one search
+  // (comma-separated mints, up to 50); a failed batch falls back to one search per token.
+  const search = (mints: string[]) => {
+    const k = key();
+    const q = mints.join(',');
+    const url = k ? `https://api.jup.ag/tokens/v2/search?query=${q}` : `https://lite-api.jup.ag/tokens/v2/search?query=${q}`;
+    return getJson<any[]>(url, k ? { 'x-api-key': k } : {});
+  };
+  let waiting: { mint: string; ok: (v: any[]) => void; fail: (e: unknown) => void }[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = async () => {
+    timer = undefined;
+    const batch = waiting;
+    waiting = [];
+    const mints = [...new Set(batch.map((w) => w.mint))];
+    for (let i = 0; i < mints.length; i += 50) {
+      const chunk = mints.slice(i, i + 50);
+      const mine = batch.filter((w) => chunk.includes(w.mint));
+      try {
+        const list = await search(chunk);
+        mine.forEach((w) => w.ok(list));
+      } catch (e) {
+        if (chunk.length === 1) mine.forEach((w) => w.fail(e));
+        else await Promise.all(mine.map((w) => search([w.mint]).then(w.ok, w.fail)));
+      }
+    }
+  };
+  const lookup = (mint: string) =>
+    new Promise<any[]>((ok, fail) => {
+      waiting.push({ mint, ok, fail });
+      timer ??= setTimeout(() => void flush(), 20);
+    });
   return {
     name: 'Jupiter',
     enabled: () => true,
     async fetch(mint) {
-      const rank = (await trendingList()).indexOf(mint);
-      const k = key();
-      const url = k
-        ? `https://api.jup.ag/tokens/v2/search?query=${mint}`
-        : `https://lite-api.jup.ag/tokens/v2/search?query=${mint}`;
-      const list = await getJson<any[]>(url, k ? { 'x-api-key': k } : {});
+      const [trend, list] = await Promise.all([trendingList(), lookup(mint)]);
+      const rank = trend.indexOf(mint);
       const t = list.find((x) => x.id === mint);
       if (!t) return {};
       const a = t.audit ?? {};

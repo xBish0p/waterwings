@@ -16,6 +16,18 @@ describe('SOL price', () => {
     expect(await p.get()).toBe(104);
   });
 
+  it('reuses a price under 2 minutes old without asking again', async () => {
+    let now = 0;
+    let calls = 0;
+    const p = new SolPrice(async () => (calls++, jup(100 + calls)), () => now);
+    expect(await p.get()).toBe(101);
+    now = 90_000;
+    expect(await p.get()).toBe(101);
+    now = 130_000;
+    expect(await p.get()).toBe(102);
+    expect(calls).toBe(2);
+  });
+
   it('keeps the last good price for 30 minutes when both fail, then gives up', async () => {
     let now = 0;
     let fail = false;

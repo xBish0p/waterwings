@@ -77,6 +77,7 @@ describe('StService', () => {
     settings.keys.update((k) => ({ ...k, solanaTracker: 'k' }));
     settings.thresholds.update((t) => ({ ...t, stBudget: 10, stRenewDay: 1 }));
     svc = TestBed.inject(StService);
+    svc.gapMs = 0;
   });
 
   it('asks once for a token, shares the request in flight, and counts 2 credits', async () => {
@@ -103,14 +104,28 @@ describe('StService', () => {
     expect(r).toEqual(jasmine.objectContaining({ ok: false, paused: true, message: 'Solana Tracker paused: budget' }));
   });
 
-  it('stops until tomorrow after a 429, and keeps the last data', async () => {
+  it('pauses 15 minutes after a 429 (not all day), and keeps the last data', async () => {
     const now = Date.now();
     await svc.fetch('M', 'check', now);
     status = 429;
     const r = await svc.fetch('M', 'event', now + 15 * MIN);
     expect(r.ok).toBeTrue();
     expect(svc.gate().ok).toBeFalse();
+    expect(svc.usage().pausedUntil).toBeLessThanOrEqual(Date.now() + 15 * MIN + 1000);
     await svc.fetch('N', 'check', now + 16 * MIN);
     expect(calls.length).toBe(4);
+  });
+
+  it('sends its two requests one after the other, spaced apart', async () => {
+    svc.gapMs = 50;
+    const times: number[] = [];
+    (window.fetch as jasmine.Spy).and.callFake((async (input: RequestInfo | URL) => {
+      if (String(input).includes('/api/journal/st-usage')) return new Response('{}', { status: 200 });
+      times.push(Date.now());
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch);
+    await svc.fetch('S', 'check', Date.now());
+    expect(times.length).toBe(2);
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(45);
   });
 });

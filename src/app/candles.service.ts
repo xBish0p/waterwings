@@ -209,9 +209,29 @@ async function geckoTerminal(pool: string, priority: number): Promise<Series> {
   };
 }
 
+/** Meteora candle answers, shared for 30 seconds (in flight too). */
+const meteoraCache = new Map<string, { at: number; value: Promise<any> }>();
+
+/**
+ * Meteora OHLCV for a pool. The window is snapped to 30 seconds so the 15-second live refresh, the
+ * full refresh and the horizon read ask the same URL and share one answer; candles are 5 minutes or
+ * longer and only completed ones are used, so a 30-second-old answer misses nothing.
+ */
+export function meteoraOhlcv(pool: string, tf: string, from: number, to: number): Promise<any> {
+  const snap = (s: number) => Math.floor(s / 30) * 30;
+  const url = `https://dlmm.datapi.meteora.ag/pools/${pool}/ohlcv?timeframe=${tf}&start_time=${snap(from)}&end_time=${snap(to)}`;
+  const now = Date.now();
+  const hit = meteoraCache.get(url);
+  if (hit && now - hit.at < 30_000) return hit.value;
+  for (const [k, v] of meteoraCache) if (now - v.at >= 30_000) meteoraCache.delete(k);
+  const value = getJson<any>(url);
+  meteoraCache.set(url, { at: now, value });
+  value.catch(() => meteoraCache.delete(url));
+  return value;
+}
+
 async function meteora(pool: string, from: number, to: number): Promise<Series> {
-  const url = `https://dlmm.datapi.meteora.ag/pools/${pool}/ohlcv?timeframe=5m&start_time=${from}&end_time=${to}`;
-  const res = await getJson<any>(url);
+  const res = await meteoraOhlcv(pool, '5m', from, to);
   return {
     source: 'Meteora 5m (pool)',
     resolutionSec: 300,

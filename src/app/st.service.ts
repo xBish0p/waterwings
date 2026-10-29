@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { TokenRisk } from './models';
 import { SettingsService } from './settings.service';
 import { getJson } from './http';
-import { ST_CREDITS_PER_FETCH, StGate, StReason, StUsage, nextDay, rollPeriod, stDue, stGate, stStopError } from './st-budget';
+import { ST_CREDITS_PER_FETCH, ST_LIMIT_PAUSE_MS, StGate, StReason, StUsage, nextDay, rollPeriod, stDue, stGate, stStopError } from './st-budget';
 
 /** Solana Tracker's part of a token's risk, and when it was fetched. */
 export type StResult = { ok: true; at: number; risk: Partial<TokenRisk> } | { ok: false; message: string; paused?: boolean };
@@ -75,17 +75,35 @@ export class StService {
     this.last.clear();
   }
 
+  /** Least time between two Solana Tracker requests (its free plan allows one a second). */
+  gapMs = 1100;
+  private queue: Promise<unknown> = Promise.resolve();
+  private lastSent = 0;
+
+  /** One request at a time, spaced `gapMs` apart: two at once would be refused (429). */
+  private spaced<T>(send: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(async () => {
+      const wait = this.lastSent + this.gapMs - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      this.lastSent = Date.now();
+      return send();
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
   private async request(mint: string, now: number): Promise<StResult> {
     const headers = { 'x-api-key': this.settings.keys().solanaTracker };
     const [token, bundlers] = await Promise.allSettled([
-      getJson<any>(`https://data.solanatracker.io/tokens/${mint}`, headers),
-      getJson<any>(`https://data.solanatracker.io/tokens/${mint}/bundlers`, headers),
+      this.spaced(() => getJson<any>(`https://data.solanatracker.io/tokens/${mint}`, headers)),
+      this.spaced(() => getJson<any>(`https://data.solanatracker.io/tokens/${mint}/bundlers`, headers)),
     ]);
     const rejected = [token, bundlers].filter((r): r is PromiseRejectedResult => r.status === 'rejected');
     const stop = rejected.map((r) => stStopError(r.reason)).find((s) => !!s);
     // A request that got an answer (other than 402 / 429) is counted as a credit.
     const answered = [token, bundlers].filter((r) => r.status === 'fulfilled' || (/answered \d+/.test(String(r.reason?.message)) && !stStopError(r.reason))).length;
-    this.spend(answered, stop ? { until: nextDay(now), reason: stop } : undefined);
+    // Out of credits: until tomorrow. Rate limited: a short pause (the limit is per second).
+    this.spend(answered, stop ? { until: /429/.test(stop) ? now + ST_LIMIT_PAUSE_MS : nextDay(now), reason: stop } : undefined);
     if (token.status === 'rejected' && bundlers.status === 'rejected') return { ok: false, message: String(token.reason?.message ?? token.reason), paused: !!stop };
     const risk = token.status === 'fulfilled' ? (token.value.risk ?? {}) : {};
     const result: StResult = {

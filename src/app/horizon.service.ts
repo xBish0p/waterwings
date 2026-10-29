@@ -5,7 +5,7 @@ import { volumeDrift } from './drift';
 import { trendState } from './indicators';
 import { HorizonRead } from './monitor';
 import { geckoJson } from './gecko';
-import { getJson } from './http';
+import { meteoraOhlcv } from './candles.service';
 import { PRIORITY_HELD } from './rate-gate';
 
 const G = 'https://api.geckoterminal.com/api/v2/networks/solana/pools/';
@@ -32,15 +32,17 @@ export class HorizonService {
     try {
       if (band.resolutionSec === 3600) return done(fromGecko(await geckoJson<any>(`${G}${pool}/ohlcv/hour?aggregate=1&limit=200&currency=usd`, PRIORITY_HELD)));
       const agg = band.resolutionSec / 60;
-      // Enough bars for the baseline plus the recent window: 5m × 100 = 8h, 15m × 120 = 30h.
-      const limit = agg === 5 ? 100 : 120;
-      return done(fromGecko(await geckoJson<any>(`${G}${pool}/ohlcv/minute?aggregate=${agg}&limit=${limit}&currency=usd`, PRIORITY_HELD)));
+      // Enough bars for the baseline plus the recent window: 5m × 100 = 8h, 15m × 120 = 30h. The 5m
+      // request is the same one the established pace makes (160 bars), so the shared cache answers
+      // both; only its last 100 are used, as before.
+      if (agg === 5) return done(fromGecko(await geckoJson<any>(`${G}${pool}/ohlcv/minute?aggregate=5&limit=160&currency=usd`, PRIORITY_HELD)).slice(-100));
+      return done(fromGecko(await geckoJson<any>(`${G}${pool}/ohlcv/minute?aggregate=${agg}&limit=120&currency=usd`, PRIORITY_HELD)));
     } catch {
       // Meteora: 5m candles over 6h (rolled up for 15m), or 1h candles over 2 days.
       const now = Math.floor(Date.now() / 1000);
       const tf = band.resolutionSec === 3600 ? '1h' : '5m';
       const from = now - (band.resolutionSec === 3600 ? 2 * 86400 : 6 * 3600);
-      const res = await getJson<any>(`https://dlmm.datapi.meteora.ag/pools/${pool}/ohlcv?timeframe=${tf}&start_time=${from}&end_time=${now}`).catch(() => undefined);
+      const res = await meteoraOhlcv(pool, tf, from, now).catch(() => undefined);
       const raw: Bar[] = (res?.data ?? []).map((c: any) => ({ t: Number(c.timestamp), open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close), volume: Number(c.volume) || 0 }));
       return done(band.resolutionSec === 900 ? rollUp(raw, 300, 900) : raw);
     }

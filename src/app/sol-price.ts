@@ -6,6 +6,8 @@
 
 const SOL = 'So11111111111111111111111111111111111111112';
 const MAX_AGE_MS = 30 * 60_000;
+/** A price this fresh is reused without asking again (refreshes ask every minute; SOL moves little in 2). */
+const REUSE_MS = 2 * 60_000;
 
 export type FetchJson = (url: string) => Promise<any>;
 
@@ -18,6 +20,7 @@ export class SolPrice {
   ) {}
 
   async get(): Promise<number> {
+    if (this.last && this.now() - this.last.at < REUSE_MS) return this.last.usd;
     const sources: (() => Promise<number>)[] = [
       async () => Number((await this.fetchJson(`https://lite-api.jup.ag/price/v3?ids=${SOL}`))?.[SOL]?.usdPrice),
       async () => Number((await this.fetchJson('https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd'))?.solana?.usd),

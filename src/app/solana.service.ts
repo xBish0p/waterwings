@@ -167,7 +167,8 @@ export class SolanaService {
       c = { sigs: [], oldestDone: false };
       this.sigCache.set(owner, c);
     }
-    if (!c.sigs.length || c.sigs[0].blockTime < Date.now() / 1000 - 60) {
+    // Newer signatures only matter while the window reaches past the newest one already read.
+    if (!c.sigs.length || (c.sigs[0].blockTime < t + 60 && c.sigs[0].blockTime < Date.now() / 1000 - 60)) {
       const fresh = (await call('getSignaturesForAddress', [owner, { limit: 200 }])).result ?? [];
       const known = new Set(c.sigs.map((s) => s.signature));
       c.sigs = [...fresh.filter((s: any) => !known.has(s.signature)), ...c.sigs].sort((a, b) => b.blockTime - a.blockTime);
@@ -179,7 +180,7 @@ export class SolanaService {
     }
     const window = c.sigs.filter((s) => !s.err && s.blockTime >= t - gapSec && s.blockTime <= t + 60).slice(0, 25);
     for (const s of window) {
-      const tx = (await call('getTransaction', [s.signature, { maxSupportedTransactionVersion: 0, encoding: 'jsonParsed' }])).result;
+      const tx = await this.transaction(s.signature, call);
       if (!tx) continue;
       const keys: string[] = tx.transaction.message.accountKeys.map((k: any) => k.pubkey);
       const logs = (tx.meta?.logMessages ?? []).join(' ');
@@ -192,6 +193,20 @@ export class SolanaService {
       }
     }
     return null;
+  }
+
+  /** Confirmed transactions never change: kept (last 500) so a retried lookup doesn't read them again. */
+  private readonly txCache = new Map<string, any>();
+
+  private async transaction(signature: string, call: (method: string, params: unknown[]) => Promise<any>): Promise<any> {
+    if (this.txCache.has(signature)) return this.txCache.get(signature);
+    const tx = (await call('getTransaction', [signature, { maxSupportedTransactionVersion: 0, encoding: 'jsonParsed' }])).result;
+    // A missing answer (not yet available) isn't kept.
+    if (tx) {
+      this.txCache.set(signature, tx);
+      if (this.txCache.size > 500) this.txCache.delete(this.txCache.keys().next().value!);
+    }
+    return tx;
   }
 
   private readonly binCache = new Map<string, { at: number; value: Promise<BinLiquidity> }>();

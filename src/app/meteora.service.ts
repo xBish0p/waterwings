@@ -48,42 +48,109 @@ export class MeteoraService {
   }
 
   private readonly openedCache = new Map<string, Promise<{ openedAt?: number; pool?: string }>>();
-  private readonly activityCache = new Map<string, { at: number; value: Promise<number | undefined> }>();
+  private readonly historyCache = new Map<string, { at: number; value: Promise<any> }>();
+
+  /** A position's event history, shared by the open time and last-change lookups; kept a minute. */
+  private history(position: string): Promise<any> {
+    const hit = this.historyCache.get(position);
+    if (hit && Date.now() - hit.at < 60_000) return hit.value;
+    const value = getJson<any>(`${DLMM}/positions/${position}/historical`);
+    this.historyCache.set(position, { at: Date.now(), value });
+    value.catch(() => this.historyCache.delete(position));
+    return value;
+  }
 
   /** Latest add/remove (a HawkFi reshape or rebalance) on a position, epoch ms. Cached for a minute. */
   lastLiquidityChange(position: string): Promise<number | undefined> {
-    const hit = this.activityCache.get(position);
-    if (hit && Date.now() - hit.at < 60_000) return hit.value;
-    const value = getJson<any>(`${DLMM}/positions/${position}/historical`)
+    return this.history(position)
       .then((r) => {
         const ts = (r.events ?? []).filter((e: any) => e.eventType === 'add' || e.eventType === 'remove').map((e: any) => Number(e.blockTime));
         return ts.length ? Math.max(...ts) : undefined;
       })
       .catch(() => undefined);
-    this.activityCache.set(position, { at: Date.now(), value });
-    return value;
   }
 
-  /** When a position was opened (its first add), from Meteora's position history. Cached. */
+  /** When a position was opened (its first add), from Meteora's position history. Kept once found. */
   positionOpened(position: string): Promise<{ openedAt?: number; pool?: string }> {
+    // An account with no history (not a position, or one Meteora hasn't indexed yet) is asked again
+    // after 10 minutes rather than on every refresh; a failed request on the next ask.
+    const empty = this.noHistoryAt.get(position);
     let hit = this.openedCache.get(position);
+    if (hit && empty !== undefined && Date.now() - empty > 10 * 60_000) {
+      this.noHistoryAt.delete(position);
+      hit = undefined;
+    }
     if (!hit) {
-      hit = getJson<any>(`${DLMM}/positions/${position}/historical`)
-        .then((r) => {
+      const value: Promise<{ openedAt?: number; pool?: string }> = this.history(position).then(
+        (r) => {
           const ev: any[] = r.events ?? [];
-          if (!ev.length) return {};
+          if (!ev.length) {
+            this.noHistoryAt.set(position, Date.now());
+            return {};
+          }
           const first = ev.reduce((a, b) => (Number(b.blockTime) < Number(a.blockTime) ? b : a));
           return { openedAt: Number(first.blockTime), pool: first.poolAddress };
-        })
-        .catch(() => ({}));
-      this.openedCache.set(position, hit);
-      hit.then((v) => v.openedAt || this.openedCache.delete(position));
+        },
+        () => {
+          this.openedCache.delete(position);
+          return {};
+        },
+      );
+      this.openedCache.set(position, value);
+      hit = value;
     }
     return hit;
   }
 
-  async pool(address: string): Promise<PoolStats> {
-    return this.toStats(await getJson<any>(`${DLMM}/pools/${address}`));
+  /** Accounts whose history came back empty, and when. */
+  private readonly noHistoryAt = new Map<string, number>();
+
+  /**
+   * Pool stats. Pools asked for in the same few milliseconds (a refresh asks for every held pool at
+   * once) go in one request (`filter_by=pool_address=[a,b,...]`, up to 50); a pool missing from that
+   * answer, or a failed batch, falls back to its own request.
+   */
+  pool(address: string): Promise<PoolStats> {
+    return new Promise((ok, fail) => {
+      const waiting = this.poolWaiting.get(address) ?? [];
+      waiting.push({ ok, fail });
+      this.poolWaiting.set(address, waiting);
+      this.poolTimer ??= setTimeout(() => void this.flushPools(), 20);
+    });
+  }
+
+  private readonly poolWaiting = new Map<string, { ok: (v: PoolStats) => void; fail: (e: unknown) => void }[]>();
+  private poolTimer?: ReturnType<typeof setTimeout>;
+
+  private async flushPools(): Promise<void> {
+    this.poolTimer = undefined;
+    const batch = new Map(this.poolWaiting);
+    this.poolWaiting.clear();
+    const addrs = [...batch.keys()];
+    const found = new Map<string, any>();
+    if (addrs.length > 1) {
+      for (let i = 0; i < addrs.length; i += 50) {
+        const chunk = addrs.slice(i, i + 50);
+        try {
+          const res = await getJson<any>(`${DLMM}/pools?page_size=${chunk.length}&filter_by=${encodeURIComponent(`pool_address=[${chunk.join(',')}]`)}`);
+          for (const p of res.data ?? []) if (p?.address) found.set(p.address, p);
+        } catch {
+          // Each pool on its own below.
+        }
+      }
+    }
+    await Promise.all(
+      addrs.map(async (a) => {
+        const waiters = batch.get(a)!;
+        try {
+          const p = found.get(a) ?? (await getJson<any>(`${DLMM}/pools/${a}`));
+          const stats = this.toStats(p);
+          waiters.forEach((w) => w.ok(stats));
+        } catch (e) {
+          waiters.forEach((w) => w.fail(e));
+        }
+      }),
+    );
   }
 
   /** Pool stats plus its tokens; undefined when the address isn't a DLMM pool. */

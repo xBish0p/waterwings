@@ -46,6 +46,7 @@ export function classify(url: string, rpcMethod?: string): { source: string; pur
     if (/\/search/.test(path)) return { source: 'Jupiter', purpose: /query=[^&]*(,|%2C)/i.test(path) ? 'token (batched)' : 'token' };
     return { source: 'Jupiter', purpose: 'other' };
   }
+  if (path.startsWith('/api/journal/')) return { source: 'Journal server (this machine)', purpose: path.split('?')[0].replace('/api/journal/', '').split('/')[0] };
   if (host.includes('rugcheck')) return { source: 'RugCheck', purpose: 'report' };
   if (host.includes('solanatracker')) return { source: 'Solana Tracker', purpose: /bundlers/.test(path) ? 'bundlers' : 'token' };
   if (host.includes('gmgn')) return { source: 'GMGN', purpose: path.split('?')[0].replace('/v1/', '') };
