@@ -111,7 +111,8 @@ describe('StService', () => {
     const r = await svc.fetch('M', 'event', now + 15 * MIN);
     expect(r.ok).toBeTrue();
     expect(svc.gate().ok).toBeFalse();
-    expect(svc.usage().pausedUntil).toBeLessThanOrEqual(Date.now() + 15 * MIN + 1000);
+    // The 429 came at now + 15 min: paused until 15 minutes after that, not tomorrow.
+    expect(svc.usage().pausedUntil).toBe(now + 30 * MIN);
     await svc.fetch('N', 'check', now + 16 * MIN);
     expect(calls.length).toBe(4);
   });
