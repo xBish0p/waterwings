@@ -1,4 +1,5 @@
 import { RateGate, RateLimited } from './rate-gate';
+import { recordCall } from './usage';
 
 /** No request waits longer than this: a hung connection fails instead of holding up a check. */
 export const REQUEST_TIMEOUT_MS = 30_000;
@@ -10,9 +11,11 @@ export async function getJson<T>(url: string, headers: Record<string, string> = 
   try {
     res = await fetch(url, { headers: { accept: 'application/json', ...headers }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   } catch (e) {
+    recordCall(url, 'failed');
     if ((e as Error)?.name === 'TimeoutError') throw new Error(`Could not reach ${host} (timed out).`);
     throw new Error(`Could not reach ${host} (network or CORS).`);
   }
+  recordCall(url, res.status === 429 ? 'limited' : res.ok ? 'sent' : 'failed');
   if (!res.ok) throw new Error(`${host} answered ${res.status}.`);
   return res.json() as Promise<T>;
 }
@@ -72,8 +75,10 @@ function transient(e: unknown): boolean {
  * gate with retries after its pauses (`retryDelaysMs` fixes the pauses, for tests).
  */
 export async function postJson<T>(url: string, body: unknown, retryDelaysMs?: number[]): Promise<T> {
+  const rpcMethods = Array.isArray(body) ? body.map((b) => String(b?.method ?? '')) : body && typeof body === 'object' && 'method' in body ? [String((body as { method?: unknown }).method ?? '')] : [];
   const sendTo = (to: string) => async (): Promise<T> => {
     const host = new URL(to, location.href).host;
+    const record = (o: 'sent' | 'limited' | 'failed') => (rpcMethods.length ? rpcMethods.forEach((m) => recordCall(to, o, m)) : recordCall(to, o));
     let res: Response;
     try {
       res = await fetch(to, {
@@ -83,8 +88,10 @@ export async function postJson<T>(url: string, body: unknown, retryDelaysMs?: nu
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (e) {
+      record('failed');
       throw new Error(`Could not reach ${host} (${(e as Error)?.name === 'TimeoutError' ? 'timed out' : 'network or CORS'}).`);
     }
+    record(res.status === 429 ? 'limited' : res.ok ? 'sent' : 'failed');
     if (!res.ok) throw new Error(`${host} answered ${res.status}.`);
     return res.json() as Promise<T>;
   };

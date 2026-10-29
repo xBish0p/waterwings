@@ -9,6 +9,12 @@ export const PRIORITY_HELD = 0;
 export const PRIORITY_OPEN = 1;
 export const PRIORITY_REST = 2;
 
+/** Called when an answer is reused (cache or in flight), for the usage ledger. */
+let onReuse: ((host: string, key: string) => void) | undefined;
+export function setReuseHook(fn: ((host: string, key: string) => void) | undefined): void {
+  onReuse = fn;
+}
+
 export class RateLimited extends Error {
   constructor(
     readonly host: string,
@@ -98,12 +104,14 @@ export class RateGate {
       const hit = this.peek<T>(key, ttl);
       if (hit !== undefined) {
         this.reused++;
+        onReuse?.(this.host, key);
         return Promise.resolve(hit);
       }
     }
     const pending = this.inFlight.get(key) as Promise<T> | undefined;
     if (pending) {
       this.reused++;
+      onReuse?.(this.host, key);
       return pending;
     }
     const p = (async () => {

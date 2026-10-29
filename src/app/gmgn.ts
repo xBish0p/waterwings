@@ -13,6 +13,8 @@
  * succeed on that plan. Calls made during a rate-limit ban extend it, so nothing is sent until it ends.
  */
 
+import { recordCall } from './usage';
+
 const HOST = 'https://openapi.gmgn.ai';
 
 /** What GMGN adds to a token's risk picture. Percentages are 0-100. */
@@ -233,7 +235,10 @@ export class GmgnClient {
   get(path: string, query: Record<string, string | number>, ttlMs: number, opts: GmgnCallOpts = {}): Promise<any> {
     const id = `${path}?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]))}`;
     const hit = this.cache.get(id);
-    if (hit && this.now() - hit.at < ttlMs) return hit.value;
+    if (hit && this.now() - hit.at < ttlMs) {
+      recordCall(`${HOST}${path}`, 'cached');
+      return hit.value;
+    }
     const value = this.enqueue(path, query, opts);
     this.cache.set(id, { at: this.now(), value });
     // Failures aren't kept: the next ask tries again (after any pause).
@@ -311,9 +316,11 @@ export class GmgnClient {
     try {
       res = await this.fetchFn(`${HOST}${path}?${params}`, { headers: { 'X-APIKEY': this.key() } });
     } catch {
+      recordCall(`${HOST}${path}`, 'failed');
       throw new Error('Could not reach openapi.gmgn.ai (network, CORS or IPv6).');
     }
     const body = await res.json().catch(() => ({}));
+    recordCall(`${HOST}${path}`, res.status === 429 || /RATE_LIMIT/.test(String(body?.error ?? '')) ? 'limited' : res.ok && body?.code === 0 ? 'sent' : 'failed');
     if (res.status === 429 || /RATE_LIMIT/.test(String(body?.error ?? ''))) {
       const reset = num(body?.reset_at) ?? num(res.headers.get('X-RateLimit-Reset'));
       this.cooldownUntil = reset ? reset * 1000 : this.now() + 60_000;

@@ -1497,6 +1497,45 @@
         </div>
       </section>
 
+      <section hlmCard class="gap-3 py-4">
+        <h2 class="px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">API usage</h2>
+        <p class="px-4 text-xs text-muted-foreground">Calls this tab made in the last {{ usageSpan() >= 60 ? 'hour' : usageSpan() + ' min (shown per hour)' }}: sent, answered from a cache or shared with a call already on its way, and refused for rate limit. Click a source for what the calls were for.</p>
+        <div hlmTableContainer class="px-4">
+          <table hlmTable>
+            <thead hlmTHead><tr hlmTr><th hlmTh>Source</th><th hlmTh class="text-right">Sent /h</th><th hlmTh class="text-right">Cached /h</th><th hlmTh class="text-right">Rate limited /h</th><th hlmTh class="text-right">Failed /h</th><th hlmTh class="text-right">Sent since opened</th></tr></thead>
+            <tbody hlmTBody>
+              @for (r of usageRows(); track r.source) {
+                <tr hlmTr class="cursor-pointer" (click)="toggleUsage(r.source)" [attr.aria-expanded]="usageOpen().has(r.source)">
+                  <td hlmTd class="font-medium">{{ usageOpen().has(r.source) ? '▾' : '▸' }} {{ r.source }}</td>
+                  <td hlmTd class="text-right font-mono">{{ perHour(r.hour.sent) }}</td>
+                  <td hlmTd class="text-right font-mono">{{ perHour(r.hour.cached) }}</td>
+                  <td hlmTd class="text-right font-mono" [class.text-watch]="r.hour.limited > 0">{{ perHour(r.hour.limited) }}</td>
+                  <td hlmTd class="text-right font-mono">{{ perHour(r.hour.failed) }}</td>
+                  <td hlmTd class="text-right font-mono">{{ r.all.sent }}</td>
+                </tr>
+                @if (usageOpen().has(r.source)) {
+                  @for (p of r.purposes; track p.purpose) {
+                    <tr hlmTr class="text-muted-foreground">
+                      <td hlmTd class="pl-8">{{ p.purpose }}</td>
+                      <td hlmTd class="text-right font-mono">{{ perHour(p.hour.sent) }}</td>
+                      <td hlmTd class="text-right font-mono">{{ perHour(p.hour.cached) }}</td>
+                      <td hlmTd class="text-right font-mono">{{ perHour(p.hour.limited) }}</td>
+                      <td hlmTd class="text-right font-mono">{{ perHour(p.hour.failed) }}</td>
+                      <td hlmTd class="text-right font-mono">{{ p.all.sent }}</td>
+                    </tr>
+                  }
+                }
+              } @empty {
+                <tr hlmTr><td hlmTd colspan="6" class="text-muted-foreground">No calls yet.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (gtServer(); as g) {
+          <p class="px-4 text-xs text-muted-foreground">GeckoTerminal through the journal server (every tab and copy on this machine, since it started): {{ g.sent }} sent, {{ g.cached }} from its cache, {{ g.limited }} rate limited{{ g.busy ? ', ' + g.busy + ' answered busy without sending' : '' }}.</p>
+        }
+      </section>
+
       @for (g of thresholdGroups; track g.title) {
         <details hlmCard class="gap-0 py-0" [open]="g.open">
           <summary class="cursor-pointer select-none px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{{ g.title }}</summary>

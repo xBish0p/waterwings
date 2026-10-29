@@ -1,5 +1,6 @@
 import { getJson } from './http';
 import { PRIORITY_REST, RateGate, RateLimited } from './rate-gate';
+import { recordCall } from './usage';
 
 /**
  * GeckoTerminal's free API allows about 30 calls a minute per IP, shared by every tab and copy of
@@ -63,6 +64,7 @@ async function viaServer<T>(url: string, priority: number): Promise<T> {
     throw new NoServer();
   }
   if (res.status === 404 || res.status === 500 || res.status === 503 || res.status === 504) throw new NoServer();
+  recordCall(url, res.status === 429 ? 'limited' : res.ok ? 'sent' : 'failed');
   if (res.status === 429) throw new ServerLimited(Number(res.headers.get('retry-after') ?? 30) * 1000);
   if (!res.ok) throw new Error(`api.geckoterminal.com answered ${res.status}.`);
   return res.json() as Promise<T>;

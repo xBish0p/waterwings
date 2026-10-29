@@ -46,6 +46,7 @@ import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightR
 import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
 import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
 import { getJson, postJson, rpcGate, rpcStats } from './http';
+import { UsageRow, usage } from './usage';
 import { SCENARIOS, SCENARIO_LABEL, ShapeAdvice, ShapeName, ShapeResult, classifyShape, compareShapes, distancesOf, shapeAdvice, weightsByDistance, shapeNote } from './shapes';
 import { RhythmService } from './rhythm.service';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
@@ -111,6 +112,31 @@ export class App {
   protected readonly rpcStats = rpcStats;
   protected rpcPeriodStart(): string {
     return new Date(this.rpcBudget.usage().periodStart).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  /** API usage by source (Settings), refreshed every 10 seconds while Settings is open. */
+  protected readonly usageRows = signal<UsageRow[]>([]);
+  protected readonly usageSpan = signal(1);
+  /** The journal server's GeckoTerminal budget (every tab and copy of the app on this machine). */
+  protected readonly gtServer = signal<{ sent: number; cached: number; limited: number; busy?: number } | undefined>(undefined);
+  protected readonly usageOpen = signal<Set<string>>(new Set());
+  protected toggleUsage(source: string): void {
+    const n = new Set(this.usageOpen());
+    if (n.has(source)) n.delete(source);
+    else n.add(source);
+    this.usageOpen.set(n);
+  }
+  private refreshUsage(): void {
+    this.usageRows.set(usage.report());
+    this.usageSpan.set(usage.hourSpanMin());
+    fetch('/api/journal/gt-stats')
+      .then((r) => (r.ok ? r.json() : undefined))
+      .then((s) => this.gtServer.set(s && typeof s.sent === 'number' ? s : undefined))
+      .catch(() => this.gtServer.set(undefined));
+  }
+  /** "12/h" scaled to an hour when less than an hour has been seen. */
+  protected perHour(n: number): string {
+    const span = this.usageSpan();
+    return span >= 60 ? `${n}` : `${Math.round((n * 60) / span)}`;
   }
   protected gmgnUsage(): string {
     const c = this.gmgnService.client;
@@ -724,6 +750,9 @@ export class App {
     darkQuery.addEventListener('change', applyTheme);
     destroyRef.onDestroy(() => darkQuery.removeEventListener('change', applyTheme));
     const clockTimer = setInterval(() => this.clock.set(Date.now()), 30_000);
+    const usageTimer = setInterval(() => this.tab() === 'settings' && !document.hidden && this.refreshUsage(), 10_000);
+    destroyRef.onDestroy(() => clearInterval(usageTimer));
+    effect(() => this.tab() === 'settings' && untracked(() => this.refreshUsage()));
     // Ctrl+Shift+H toggles privacy mode.
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') {
