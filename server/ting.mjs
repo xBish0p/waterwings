@@ -175,8 +175,10 @@ export function createWatcher({ makeClient, files = paths(), keysFile, log = con
 
   /** Checks the on/off switch and (re)connects or stops to match it. */
   async function tick() {
-    const { enabled } = await readJson(files.config, { enabled: false });
+    const { enabled, smartLp = true } = await readJson(files.config, { enabled: false });
     try {
+      // The Smart LP switch changed while connected: reconnect so it's read (or not) from now on.
+      if (enabled && running && smartLp !== (smart.state !== 'off')) await stop();
       if (enabled && !running) await start();
       else if (!enabled && running) await stop();
       else if (!enabled) await status('stopped');

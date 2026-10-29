@@ -41,14 +41,22 @@
         <p class="px-4 text-xs text-muted-foreground">Run <code>npm run ting-login</code> in a terminal once to sign in (see README).</p>
       }
       @if (ting.status().state === 'error' && ting.status().message) { <p class="px-4 text-xs text-close">{{ ting.status().message }}</p> }
-      @if (ting.status().alerts.length) {
+      @if (ting.status().smartLp; as sl) {
+        @if (ting.status().enabled) {
+          <p class="flex items-center justify-between gap-2 px-4 text-xs text-muted-foreground">
+            <span>🧠 Smart LP topic: {{ sl.enabled === false ? 'off' : sl.state === 'connected' ? 'watching' : sl.state === 'error' ? 'error' : 'starting' }}@if (sl.state === 'error' && sl.message) { <span class="text-close"> · {{ sl.message }}</span> }</span>
+            <button hlmBtn variant="ghost" size="xs" type="button" (click)="toggleSmartLp()">{{ sl.enabled === false ? 'Turn on' : 'Turn off' }}</button>
+          </p>
+        }
+      }
+      @if (sidebarAlerts().length) {
         <ul class="flex flex-col px-2">
-          @for (al of ting.status().alerts.slice(-5).reverse(); track al.id) {
+          @for (al of sidebarAlerts(); track al.id) {
             @let res = tingResults().get(al.id);
-            <li class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50" [title]="al.text">
-              @let tn = tingName(al.text);
-              <span class="shrink-0" [title]="tn.call ? 'LP Army call' : 'Ting volume alert'">{{ tn.icon }}</span>
-              <span class="min-w-0 flex-1 truncate">{{ tn.name }}@if (res?.held) { <span class="text-xs text-muted-foreground"> · you hold it</span> }</span>
+            <li class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50" [title]="al.source === 'smartlp' ? alertName(al).title : al.text">
+              @let tn = alertName(al);
+              <span class="shrink-0" [title]="tn.title">{{ tn.icon }}</span>
+              <span class="min-w-0 flex-1 truncate">{{ tn.name }}@if (al.smart?.walletCount; as n) { <span class="text-xs text-muted-foreground"> · {{ n }} smart</span> }@if (res?.held) { <span class="text-xs text-muted-foreground"> · you hold it</span> }</span>
               @if (res?.call) {
                 <span hlmBadge [variant]="verdictBadge(res!.call)" [title]="res!.sharedFrom ? 'Same pool or token as an earlier alert: the result of the check at ' + when(res!.sharedFrom) + ' (no second check)' : 'The Pool check\'s call'">{{ shortCall(res!.call!) }}@if (res!.sharedFrom) { <span class="opacity-70"> ·shared</span> }</span>
               } @else if (tingPending().has(al.id) || res?.pending) {
@@ -97,7 +105,7 @@
             <li class="group flex flex-col gap-1 rounded-md border-l-2 border-l-transparent px-2 py-1.5 text-sm hover:bg-muted/50 focus-within:bg-muted/50" [class.border-l-hold]="opened" [class.bg-hold-bg]="opened" [class.ring-1]="opened && clock() - p.t < 120_000" [class.ring-hold]="opened && clock() - p.t < 120_000" [class.animate-pulse]="opened && clock() - p.t < 120_000">
               <span class="flex items-center gap-1.5">
                 <!-- Where the check came from: a Ting volume alert, an LP Army call, or run by hand. -->
-                @if (p.plan?.source === 'ting') { <span class="w-4 shrink-0 text-center text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> } @else { <span class="w-4 shrink-0 text-center text-xs text-muted-foreground" title="Checked by hand">↻</span> }
+                @if (p.plan?.source === 'ting') { <span class="w-4 shrink-0 text-center text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> } @else if (p.plan?.source === 'smartlp') { <span class="w-4 shrink-0 text-center text-xs" [title]="'From a Smart LP alert' + (p.plan?.smart ? ': ' + smartLine(p.plan!.smart!) : '')">🧠</span> } @else { <span class="w-4 shrink-0 text-center text-xs text-muted-foreground" title="Checked by hand">↻</span> }
                 <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 text-left" (click)="loadCheck(r)" [title]="recentTip(r)">
                   <span class="truncate font-medium">{{ p.symbol.replace('-SOL', '') }}</span>
                 </button>
@@ -918,6 +926,7 @@
           @if (cr.mcap !== undefined) { <span class="font-mono text-sm text-muted-foreground">MC {{ usdShort(cr.mcap) }}</span> }
           <span class="text-sm text-muted-foreground">{{ poolLabel(cr.a.holding.binStep, cr.a.pool?.baseFeePct, cr.a.pool?.dynamicFeePct) }}@if (cr.a.outlook?.windows; as w) { · {{ w.tier === 'established' ? 'established token' : 'early token' }} }</span>
           @if (cr.source === 'ting') { <span hlmBadge variant="outline" title="Checked automatically from a Ting alert">Ting alert</span> }
+          @if (cr.source === 'smartlp') { <span hlmBadge variant="outline" title="Checked automatically from a Smart LP alert (proven LP wallets in this pool)">🧠 Smart LP alert</span> }
           @if (cr.filling?.gmgn) { <span hlmBadge variant="outline" class="gap-1"><hlm-spinner aria-label="Asking GMGN" class="text-[length:--spacing(3)]" />GMGN</span> }
           @else if (cr.gmgn; as g) {
             @if (g.state === 'missing') { <span hlmBadge variant="watch" [title]="'Made without GMGN data: ' + (g.message ?? '') + ' It will be checked again once GMGN answers.'">GMGN missing · retrying</span> }
@@ -965,6 +974,33 @@
           <a hlmBtn variant="ghost" size="icon-sm" [href]="meteoraUrl(cr.a.holding.poolAddress)" target="_blank" rel="noopener noreferrer" title="Open on Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a>
         </div>
 
+        @if (cr.smart; as sm) {
+          <!-- Smart LP: the proven wallets in this pool at the alert. Shown and logged only, not part of the calls. -->
+          <details class="px-5 text-sm" open>
+            <summary class="cursor-pointer select-none text-muted-foreground" title="From the Smart LP alert. Shown and logged only: not part of the calls until its track record says it helps.">🧠 {{ smartLine(sm) }}</summary>
+            <div hlmTableContainer class="mt-2">
+              <table hlmTable>
+                <thead hlmTHead><tr hlmTr><th hlmTh>Wallet</th><th hlmTh class="text-right">Win rate</th><th hlmTh class="text-right">30D / 7D</th><th hlmTh class="text-right">Usually holds</th><th hlmTh class="text-right">In here</th><th hlmTh>Their ranges</th></tr></thead>
+                <tbody hlmTBody>
+                  @for (w of sm.wallets; track $index) {
+                    <tr hlmTr>
+                      <td hlmTd>#{{ $index + 1 }}@if (w.closingOnly) { <span class="text-xs text-watch"> closing</span> }</td>
+                      <td hlmTd class="text-right font-mono">{{ w.winRatePct ?? '?' }}%</td>
+                      <td hlmTd class="text-right font-mono">{{ usdText(w.pnl30dUsd) }} / {{ usdText(w.pnl7dUsd) }}</td>
+                      <td hlmTd class="text-right font-mono">{{ holdText(w.holdMin) }}</td>
+                      <td hlmTd class="text-right font-mono">@if (w.deployedUsd) { {{ usdText(w.deployedUsd) }}@if (w.pnlPct !== undefined) { <span class="text-muted-foreground"> {{ w.pnlPct >= 0 ? '+' : '' }}{{ w.pnlPct }}%</span> } } @else { – }</td>
+                      <td hlmTd class="text-xs text-muted-foreground">
+                        @for (rg of w.ranges; track $index) {
+                          <span class="mr-2 whitespace-nowrap">{{ rg.shape ?? 'LP' }} {{ rg.widthPct ?? '?' }}% / {{ rg.bins ?? '?' }} bins · <span [class.text-hold]="rg.inRange" [class.text-watch]="rg.inRange === false">{{ rg.inRange ? 'in range' : rg.inRange === false ? 'out ' + (rg.side === 'above' ? '↑' : rg.side === 'below' ? '↓' : '') : '?' }}</span></span>
+                        } @empty { – }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </details>
+        }
         @if (cr.drops?.count) {
           <p class="px-5 text-sm text-watch" title="Shown only for now: not part of the call until it's been backtested.">⚠ {{ cr.drops!.text }}. Crashes like that can empty your range in a minute.</p>
         }
@@ -1204,6 +1240,7 @@
         @let ha = horizonAccuracy();
         @let acc = checkAccuracy();
         @let ta = tingAccuracy();
+        @let sa = smartAccuracy();
         @let shr = shapeRecord();
         <section hlmCard class="gap-3 py-4">
           <div class="flex items-center justify-between px-4">
@@ -1233,6 +1270,11 @@
                   <td hlmTd>Ting checks</td>
                   @for (k of ['Go', 'Caution', 'Skip']; track k) { <td hlmTd class="text-right font-mono">{{ ta[k].right }}/{{ ta[k].total }}</td> }
                   <td hlmTd class="text-muted-foreground">checks started by a Ting alert</td>
+                </tr>
+                <tr hlmTr>
+                  <td hlmTd>Smart LP checks</td>
+                  @for (k of ['Go', 'Caution', 'Skip']; track k) { <td hlmTd class="text-right font-mono">{{ sa[k].right }}/{{ sa[k].total }}</td> }
+                  <td hlmTd class="text-muted-foreground">checks started by a Smart LP alert</td>
                 </tr>
               </tbody>
             </table>

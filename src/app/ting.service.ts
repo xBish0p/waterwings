@@ -1,5 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { TingFee, TingFields, TingStats } from './ting-fields';
+import { SMART_ID_BASE, SmartLpFields } from './smart-lp';
 
 export interface TingAlert {
   id: number;
@@ -10,6 +11,17 @@ export interface TingAlert {
   /** The token stats in the text, parsed by the journal server. */
   fields?: TingFields;
   fee?: TingFee;
+  /** Set for alerts from the Smart LP topic (their ids are offset by SMART_ID_BASE). */
+  source?: 'smartlp';
+  smart?: SmartLpFields;
+}
+
+export interface SmartLpStatus {
+  state: 'connected' | 'stopped' | 'off' | 'error';
+  message?: string;
+  enabled: boolean;
+  lastAlertAt?: number;
+  alerts: TingAlert[];
 }
 
 export interface TingStatus {
@@ -20,6 +32,8 @@ export interface TingStatus {
   alerts: TingAlert[];
   /** The latest stats per pool or token address across every stored alert. */
   byAddress?: Record<string, TingStats & { t: number }>;
+  /** The Smart LP topic (same reader, same on/off, plus its own switch). */
+  smartLp?: SmartLpStatus;
 }
 
 /**
@@ -35,7 +49,12 @@ export class TingService {
       const res = await fetch('/api/journal/ting', { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
       const s = (await res.json()) as TingStatus;
-      this.status.set({ ...s, alerts: s.alerts ?? [] });
+      const smart = s.smartLp;
+      this.status.set({
+        ...s,
+        alerts: s.alerts ?? [],
+        smartLp: smart ? { ...smart, alerts: (smart.alerts ?? []).map((a) => ({ ...a, id: SMART_ID_BASE + a.id, source: 'smartlp' as const })) } : undefined,
+      });
     } catch {
       this.status.set({ state: 'unavailable', enabled: false, alerts: [] });
     }
@@ -44,6 +63,12 @@ export class TingService {
 
   async setEnabled(enabled: boolean): Promise<void> {
     await fetch('/api/journal/ting-config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled }) });
+    await this.refresh();
+  }
+
+  /** Smart LP topic on or off (the reader reconnects to match). */
+  async setSmartLp(smartLp: boolean): Promise<void> {
+    await fetch('/api/journal/ting-config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ smartLp }) });
     await this.refresh();
   }
 }

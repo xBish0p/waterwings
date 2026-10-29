@@ -34,6 +34,7 @@ import { ResolvedAddress, SolanaService } from './solana.service';
 import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
+import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './smart-lp';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { SOUNDS, play, soundFor } from './sounds';
 import { GMGN_HELD, GMGN_OPEN, GMGN_REST } from './gmgn';
@@ -325,6 +326,26 @@ export class App {
 
   protected readonly tingLine = tingLine;
   protected readonly tingName = tingName;
+  protected readonly smartLine = smartLine;
+  protected readonly holdText = holdText;
+  protected readonly usdText = usdText;
+  /** The sidebar list: the latest Ting and Smart LP alerts together, newest first. */
+  protected readonly sidebarAlerts = computed(() => {
+    const s = this.ting.status();
+    return [...s.alerts, ...(s.smartLp?.alerts ?? [])].sort((a, b) => a.t - b.t).slice(-6).reverse();
+  });
+  /** Icon, name and hover text for an alert in the sidebar. */
+  protected alertName(al: TingAlert): { icon: string; name: string; title: string } {
+    if (al.source === 'smartlp') {
+      const n = al.smart?.walletCount;
+      return { icon: '🧠', name: (al.smart?.name ?? 'Smart LP alert').replace(/ - (Wrapped SOL|USDC)$/, ''), title: `Smart LP alert${n ? `: ${n} proven wallet${n === 1 ? '' : 's'} LPing here` : ''}` };
+    }
+    const tn = tingName(al.text);
+    return { icon: tn.icon, name: tn.name, title: tn.call ? 'LP Army call' : 'Ting volume alert' };
+  }
+  protected async toggleSmartLp(): Promise<void> {
+    await this.ting.setSmartLp(this.ting.status().smartLp?.enabled === false);
+  }
   protected readonly shapeNote = shapeNote;
   protected readonly feeTagText = feeTagText;
 
@@ -1099,7 +1120,7 @@ export class App {
     }
   }
 
-  private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting'; ting?: TingStats; gmgnRetry?: boolean } = {}): Promise<EntryVerdict> {
+  private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; gmgnRetry?: boolean } = {}): Promise<EntryVerdict> {
     const now = Date.now();
     const depositSol = this.checkDepositSol > 0 ? this.checkDepositSol : 1;
     const mints = [p.tokenXMint, p.tokenYMint].filter((m) => m && this.tokenRisk.shouldCheck(m));
@@ -1290,7 +1311,7 @@ export class App {
     let rug = rugRisk(risks[0]);
     let linked: { wallets: number; pct: number; how: string[]; impact?: { dropPct: number; exhausted: boolean } } | undefined;
     const resultOf = (gmgn: CheckResult['gmgn'], filling?: CheckResult['filling'], updatedFrom?: string): CheckResult => ({
-      a, v: calls.best, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, drops, gmgn, gmgnRetry: opts.gmgnRetry, ranges, filling, updatedFrom, rug, linked, sanity,
+      a, v: calls.best, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, smart: opts.smart, drops, gmgn, gmgnRetry: opts.gmgnRetry, ranges, filling, updatedFrom, rug, linked, sanity,
     });
     // Progressive: show this first verdict now, then fill in holders, Solana Tracker and GMGN.
     const callText = () => `${calls.quick.call} / ${calls.hold.call}`;
@@ -1379,10 +1400,11 @@ export class App {
           mcap,
           source: opts.source,
           ting: opts.ting,
+          smart: opts.smart,
           suggestedRange: ranges?.hold,
           sanity: { solSide: sanity.solSide, tvlUsd: sanity.tvlUsd, gapPct: sanity.gapPct, level: sanity.level },
         }
-      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source, ting: opts.ting, suggestedRange: ranges?.hold, sanity: { solSide: sanity.solSide, tvlUsd: sanity.tvlUsd, gapPct: sanity.gapPct, level: sanity.level } };
+      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source, ting: opts.ting, smart: opts.smart, suggestedRange: ranges?.hold, sanity: { solSide: sanity.solSide, tvlUsd: sanity.tvlUsd, gapPct: sanity.gapPct, level: sanity.level } };
     const checkPos =
       checkPlan?.shares && checkPlan.weights && pool
         ? posModel(
@@ -1401,12 +1423,12 @@ export class App {
   // ---- GMGN retries
 
   /** Checks made without GMGN (rate limited or unreachable), redone once GMGN answers. */
-  private readonly gmgnRetries = new Map<string, { p: PoolSummary; opts: { source?: 'ting'; ting?: TingStats }; at: number; tries: number }>();
+  private readonly gmgnRetries = new Map<string, { p: PoolSummary; opts: { source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary }; at: number; tries: number }>();
 
-  private queueGmgnRetry(p: PoolSummary, opts: { source?: 'ting'; ting?: TingStats; gmgnRetry?: boolean }, at: number): void {
+  private queueGmgnRetry(p: PoolSummary, opts: { source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; gmgnRetry?: boolean }, at: number): void {
     const prev = this.gmgnRetries.get(p.address);
     if (prev && prev.tries >= 3) return;
-    this.gmgnRetries.set(p.address, { p, opts: { source: opts.source, ting: opts.ting }, at: prev?.at ?? at, tries: prev?.tries ?? 0 });
+    this.gmgnRetries.set(p.address, { p, opts: { source: opts.source, ting: opts.ting, smart: opts.smart }, at: prev?.at ?? at, tries: prev?.tries ?? 0 });
   }
 
   /** Every 30s: once GMGN isn't paused, redo the waiting checks (shown if it's the open one, logged either way). */
@@ -1464,30 +1486,9 @@ export class App {
     this.tingBusy = true;
     try {
       const s = await this.ting.refresh();
-      if (!s.alerts.length) return;
-      let seen = -1;
-      try {
-        seen = Number(localStorage.getItem(this.tingSeenKey) ?? -1);
-      } catch {}
-      const newest = Math.max(...s.alerts.map((a) => a.id));
-      if (seen < 0) {
-        try {
-          localStorage.setItem(this.tingSeenKey, String(newest));
-        } catch {}
-        return;
-      }
-      // Alerts from the last hour that came in while the app was closed or reloading: checked now.
-      if (!this.tingBackfilled) {
-        this.tingBackfilled = true;
-        const ids = new Set(backfillIds(s.alerts.filter((a) => a.id <= seen), this.tingResults(), Date.now()));
-        for (const alert of s.alerts.filter((a) => ids.has(a.id)).sort((a, b) => b.id - a.id)) await this.handleTingAlert(alert);
-      }
-      for (const alert of s.alerts.filter((a) => a.id > seen).sort((a, b) => a.id - b.id)) {
-        await this.handleTingAlert(alert);
-        try {
-          localStorage.setItem(this.tingSeenKey, String(alert.id));
-        } catch {}
-      }
+      await this.newAlerts(s.alerts, this.tingSeenKey);
+      // Smart LP topic alerts: the same auto-check, tagged Smart LP (their ids are kept apart).
+      if (s.smartLp?.enabled !== false) await this.newAlerts(s.smartLp?.alerts ?? [], this.smartSeenKey);
       // Alerts whose token had no Meteora pool yet: look again when due (one per tick).
       const now = Date.now();
       const due = [...this.tingRetries.values()].filter((r) => r.at <= now).sort((a, b) => a.at - b.at)[0];
@@ -1500,6 +1501,40 @@ export class App {
     }
   }
 
+  private readonly smartSeenKey = 'lp-close-advisor-smartlp-seen';
+  /** Sources whose missed alerts (last hour) were already checked after this page load. */
+  private readonly backfilled = new Set<string>();
+
+  /**
+   * Checks a source's new alerts (after the last one seen in this browser), and once per page load
+   * the ones from the last hour that came in while the app was closed or reloading.
+   */
+  private async newAlerts(alerts: TingAlert[], seenKey: string): Promise<void> {
+    if (!alerts.length) return;
+    let seen = -1;
+    try {
+      seen = Number(localStorage.getItem(seenKey) ?? -1);
+    } catch {}
+    const newest = Math.max(...alerts.map((a) => a.id));
+    if (seen < 0) {
+      try {
+        localStorage.setItem(seenKey, String(newest));
+      } catch {}
+      return;
+    }
+    if (!this.backfilled.has(seenKey)) {
+      this.backfilled.add(seenKey);
+      const ids = new Set(backfillIds(alerts.filter((a) => a.id <= seen), this.tingResults(), Date.now()));
+      for (const alert of alerts.filter((a) => ids.has(a.id)).sort((a, b) => b.id - a.id)) await this.handleTingAlert(alert);
+    }
+    for (const alert of alerts.filter((a) => a.id > seen).sort((a, b) => a.id - b.id)) {
+      await this.handleTingAlert(alert);
+      try {
+        localStorage.setItem(seenKey, String(alert.id));
+      } catch {}
+    }
+  }
+
   /** One Pool check per pool or token at a time; later alerts share its result (ting-queue.ts). */
   private readonly tingDedupe = new TingDedupe();
   /** Alerts whose check is running now (only these show "checking…"). */
@@ -1507,7 +1542,6 @@ export class App {
 
   /** Alerts waiting to look for their token's Meteora pool again (it often appears minutes later). */
   private readonly tingRetries = new Map<number, { alert: TingAlert; tries: number; at: number }>();
-  private tingBackfilled = false;
 
   private async handleTingAlert(alert: TingAlert, tries = 0): Promise<void> {
     const set = (r: TingResult) => {
@@ -1575,12 +1609,16 @@ export class App {
     this.checkBusy.set(true);
     let v: EntryVerdict;
     try {
-      v = await this.runCheck(target, { source: 'ting', ting: alert.fields ? { fields: alert.fields, fee: alert.fee, call: tingName(alert.text).call } : undefined });
+      v =
+        alert.source === 'smartlp'
+          ? await this.runCheck(target, { source: 'smartlp', smart: smartSummary(alert.smart) })
+          : await this.runCheck(target, { source: 'ting', ting: alert.fields ? { fields: alert.fields, fee: alert.fee, call: tingName(alert.text).call } : undefined });
     } finally {
       this.checkBusy.set(false);
     }
     if (v.call === 'Go') {
-      this.notify(`ting:${key}`, 'returning', `Ting: ${target.tokenX}-${target.tokenY} looks like an Open`, `${v.reasons[0] ?? ''}${held ? ' (you already hold this token)' : ''}`, 'ting');
+      const from = alert.source === 'smartlp' ? 'Smart LP' : 'Ting';
+      this.notify(`ting:${key}`, 'returning', `${from}: ${target.tokenX}-${target.tokenY} looks like an Open`, `${v.reasons[0] ?? ''}${held ? ' (you already hold this token)' : ''}`, 'ting');
     }
     return { pool: target.address, symbol: `${target.tokenX}-${target.tokenY}`, call: v.call, held };
   }
@@ -1640,17 +1678,21 @@ export class App {
     await this.poolCheck();
   }
 
-  protected readonly tingAccuracy = computed(() => {
+  protected readonly tingAccuracy = computed(() => this.sourceAccuracy('ting'));
+  /** Smart LP checks on their own, to compare with the volume-based Ting alerts. */
+  protected readonly smartAccuracy = computed(() => this.sourceAccuracy('smartlp'));
+
+  private sourceAccuracy(source: 'ting' | 'smartlp'): Record<string, { right: number; total: number }> {
     const out: Record<string, { right: number; total: number }> = { Go: { right: 0, total: 0 }, Caution: { right: 0, total: 0 }, Skip: { right: 0, total: 0 } };
     for (const p of this.journal.checkRows()) {
-      if (p.plan?.source !== 'ting') continue;
+      if (p.plan?.source !== source) continue;
       const m = this.bestMark(p);
       if (m === '~' || !out[p.verdict]) continue;
       out[p.verdict].total++;
       if (m === '✓') out[p.verdict].right++;
     }
     return out;
-  });
+  }
 
   // ---- Recent pool checks
 
@@ -2581,7 +2623,7 @@ type CheckResult = {
   /** Pool sanity: SOL side, TVL and price gap vs the market (pool-sanity.ts). */
   sanity?: PoolSanity;
   linked?: { wallets: number; pct: number; how: string[]; impact?: { dropPct: number; exhausted: boolean } };
-  a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting'; ting?: TingStats; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean; ranges?: { quick?: RangeSuggestion; hold?: RangeSuggestion; planStay?: number; holdMin: number } };
+  a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean; ranges?: { quick?: RangeSuggestion; hold?: RangeSuggestion; planStay?: number; holdMin: number } };
 
 type BaseColor = 'stone' | 'slate' | 'zinc' | 'neutral' | 'gray';
 

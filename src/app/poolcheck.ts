@@ -347,8 +347,10 @@ export interface CheckPlan {
   slPct?: number;
   slPriceRatio?: number;
   mcap?: number;
-  /** Where the check came from: run by hand, or automatically from a Ting alert. */
-  source?: 'ting';
+  /** Where the check came from: run by hand, or automatically from a Ting alert or a Smart LP alert. */
+  source?: 'ting' | 'smartlp';
+  /** Smart LP checks: the smart wallets in the pool at the alert (log and show only, not part of the score). */
+  smart?: import('./smart-lp').SmartLpSummary;
   /** Suggested range for the planned hold (range-suggest.ts), logged to score later: did price stay inside? */
   suggestedRange?: import('./range-suggest').RangeSuggestion;
   /** Pool sanity at check time (pool-sanity.ts): SOL side, TVL and the price gap vs the market, logged to score later. */
