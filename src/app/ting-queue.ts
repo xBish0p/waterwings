@@ -17,6 +17,17 @@ export interface TingResult {
   pending?: boolean;
   /** No Meteora DLMM pool found (yet): looked `tries` times; looks again at `retryAt` unless done. */
   noPool?: { tries: number; retryAt?: number };
+  /** You hold this pool or token: no Pool check was run (held positions are monitored already). */
+  heldSkip?: boolean;
+}
+
+/**
+ * The holding an alert is about, if you hold its pool or token (pool matches first). Alerts about
+ * held pools or tokens don't start a Pool check.
+ */
+export function heldMatch<H extends { pool: string; mint?: string }>(addresses: { address: string }[], holdings: H[]): H | undefined {
+  const keys = new Set(addresses.map((a) => a.address));
+  return holdings.find((h) => keys.has(h.pool)) ?? holdings.find((h) => !!h.mint && keys.has(h.mint));
 }
 
 /** A finished check is reused for later alerts on the same pool or token this long. */
@@ -28,7 +39,13 @@ export class TingDedupe {
   private readonly inFlight = new Map<string, { at: number; result: Promise<TingResult> }>();
   private readonly done = new Map<string, { at: number; result: TingResult }>();
 
-  constructor(private readonly reuseMs = TING_REUSE_MS) {}
+  /** How long a finished check is reused for later alerts (Settings: alert re-check minutes). */
+  constructor(public reuseMs = TING_REUSE_MS) {}
+
+  /** Drops finished results for these keys, so the next alert about them checks again. */
+  forget(keys: string[]): void {
+    for (const k of keys) this.done.delete(k);
+  }
 
   /**
    * The result for an alert about `keys` (its pool and token addresses): shared from a running or

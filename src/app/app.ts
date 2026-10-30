@@ -3,7 +3,7 @@ import { PoolSanity, poolSanity } from './pool-sanity';
 import { RugRisk, feeTier, gambleView, rugRisk } from './rug-risk';
 import { sellImpact } from './cluster';
 import { ALARM_ICON, Alarm, SNOOZE_MS, alarmActive, inQuietHours, sirenDue } from './close-alarm';
-import { TING_CHECK_TIMEOUT_MS, TingDedupe, TingResult, backfillIds, nextPoolLookup, withTimeout } from './ting-queue';
+import { TING_CHECK_TIMEOUT_MS, TingDedupe, TingResult, backfillIds, heldMatch, nextPoolLookup, withTimeout } from './ting-queue';
 import { geckoJson } from './gecko';
 import { RpcBudgetService } from './rpc-budget.service';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
@@ -711,6 +711,8 @@ export class App {
     { key: 'closeAlarm', label: 'Close alarm: siren every 30 s until acknowledged, sticky notification, flashing tab', unit: '1 = on, 0 = off' },
     { key: 'quietFromHour', label: 'Quiet hours for the Close alarm sound: from', unit: 'hour 0-23 (-1 = off)' },
     { key: 'quietToHour', label: '...to', unit: 'hour 0-23' },
+    { key: 'skipHeldAlerts', label: 'Alerts about a pool or token I hold don\u2019t start a Pool check (shown on the position card instead)', unit: '1 = on, 0 = check anyway' },
+    { key: 'alertRecheckMin', label: 'A pool checked this recently isn\u2019t checked again for a new alert (it shares that check)', unit: 'minutes' },
     { key: 'feeRealized', label: 'Fee estimates use what the pool actually earned (fees ÷ volume, last hour), never below its base fee', unit: '1 = on, 0 = Meteora current-fee field' },
     { key: 'horizonAlerts', label: 'Judge volume on a sliding horizon: live alerts and card verdicts (candles grow with time held, vs each pool’s own normal)', unit: '1 = on, 0 = old fixed windows' },
     { key: 'volumeFadeClosePct', label: 'Close when recent volume pace is below the 4h pace by', unit: '%' },
@@ -748,7 +750,7 @@ export class App {
   /** Settings sections; anything not listed lands under Advanced. */
   protected readonly thresholdGroups = (() => {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
-      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin'], open: true },
+      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertRecheckMin'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct', 'feeRealized'] },
       { title: 'Exit: SL and sell-offs', keys: ['slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
@@ -1717,6 +1719,21 @@ export class App {
     void this.poolCheck();
   }
 
+  /** Smart LP wallet counts last seen per pool or token (a change re-checks within the cooldown). */
+  private readonly smartCount = new Map<string, number>();
+  /** Smart LP info for pools you hold, from alerts that didn't start a check (shown on the card). */
+  protected readonly heldSmart = signal<Map<string, { summary: SmartLpSummary; t: number }>>(new Map());
+
+  /** An alert about a held pool or token: on the card's latest-alert line (and its Smart LP info). */
+  private attachHeldAlert(alert: TingAlert, a: Assessment): void {
+    const pair = `${a.holding.tokenX}-${a.holding.tokenY}`;
+    const smart = alert.source === 'smartlp' ? smartSummary(alert.smart) : undefined;
+    if (smart) this.heldSmart.update((m) => new Map(m).set(a.holding.poolAddress, { summary: smart, t: alert.t }));
+    const from = alert.source === 'smartlp' ? 'Smart LP alert' : tingName(alert.text).call ? 'LP Army call' : 'Ting alert';
+    const body = smart ? smartLine(smart) : alert.fields ? tingLine(alert.fields) : (alert.text.split('\n')[0] ?? '');
+    this.pushAlert(this.rowId(a), alert.t, 'returning', `${from} on ${pair} (you hold it)`, body, 'ting');
+  }
+
   /** One Pool check per pool or token at a time; later alerts share its result (ting-queue.ts). */
   private readonly tingDedupe = new TingDedupe();
   /** Alerts whose check is running now (only these show "checking…"). */
@@ -1737,6 +1754,24 @@ export class App {
     };
     const keys = alert.addresses.map((a) => a.address);
     if (!keys.length) return set({ note: 'No token or pool address in this alert.' });
+    const th = this.settings.thresholds();
+    // A pool or token you hold: no "should I open" check (the position is monitored already). The
+    // alert goes on the position card instead, and isn't scored as a check.
+    if (th.skipHeldAlerts) {
+      const hit = heldMatch(alert.addresses, this.assessments().map((a) => ({ pool: a.holding.poolAddress, mint: this.tokenMint(a.holding), a })));
+      if (hit) {
+        this.attachHeldAlert(alert, hit.a);
+        return set({ heldSkip: true, held: true, pool: hit.pool, symbol: `${hit.a.holding.tokenX}-${hit.a.holding.tokenY}`, note: 'You hold this: no Pool check; see the position card.' });
+      }
+    }
+    // A pool checked within the last few minutes shares that check, unless a Smart LP alert's wallet
+    // count changed (something new to look at).
+    this.tingDedupe.reuseMs = Math.max(0, th.alertRecheckMin) * 60_000;
+    if (alert.source === 'smartlp' && alert.smart?.walletCount !== undefined) {
+      const before = keys.map((k) => this.smartCount.get(k)).find((n) => n !== undefined);
+      if (before !== undefined && before !== alert.smart.walletCount) this.tingDedupe.forget(keys);
+      keys.forEach((k) => this.smartCount.set(k, alert.smart!.walletCount!));
+    }
     this.tingPending.update((p) => new Set(p).add(alert.id));
     try {
       const { result } = this.tingDedupe.run(keys, Date.now(), () => this.checkForTing(alert));

@@ -76,6 +76,10 @@ export interface Thresholds {
    * earned recently (fees / volume, last hour, else 4 hours, at most 10%). Off until backtested.
    */
   feeRealized: number;
+  /** Alerts (Ting, Smart LP) about a pool or token you hold don't start a Pool check (1 = on). */
+  skipHeldAlerts: number;
+  /** A pool checked this recently isn't checked again for a new alert; the alert shares that result. */
+  alertRecheckMin: number;
   /** Close alarm: siren repeated until acknowledged, sticky notification, flashing tab, ringed card (1 = on). */
   closeAlarm: number;
   /** Quiet hours for the Close alarm's sounds and sticky notification, local hour 0-23 (-1 = off). */
@@ -151,6 +155,8 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   quietToHour: -1,
   horizonAlerts: 1,
   feeRealized: 0,
+  skipHeldAlerts: 1,
+  alertRecheckMin: 15,
   stRenewDay: 1,
   rerangeMarginPct: 2,
   rugScoreClose: 60,

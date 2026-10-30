@@ -175,3 +175,29 @@ describe('Positions layout (clicks)', () => {
     fixture.destroy();
   });
 });
+
+describe('Alerts about held positions', () => {
+  beforeEach(() => {
+    spyOn(window, 'fetch').and.callFake((async () => new Response('[]', { status: 200 })) as typeof fetch);
+  });
+
+  it('an alert about a pool you hold starts no check; it goes on the position card', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as any;
+    const holding = {
+      wallet: { address: 'W1', label: 'W1', hawkfi: false }, poolAddress: 'POOLX', tokenX: 'ABC', tokenY: 'SOL', tokenXMint: 'MINTX', tokenYMint: 'So11111111111111111111111111111111111111112',
+      binStep: 100, balancesUsd: 100, unclaimedFeesUsd: 0, totalDepositUsd: 100, pnlUsd: 0, pnlPct: 0, feePerTvl24h: 0, positions: ['P'], positionsOutOfRange: [], pnlReliable: true,
+    };
+    app.assessments.set([{ holding, risks: [], verdict: 'Hold', reasons: [] }]);
+    const run = spyOn(app, 'runCheck').and.callThrough();
+    await app.handleTingAlert({ id: 7, t: Date.now(), text: '🔥 ABC (ABC)', urls: [], addresses: [{ address: 'MINTX', kind: 'token', from: 'gmgn' }] });
+    expect(run).not.toHaveBeenCalled();
+    expect(app.tingResults().get(7).heldSkip).toBeTrue();
+    expect(app.alerts().some((x: any) => x.key === app.rowId(app.assessments()[0]))).toBeTrue();
+    // Turned off: it checks as before (the check itself fails here: no network in tests).
+    app.settings.thresholds.update((t: any) => ({ ...t, skipHeldAlerts: 0 }));
+    await app.handleTingAlert({ id: 8, t: Date.now(), text: '🔥 ABC (ABC)', urls: [], addresses: [{ address: 'MINTX', kind: 'token', from: 'gmgn' }] });
+    expect(app.tingResults().get(8).heldSkip).toBeUndefined();
+    fixture.destroy();
+  });
+});

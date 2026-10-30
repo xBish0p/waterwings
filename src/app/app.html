@@ -221,6 +221,7 @@
                         <span class="w-4 text-center">{{ sourceIcon[it.alert.source] }}</span>
                         <span class="truncate">{{ sourceName[it.alert.source] }}</span>
                         @if (it.result?.call) { <span>· {{ shortCall(it.result!.call!) }}@if (it.result!.sharedFrom) { (shared with the check at {{ clockTime(it.result!.sharedFrom!) }}) }</span> }
+                        @else if (it.result?.heldSkip) { <span title="You hold this pool or token, so no Pool check ran; the alert is on the position card">· held, see position</span> }
                         @else if (it.result?.noPool) { <span>· no pool</span> }
                         @else if (it.result?.note) { <span class="text-watch" [title]="it.result!.note!">· check failed</span> }
                         @else { <span>· not checked</span> }
@@ -510,9 +511,10 @@
                 </span>
                 <ng-container [ngTemplateOutlet]="spark" [ngTemplateOutletContext]="{ $implicit: a, tall: true }" />
               </div>
-              <!-- Signals: trend, the latest alert, holders. -->
+              <!-- Signals: trend, the latest alert, holders, and Smart LP info from alerts on this pool. -->
               <div class="flex flex-col gap-2">
                 <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Signals</h3>
+                @if (heldSmart().get(h.poolAddress); as hs) { <span class="text-xs" title="From a Smart LP alert on this pool (no Pool check: you hold it)">🧠 {{ smartLine(hs.summary) }} · {{ age(hs.t) }} ago</span> }
                 <ng-container [ngTemplateOutlet]="cardStatus" [ngTemplateOutletContext]="{ $implicit: a }" />
               </div>
 

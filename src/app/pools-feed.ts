@@ -21,6 +21,8 @@ export interface FeedResult {
   pending?: boolean;
   noPool?: { tries: number; retryAt?: number };
   note?: string;
+  /** About a pool or token you hold: no check (shown on the position card and in timelines). */
+  heldSkip?: boolean;
 }
 
 export interface FeedCheck {
@@ -67,6 +69,8 @@ export function foldAlerts(
   const pending: PendingLine[] = [];
   for (const a of alerts) {
     const r = results.get(a.id);
+    // About a held pool or token: on the position card, not waiting for anything.
+    if (r?.heldSkip) continue;
     if (r?.call && r.pool) {
       const from = r.sharedFrom ?? a.t;
       const c = (byPool.get(r.pool) ?? []).find((x) => x.t >= from - FOLD_SLACK_MS && x.t - from <= FOLD_WINDOW_MS);

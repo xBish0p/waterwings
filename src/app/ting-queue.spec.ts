@@ -1,4 +1,4 @@
-import { TING_REUSE_MS, TingDedupe, TingResult, backfillIds, nextPoolLookup, withTimeout } from './ting-queue';
+import { TING_REUSE_MS, TingDedupe, TingResult, backfillIds, nextPoolLookup, withTimeout, heldMatch } from './ting-queue';
 
 describe('one Ting check per pool or token at a time', () => {
   it('shares a running check with later alerts on the same token or pool', async () => {
@@ -60,5 +60,30 @@ describe('one Ting check per pool or token at a time', () => {
     const results = new Map<number, unknown>([[1, {}]]);
     // 5-minute steps: alerts 0-11 are within the hour; 1 already has a result.
     expect(backfillIds(alerts, results, now)).toEqual([0, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+});
+
+describe('alerts about what you hold', () => {
+  const holdings = [{ pool: 'POOL1', mint: 'MINT1' }, { pool: 'POOL2', mint: 'MINT2' }];
+
+  it('matches an alert to a held pool first, then a held token', () => {
+    expect(heldMatch([{ address: 'POOL2' }, { address: 'MINT1' }], holdings)).toBe(holdings[1]);
+    expect(heldMatch([{ address: 'MINT1' }], holdings)).toBe(holdings[0]);
+    expect(heldMatch([{ address: 'OTHER' }], holdings)).toBeUndefined();
+  });
+
+  it('the re-check window is adjustable, and a changed alert can force a fresh check', async () => {
+    const d = new TingDedupe(15 * 60_000);
+    let runs = 0;
+    const start = async () => (runs++, { pool: 'P', call: 'Caution' });
+    await d.run(['P'], 0, start).result;
+    await d.run(['P'], 5 * 60_000, start).result;
+    expect(runs).toBe(1);
+    d.reuseMs = 2 * 60_000;
+    await d.run(['P'], 5 * 60_000, start).result;
+    expect(runs).toBe(2);
+    d.forget(['P']);
+    await d.run(['P'], 5 * 60_000 + 1, start).result;
+    expect(runs).toBe(3);
   });
 });

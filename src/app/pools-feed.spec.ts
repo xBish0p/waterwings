@@ -41,6 +41,12 @@ describe('Pools card folding', () => {
     expect(nowOrder(pending).map((l) => l.state)).toEqual(['running', 'running', 'waiting', 'retrying', 'failed', 'failed', 'unchecked']);
   });
 
+  it('an alert about a held pool is neither folded nor pending (it is on the position card)', () => {
+    const { byCheck, pending } = foldAlerts([], [alert(1, T)], new Map([[1, { heldSkip: true, pool: 'P1' }]]), new Set(), new Set());
+    expect(byCheck.size).toBe(0);
+    expect(pending).toEqual([]);
+  });
+
   it('a checked alert whose check is no longer listed is not shown as pending', () => {
     const { byCheck, pending } = foldAlerts([], [alert(1, T)], new Map([[1, { pool: 'P9', call: 'Go' }]]), new Set(), new Set());
     expect(byCheck.size).toBe(0);
