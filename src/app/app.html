@@ -10,11 +10,15 @@
   <span class="flex-1"></span>
   @let mc = marketClock();
   <span class="text-sm text-muted-foreground" [title]="rhythm.rhythm() ? 'Hour-of-day volume of ' + rhythm.rhythm()!.pools + ' big meme pools, last ' + rhythm.rhythm()!.days + ' days (GeckoTerminal)' : rhythm.error() || 'Loading the market volume curve'">
-    {{ mc.session }}@if (mc.usual) { · {{ mc.usual }} }@if (mc.nowVsNormal !== undefined) { · market <span class="font-mono text-foreground" [class.text-hold]="mc.nowVsNormal > 1.2" [class.text-close]="mc.nowVsNormal < 0.8">{{ mc.nowVsNormal | number: '1.1-1' }}×</span> normal }
+    <span class="hidden min-[1100px]:inline">{{ mc.session }}</span>@if (mc.usual) { <span class="hidden xl:inline">&nbsp;· {{ mc.usual }}</span> }@if (mc.nowVsNormal !== undefined) { <span class="hidden min-[1100px]:inline">&nbsp;·</span> market <span class="font-mono text-foreground" [class.text-hold]="mc.nowVsNormal > 1.2" [class.text-close]="mc.nowVsNormal < 0.8">{{ mc.nowVsNormal | number: '1.1-1' }}×</span> normal }
   </span>
-  @if (limitNote(); as ln) { <span class="text-xs text-watch" title="The app pauses every call to that service together, then carries on; cards keep their last good data meanwhile.">{{ ln }}</span> }
-  @if (lastRun(); as t) { <span class="font-mono text-xs text-muted-foreground">Updated {{ t.toLocaleTimeString() }}</span> }
-  @if (!alertsOn()) { <button hlmBtn variant="outline" size="sm" type="button" (click)="enableAlerts()">Turn on alerts</button> }
+  <!-- A rate limit shows as a dot; the note is on hover. -->
+  @if (limitNote(); as ln) { <span class="size-2.5 shrink-0 rounded-full bg-watch" role="img" [attr.aria-label]="ln" [title]="ln + '. The app pauses every call to that service together, then carries on; cards keep their last good data meanwhile.'"></span> }
+  @if (!alertsOn()) {
+    <button hlmBtn variant="outline" size="icon" type="button" (click)="enableAlerts()" title="Turn on alerts" aria-label="Turn on alerts">
+      <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10 21a2 2 0 0 0 4 0"></path><path d="M3 3l18 18"></path></svg>
+    </button>
+  }
   <button hlmBtn variant="outline" size="icon" type="button" (click)="togglePrivacy()" [title]="(privacy() ? 'Show addresses' : 'Hide addresses') + ' (Ctrl+Shift+H)'" [attr.aria-label]="privacy() ? 'Show addresses' : 'Hide addresses'" [attr.aria-pressed]="privacy()">
     @if (privacy()) {
       <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l18 18"></path><path d="M10.6 6.1A10 10 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.6"></path><path d="M6.6 6.6C4.3 8.2 3 12 3 12s4 6 9 6a9 9 0 0 0 4.2-1"></path></svg>
@@ -22,21 +26,31 @@
       <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
     }
   </button>
-  <button hlmBtn type="button" (click)="analyze()" [disabled]="loading() || !settings.wallets().length">{{ loading() ? 'Checking…' : 'Check positions' }}</button>
+  <!-- One button: check now, with the time of the last check. -->
+  <button hlmBtn type="button" class="whitespace-nowrap" (click)="analyze()" [disabled]="loading() || !settings.wallets().length" [title]="lastRun() ? 'Last checked ' + lastRun()!.toLocaleTimeString() : 'Check your positions now'">{{ loading() ? 'Checking…' : 'Check now' }}@if (!loading() && lastRun(); as t) { <span class="font-mono text-xs opacity-80">· {{ clockTime(t.getTime()) }}</span> }</button>
 </header>
 
-<div class="flex flex-wrap items-start gap-5 px-6 py-5">
-  <aside class="flex w-full max-w-[400px] flex-[1_1_400px] flex-col gap-4">
+<!-- Pools beside the positions from 900px wide (300px, 400px from 1280px); « folds it into a rail. -->
+<div class="flex flex-col gap-5 px-6 py-5 min-[900px]:flex-row min-[900px]:items-start">
+  <aside class="flex w-full flex-col gap-4 min-[900px]:shrink-0" [class]="railFolded() ? 'min-[900px]:w-14' : 'min-[900px]:w-[300px] xl:w-[400px]'">
+    @if (railFolded()) {
+      <div class="hidden flex-col items-center gap-2 min-[900px]:flex">
+        <button hlmBtn variant="outline" size="icon" type="button" (click)="setRailFolded(false)" aria-label="Open the Pools column" title="Open the Pools column">»</button>
+        @if (activeChecks() + userChecks(); as n) { <span class="flex h-6 min-w-6 items-center justify-center rounded-full bg-watch px-1.5 font-mono text-xs text-background" [title]="n + ' checks running, waiting or retrying'">{{ n }}</span> }
+        @if (newOpens(); as n) { <span class="flex h-6 min-w-6 items-center justify-center rounded-full bg-hold px-1.5 font-mono text-xs text-background" [title]="n + ' Open call' + (n === 1 ? '' : 's') + ' in the last 30 minutes'">{{ n }}</span> }
+      </div>
+    }
     <!-- Pools: every Pool check as a row, with the alerts that started or reused it folded in; alerts
          without a check yet wait in the Now strip (fixed height, so the list below never jumps). -->
-    <section hlmCard class="gap-3 py-4">
+    <section hlmCard class="gap-3 py-4" [class]="railFolded() ? 'min-[900px]:hidden' : ''">
       <div class="flex items-center justify-between gap-2 px-4">
         <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Pools@if (recentChecks().length) { <span class="normal-case tracking-normal"> · {{ recentChecks().length }}</span> }</h2>
         <span class="flex items-center gap-2 text-xs text-muted-foreground">
-          <span title="Ting alerts (Telegram reader)">🔥 {{ tingState() }}</span>
+          <span class="whitespace-nowrap" title="Ting alerts (Telegram reader)">🔥 {{ tingState() }}</span>
           @if (ting.status().state !== 'unavailable') {
             <button hlmBtn variant="outline" size="xs" type="button" (click)="toggleTing()">{{ ting.status().enabled ? 'Turn off' : 'Turn on' }}</button>
           }
+          <button hlmBtn variant="ghost" size="icon-xs" type="button" class="hidden min-[900px]:inline-flex" (click)="setRailFolded(true)" aria-label="Fold the Pools column" title="Fold the Pools column">«</button>
         </span>
       </div>
       @if (ting.status().state === 'not-signed-in' && ting.status().enabled) {
@@ -76,7 +90,7 @@
               @switch (ln.state) {
                 @case ('running') { <span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><hlm-spinner aria-label="Checking" />checking</span> }
                 @case ('waiting') { <span class="shrink-0 text-xs text-muted-foreground" title="In line for a check; a check you start goes first">waiting</span> }
-                @case ('retrying') { <span class="shrink-0 text-xs text-muted-foreground" [title]="ln.note ?? ''">no pool yet · {{ ln.retryAt ? 'next look ' + clockTime(ln.retryAt) : '' }}</span> }
+                @case ('retrying') { <span class="shrink-0 text-xs text-muted-foreground" [title]="ln.note ?? ''">no pool · {{ ln.retryAt ? clockTime(ln.retryAt) : '' }}</span> }
                 @case ('failed') { <span class="shrink-0 text-xs text-watch" [title]="ln.note ?? ''">{{ ln.note && ln.note.includes('No Meteora') ? 'no pool' : 'check failed' }}</span> }
                 @default { <span class="shrink-0 text-xs text-muted-foreground" title="Not checked: it came in while the app was closed or reloading">not checked</span> }
               }
@@ -139,7 +153,7 @@
                   }
                 </span>
                 @if (checkLink(p.pool, p.calls ? [p.calls.quick, p.calls.hold] : [p.verdict]); as cl) {
-                  <a hlmBtn variant="ghost" size="icon-xs" [href]="cl.url" target="_blank" rel="noopener noreferrer" [title]="'Open the pool on ' + cl.site" [attr.aria-label]="'Open ' + p.symbol + ' on ' + cl.site"><img [src]="cl.icon" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">{{ cl.site === 'HawkFi' ? 'HF' : 'M' }}</span></a>
+                  <a hlmBtn variant="ghost" size="icon-xs" class="@max-[24rem]:hidden" [href]="cl.url" target="_blank" rel="noopener noreferrer" [title]="'Open the pool on ' + cl.site" [attr.aria-label]="'Open ' + p.symbol + ' on ' + cl.site"><img [src]="cl.icon" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">{{ cl.site === 'HawkFi' ? 'HF' : 'M' }}</span></a>
                 }
                 <span class="font-mono text-[10px]" [attr.aria-label]="'Scored: Quick ' + qm + ', Hold ' + hm" title="Scored later: Quick at 20 min, Hold at 4h">
                   <span [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'">{{ qm }}</span><span [class.text-hold]="hm === '✓'" [class.text-close]="hm === '✗'" [class.text-muted-foreground]="hm === '~'">{{ hm }}</span>
@@ -147,7 +161,7 @@
                 <!-- Actions show on hover or keyboard focus (always on touch screens); a pinned star stays visible.
                      The market cap at check time shares their slot and gives way to them. -->
                 @let mc = p.plan?.mcap ?? (rt && !rt.earlier ? ts?.fields?.mcapUsd : undefined);
-                <span class="grid shrink-0 items-center justify-items-end @max-[24rem]:order-last @max-[24rem]:basis-full">
+                <span class="grid shrink-0 items-center justify-items-end @max-[24rem]:order-last @max-[24rem]:basis-full @max-[24rem]:hidden @max-[24rem]:group-hover:grid @max-[24rem]:group-focus-within:grid [@media(hover:none)]:grid">
                 @if (mc) { <span class="whitespace-nowrap font-mono text-[11px] text-muted-foreground transition-opacity @max-[24rem]:hidden [grid-area:1/1] group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:hidden" title="Market cap when this check ran">MC {{ usdShort(mc) }}</span> }
                 <span class="flex items-center opacity-0 transition-opacity [grid-area:1/1] group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 @max-[24rem]:opacity-100">
                   <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="togglePin(r.latest.pool)" [attr.aria-pressed]="r.pinned" [attr.aria-label]="r.pinned ? 'Unpin ' + p.symbol : 'Pin ' + p.symbol" [class.hidden]="r.pinned" title="Pin this pool (filled star, kept under Pinned)">☆</button>
@@ -239,7 +253,7 @@
     </section>
   </aside>
 
-  <main class="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
+  <main class="flex min-w-0 flex-1 flex-col gap-4">
     <div hlmTabsContent="positions" class="flex flex-col gap-4">
     @if (settings.wallets().length) {
       <p class="-mb-2 flex items-center gap-2 text-xs text-muted-foreground">
@@ -307,12 +321,10 @@
         </button>
       }
       <span class="ml-auto font-mono text-sm text-muted-foreground">{{ usd(totalValue()) }} in open positions</span>
-      <!-- Card layout, the same setting as Settings > Appearance: switches at once, no refetch. -->
-      <span class="flex items-center gap-0.5 rounded-md border p-0.5" role="group" aria-label="Card layout">
-        @for (l of cardLayouts; track l.id) {
-          <button hlmBtn size="xs" [variant]="cardLayout() === l.id ? 'secondary' : 'ghost'" type="button" [attr.aria-pressed]="cardLayout() === l.id" (click)="setCardLayout(l.id)" [title]="l.title">{{ l.label }}</button>
-        }
-      </span>
+      <!-- Open or close every card; the choice is remembered and new positions follow it. -->
+      @if (assessments().length) {
+        <button hlmBtn variant="outline" size="xs" type="button" (click)="setCardsOpen(!allCardsOpen())" [attr.aria-pressed]="allCardsOpen()">{{ allCardsOpen() ? 'Collapse all' : 'Expand all' }}</button>
+      }
     </div>
 
     @for (e of walletErrors(); track e.wallet.address) {
@@ -341,7 +353,7 @@
         @let open = expanded().has(rowId(a));
         @let alarm = alarmFor(rowId(a));
         <!-- A Close alarm rings the card (pulsing unless reduced motion) until acknowledged. -->
-        <article hlmCard [id]="'card-' + cardDomId(rowId(a))" class="relative gap-0 overflow-hidden border-l-4 py-0" [class.col-span-full]="open" [class.border-l-close]="a.verdict === 'Close'" [class.border-l-watch]="a.verdict === 'Watch'" [class.border-l-hold]="a.verdict === 'Hold'">
+        <article hlmCard [id]="'card-' + cardDomId(rowId(a))" class="@container/card relative gap-0 overflow-hidden border-l-4 py-0" [class.col-span-full]="open" [class.border-l-close]="a.verdict === 'Close'" [class.border-l-watch]="a.verdict === 'Watch'" [class.border-l-hold]="a.verdict === 'Hold'">
           @if (alarm) {
             <!-- The ring pulses on its own, so the card's text stays steady. -->
             <span class="pointer-events-none absolute inset-0 z-20 rounded-[inherit] ring-2 ring-inset ring-destructive motion-safe:animate-pulse" aria-hidden="true"></span>
@@ -367,44 +379,42 @@
           <button type="button" class="flex w-full flex-1 cursor-pointer flex-col gap-4 px-5 pt-5 pb-4 text-left" (click)="toggle(rowId(a))" [attr.aria-expanded]="open">
             <ng-container [ngTemplateOutlet]="cardHeader" [ngTemplateOutletContext]="{ $implicit: a, open }" />
 
-            @if (cardLayout() === 'grouped') {
-              <ng-container [ngTemplateOutlet]="cardGrouped" [ngTemplateOutletContext]="{ $implicit: a, row, m }" />
+            <!-- The face: what to do (reason, live volume, flags), the range, then five numbers. -->
+            <ng-container [ngTemplateOutlet]="cardReasonView" [ngTemplateOutletContext]="{ $implicit: a }" />
+            @if (liveByRow().get(rowId(a)); as lv) {
+              <span class="flex h-5 items-center gap-2 text-sm" [title]="lv.reason">
+                <span hlmBadge [variant]="verdictBadge(lv.level)">{{ lv.level }}</span>
+                <span class="min-w-0 flex-1 truncate">{{ lv.reason }}</span>
+                <span class="shrink-0 whitespace-nowrap text-xs text-muted-foreground">live · {{ secondsAgo(lv.at) }}s</span>
+              </span>
             } @else {
-              <span class="grid grid-cols-2 gap-x-4 gap-y-3 @[700px]:grid-cols-4">
-                <ng-container [ngTemplateOutlet]="statValue" [ngTemplateOutletContext]="{ $implicit: a }" />
-                <ng-container [ngTemplateOutlet]="statTp" [ngTemplateOutletContext]="{ $implicit: a, row }" />
-                <ng-container [ngTemplateOutlet]="statTokenVol" [ngTemplateOutletContext]="{ $implicit: a }" />
-                <ng-container [ngTemplateOutlet]="statPace" [ngTemplateOutletContext]="{ $implicit: a, m }" />
-              </span>
-
-              <span class="flex flex-col gap-1.5">
-                <ng-container [ngTemplateOutlet]="rangeView" [ngTemplateOutletContext]="{ $implicit: a, row }" />
-                @if (facts(a); as f) { <span class="truncate text-xs text-muted-foreground" [title]="f">{{ f }}</span> }
-              </span>
-
-              <span class="grid grid-cols-2 gap-x-4 gap-y-3 @[700px]:grid-cols-4">
-                <ng-container [ngTemplateOutlet]="statSl" [ngTemplateOutletContext]="{ $implicit: a, row }" />
-                <ng-container [ngTemplateOutlet]="statSlPosition" [ngTemplateOutletContext]="{ $implicit: a, row }" />
-                <ng-container [ngTemplateOutlet]="statPoolAge" [ngTemplateOutletContext]="{ $implicit: a }" />
-                <ng-container [ngTemplateOutlet]="statShape" [ngTemplateOutletContext]="{ $implicit: a, row }" />
-              </span>
-
-              <!-- Footer lines sit at the bottom, so cards in a row line up whatever they hold. -->
-              <span class="mt-auto flex flex-col gap-3">
-                <ng-container [ngTemplateOutlet]="cardReasonView" [ngTemplateOutletContext]="{ $implicit: a }" />
-                <ng-container [ngTemplateOutlet]="cardStatus" [ngTemplateOutletContext]="{ $implicit: a }" />
-              </span>
+              <span class="flex h-5 items-center gap-2 text-xs text-muted-foreground"><hlm-spinner aria-label="Reading live volume" />live volume</span>
             }
+            <ng-container [ngTemplateOutlet]="cardFlags" [ngTemplateOutletContext]="{ $implicit: a }" />
+
+            <span class="flex flex-col gap-1.5">
+              <ng-container [ngTemplateOutlet]="rangeView" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+              @if (facts(a); as f) { <span class="truncate text-xs text-muted-foreground" [title]="f">{{ f }}</span> }
+            </span>
+
+            <span class="grid grid-cols-3 gap-x-4 gap-y-3 @[560px]/card:grid-cols-5">
+              <ng-container [ngTemplateOutlet]="statValue" [ngTemplateOutletContext]="{ $implicit: a }" />
+              <ng-container [ngTemplateOutlet]="statTp" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+              <ng-container [ngTemplateOutlet]="statSlMerged" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+              <ng-container [ngTemplateOutlet]="statVolume" [ngTemplateOutletContext]="{ $implicit: a, m }" />
+              <ng-container [ngTemplateOutlet]="statShape" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+            </span>
           </button>
           </div>
 
           @if (expanded().has(rowId(a))) {
-            <div class="flex flex-col gap-4 border-t px-4 py-4 text-sm">
+            <!-- Opened: everything, in two columns where there's room (Position, Pool | Signals, Why, details). -->
+            <div class="grid gap-4 border-t px-4 py-4 text-sm @[640px]/card:grid-cols-2">
               <!-- Re-range or wait (out-of-range positions): both options on the same simulated paths. -->
               @if (row?.rerange; as rr) {
                 @let rec = rerange.record();
                 @let firm = firmAllowed(rec);
-                <div class="flex flex-col gap-2 rounded-lg border border-dashed p-3">
+                <div class="col-span-full flex flex-col gap-2 rounded-lg border border-dashed p-3">
                   <div class="flex flex-wrap items-center gap-2">
                     <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Re-range or wait</h3>
                     @if (!firm) { <span hlmBadge variant="watch">Experimental, no firm call yet</span> }
@@ -443,21 +453,14 @@
                   </p>
                 </div>
               }
-              @if (liveByRow().get(rowId(a)); as lv) {
-                <div class="flex flex-wrap items-center gap-2">
-                  <span hlmBadge [variant]="verdictBadge(lv.level)">{{ lv.level }}</span>
-                  <span>{{ lv.reason }}</span>
-                  @if (lv.trend) { <span class="font-mono text-xs">{{ lv.trend.text }}</span> }
-                  <span class="text-xs text-muted-foreground">live volume · {{ secondsAgo(lv.at) }}s ago</span>
-                </div>
-              }
-              <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <div class="col-span-full flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <button hlmBtn size="sm" [variant]="waitingRows().has(rowId(a)) ? 'secondary' : 'outline'" type="button" (click)="toggleWaiting(rowId(a))" [attr.aria-pressed]="waitingRows().has(rowId(a))">Waiting for recovery</button>
                 <span>Judges this position on hourly candles and only alerts on crash events (fast drop, sell-offs, serious risk, Close checks).</span>
               </div>
 
+              <h3 class="col-span-full -mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Position</h3>
               @if (tpByRow().get(rowId(a)); as row) {
-                <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+                <div class="col-span-full grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
                   <div class="flex flex-col gap-1 rounded-md bg-muted/50 p-3">
                     <span class="text-xs uppercase tracking-wider text-muted-foreground">TP · next {{ settings.thresholds().tpWindowMin }}m</span>
                     @if (row.tp; as pt) {
@@ -488,7 +491,32 @@
                 </div>
               }
 
-              <div class="flex flex-col gap-1.5">
+              <!-- The SL's rule, MC and win-back (merged into one number on the face). -->
+              <div class="col-span-full grid grid-cols-2 gap-x-4 gap-y-3">
+                <ng-container [ngTemplateOutlet]="statSl" [ngTemplateOutletContext]="{ $implicit: a, row: tpByRow().get(rowId(a)) }" />
+                <ng-container [ngTemplateOutlet]="statSlPosition" [ngTemplateOutletContext]="{ $implicit: a, row: tpByRow().get(rowId(a)) }" />
+              </div>
+              <!-- Pool: its age, fee, MC and volume (from the old header line and stats). -->
+              <div class="flex flex-col gap-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Pool</h3>
+                @let pm = momentum(a.pool, a.pace);
+                <span class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  @if (poolAgeOf(a); as pa) { <span title="Time since Meteora created this pool">age <span class="font-mono text-foreground" [class.text-watch]="pa.isNew">{{ age(a.pool!.createdAt) }}@if (pa.isNew) { · new }</span></span> }
+                  <span>{{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}</span>
+                  @if (mcapOf(a); as mc) { <span>MC <span class="font-mono text-foreground">{{ usdShort(mc) }}</span></span> }
+                  <span title="Token volume across every DEX pool, last 5 minutes">token vol <span class="font-mono text-foreground" [class.text-hold]="a.tokenVolume?.interesting">@if (a.tokenVolume; as tv) { {{ usdShort(tv.perMin5m) }}/min } @else { – }</span></span>
+                  @if (pm && pm.normal && pm.raw !== undefined) { <span>pace {{ pm.raw / pm.normal | number: '1.2-2' }}× normal</span> }
+                  @if (a.outlook?.windows?.tier === 'established') { <span>established</span> }
+                </span>
+                <ng-container [ngTemplateOutlet]="spark" [ngTemplateOutletContext]="{ $implicit: a, tall: true }" />
+              </div>
+              <!-- Signals: trend, the latest alert, holders. -->
+              <div class="flex flex-col gap-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Signals</h3>
+                <ng-container [ngTemplateOutlet]="cardStatus" [ngTemplateOutletContext]="{ $implicit: a }" />
+              </div>
+
+              <div class="col-span-full flex flex-col gap-1.5">
                 <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Why</h3>
                 <ul class="flex flex-col gap-1">
                   @for (r of a.reasons; track $index) {
@@ -502,7 +530,7 @@
                 </ul>
               </div>
 
-              <div class="flex flex-col divide-y rounded-md border">
+              <div class="col-span-full flex flex-col divide-y rounded-md border">
                 @if (tpByRow().get(rowId(a))?.shapeReport; as sr) {
                   <details class="group px-3 py-2">
                     <summary class="cursor-pointer select-none font-medium">Compare shapes</summary>
@@ -619,7 +647,7 @@
     </div>
     </div>
 
-    <!-- Position card pieces, shared by the Compact and Grouped layouts. -->
+    <!-- Position card pieces. -->
     <ng-template #cardHeader let-raw let-open="open">
       @let a = asAssessment(raw);
       @let h = a.holding;
@@ -628,9 +656,6 @@
         <span class="min-w-0 flex-1">
           <span class="block truncate pr-14 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}</span>
           <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.wallet.hawkfi) { · HawkFi }@if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { · in pool {{ age(h.runStart) }} } @else if (h.openedAt) { · age {{ age(h.openedAt) }} }@if (h.lastRebalance) { · rebalanced {{ age(h.lastRebalance) }} ago }@if (a.pace?.fromCacheAt; as fc) { <span class="text-watch" title="This refresh couldn't get candles (rate limited); showing the last good ones. Retrying."> · candles as of {{ age(fc) }} ago</span> }@if (a.risks[0]?.gmgnStatus?.state === 'missing') { <span class="text-watch" [title]="'GMGN missing: ' + (a.risks[0]!.gmgnStatus!.message ?? '') + ' Tried again on the next refresh.'"> · GMGN missing</span> }</span>
-          @if (cardLayout() !== 'grouped') {
-            <span class="line-clamp-2 text-xs text-muted-foreground/80">{{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}@if (mcapOf(a); as mc) { · MC <span class="font-mono text-foreground">{{ usdShort(mc) }}</span> }@if (a.outlook?.windows?.tier === 'established') { · established }</span>
-          }
         </span>
         <svg aria-hidden="true" class="mt-1 size-4 shrink-0 text-muted-foreground transition-transform" [class.rotate-180]="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg>
       </span>
@@ -747,6 +772,28 @@
         } @else if (!row) { <ng-container [ngTemplateOutlet]="loadingCell" [ngTemplateOutletContext]="{ lines: 2 }" /> } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
       </span>
     </ng-template>
+    <!-- SL: the price move, then the position's loss there, with one warning line (details when opened). -->
+    <ng-template #statSlMerged let-raw let-row="row">
+      <span class="flex flex-col" [title]="row?.sl ? row.sl.basis + ' · position ' + (row.sl.positionPct | number: '1.0-0') + '% at the SL, before fees' : ''">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">SL</span>
+        @if (row?.sl; as sl) {
+          <span class="font-mono text-base tabular-nums">{{ sl.pricePct | number: '1.0-0' }}% <span class="text-xs text-muted-foreground">→ {{ sl.positionPct | number: '1.0-0' }}%</span></span>
+          @if (sl.tooVolatile) { <span class="text-xs text-watch">loss outlasts your {{ settings.thresholds().plannedHoldHours }}h hold</span> }
+          @else if (sl.winBackH !== undefined) { <span class="text-xs text-muted-foreground">win back ~{{ hoursText(sl.winBackH) }}</span> }
+          @else { <span class="text-xs text-watch">no fees to win back</span> }
+        } @else if (!row) { <ng-container [ngTemplateOutlet]="loadingCell" [ngTemplateOutletContext]="{ lines: 1 }" /> } @else { <span class="font-mono text-base text-muted-foreground">–</span> }
+      </span>
+    </ng-template>
+    <!-- Volume: pace against normal with its spark, and the token's volume across every DEX. -->
+    <ng-template #statVolume let-raw let-m="m">
+      @let a = asAssessment(raw);
+      <span class="flex flex-col" [title]="(m?.label ?? '') + ' · token volume across every DEX pool, last 5 minutes'">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Volume</span>
+        <span class="font-mono text-base tabular-nums" [class.text-close]="m && m.ratio < 0.7" [class.text-hold]="m && m.ratio > 1.3">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : '–' }}</span>
+        <span class="font-mono text-xs text-muted-foreground" [class.text-hold]="a.tokenVolume?.interesting">@if (a.tokenVolume; as tv) { @if (tv.interesting) { 🔥 }{{ usdShort(tv.perMin5m) }}/min } @else { – }</span>
+        <ng-container [ngTemplateOutlet]="spark" [ngTemplateOutletContext]="{ $implicit: a, tall: false }" />
+      </span>
+    </ng-template>
     <ng-template #statPoolAge let-raw>
       @let a = asAssessment(raw);
       <span class="flex flex-col" title="Time since Meteora created this pool (not how long you've been in it)">
@@ -768,55 +815,6 @@
         }
       </span>
     </ng-template>
-    <!--
-      Grouped layout: what to do first (the reason), then the position and its profit, then the range
-      and volume graphics, then the pool's background (quieter), with the status lines at the bottom.
-    -->
-    <ng-template #cardGrouped let-raw let-row="row" let-m="m">
-      @let a = asAssessment(raw);
-      <ng-container [ngTemplateOutlet]="cardReasonView" [ngTemplateOutletContext]="{ $implicit: a }" />
-
-      <span class="flex flex-col gap-2">
-        <span class="border-t pt-2.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/70">Position</span>
-        <span class="grid grid-cols-3 gap-x-4 gap-y-3 @[700px]:grid-cols-5">
-          <ng-container [ngTemplateOutlet]="statValue" [ngTemplateOutletContext]="{ $implicit: a }" />
-          <ng-container [ngTemplateOutlet]="statTp" [ngTemplateOutletContext]="{ $implicit: a, row }" />
-          <ng-container [ngTemplateOutlet]="statSl" [ngTemplateOutletContext]="{ $implicit: a, row }" />
-          <ng-container [ngTemplateOutlet]="statSlPosition" [ngTemplateOutletContext]="{ $implicit: a, row }" />
-          <ng-container [ngTemplateOutlet]="statShape" [ngTemplateOutletContext]="{ $implicit: a, row }" />
-        </span>
-      </span>
-
-      <span class="flex flex-col gap-2">
-        <span class="border-t pt-2.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/70">Range and volume</span>
-        <span class="grid grid-cols-[2fr_1fr] items-end gap-4">
-          <span class="flex min-w-0 flex-col gap-1">
-            <ng-container [ngTemplateOutlet]="rangeView" [ngTemplateOutletContext]="{ $implicit: a, row }" />
-          </span>
-          <span class="flex min-w-0 flex-col" [title]="m?.label ?? ''">
-            <span class="flex items-baseline justify-between gap-1"><span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Volume</span><span class="font-mono text-xs" [class.text-close]="m && m.ratio < 0.7" [class.text-hold]="m && m.ratio > 1.3">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : '–' }}</span></span>
-            <ng-container [ngTemplateOutlet]="spark" [ngTemplateOutletContext]="{ $implicit: a, tall: true }" />
-          </span>
-        </span>
-        @if (facts(a); as f) { <span class="truncate text-xs text-muted-foreground" [title]="f">{{ f }}</span> }
-      </span>
-
-      <span class="flex flex-col gap-2">
-        <span class="border-t pt-2.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/70">Pool</span>
-        <span class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          @if (poolAgeOf(a); as pa) { <span title="Time since Meteora created this pool">age <span class="font-mono text-foreground" [class.text-watch]="pa.isNew">{{ age(a.pool!.createdAt) }}@if (pa.isNew) { · new }</span></span> }
-          <span>{{ poolLabel(a.holding.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}</span>
-          @if (mcapOf(a); as mc) { <span>MC <span class="font-mono text-foreground">{{ usdShort(mc) }}</span></span> }
-          <span title="Token volume across every DEX pool, last 5 minutes">token vol <span class="font-mono text-foreground" [class.text-hold]="a.tokenVolume?.interesting">@if (a.tokenVolume; as tv) { @if (tv.interesting) { 🔥 }{{ usdShort(tv.perMin5m) }}/min } @else { – }</span></span>
-          @if (m?.normal !== undefined) { <span>pace {{ m!.raw! / m!.normal! | number: '1.2-2' }}× normal</span> }
-          @if (a.outlook?.windows?.tier === 'established') { <span>established</span> }
-        </span>
-      </span>
-
-      <span class="mt-auto flex flex-col gap-3">
-        <ng-container [ngTemplateOutlet]="cardStatus" [ngTemplateOutletContext]="{ $implicit: a }" />
-      </span>
-    </ng-template>
     <!-- The card's main reason (2 lines at most), with the alert chip when the latest alert only repeats it. -->
     <ng-template #cardReasonView let-raw>
       @let a = asAssessment(raw);
@@ -825,8 +823,8 @@
         <span class="line-clamp-2 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'" [title]="line">{{ line }}@if (ca?.repeat) { <span class="whitespace-nowrap text-xs text-muted-foreground"><span hlmBadge [variant]="alertTone(ca!.al.latestKind)" class="ml-1">{{ alertLabel(ca!.al.latestKind, ca!.al.source) }}</span> alerted {{ age(ca!.al.t) }} ago</span> }</span>
       }
     </ng-template>
-    <!-- Status: the latest alert when it adds something, and the holders line. -->
-    <ng-template #cardStatus let-raw>
+    <!-- Flags that can't wait for the card to be opened: rug risk and a fast drop. -->
+    <ng-template #cardFlags let-raw>
       @let a = asAssessment(raw);
       @let rr = rugRisk(a.risks[0]);
       @if (rr.level === 'High' || rr.level === 'Elevated') {
@@ -836,6 +834,16 @@
           <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ rr.reasons[0] }}</span>
         </span>
       }
+      @if (liveDrop().get(rowId(a)); as fd) {
+        <span class="flex items-center gap-2 text-xs" title="Speed of the drop against your range width (shown and alerted; not part of the verdict yet)">
+          <span hlmBadge [variant]="fd.level === 'close' ? 'close' : 'watch'">{{ fd.level === 'close' ? 'Fast drop' : fd.level === 'close-soon' ? 'Dropping' : 'Slow drop' }}</span>
+          <span class="min-w-0 flex-1 truncate">{{ fd.text }}</span>
+        </span>
+      }
+    </ng-template>
+    <!-- Status: the latest alert when it adds something, and the holders line. -->
+    <ng-template #cardStatus let-raw>
+      @let a = asAssessment(raw);
       @let hzr = hzByRow().get(rowId(a));
       @if (!hzr) {
         <span class="flex h-5 items-center gap-2 text-xs text-muted-foreground"><hlm-spinner aria-label="Reading the trend" /><span hlmSkeleton class="h-3 w-24 rounded bg-muted"></span></span>
@@ -849,12 +857,6 @@
             <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ tt }}@if (hz.waiting) { · waiting for recovery }</span>
           </span>
         }
-      }
-      @if (liveDrop().get(rowId(a)); as fd) {
-        <span class="flex items-center gap-2 text-xs" title="Speed of the drop against your range width (shown and alerted; not part of the verdict yet)">
-          <span hlmBadge [variant]="fd.level === 'close' ? 'close' : 'watch'">{{ fd.level === 'close' ? 'Fast drop' : fd.level === 'close-soon' ? 'Dropping' : 'Slow drop' }}</span>
-          <span class="min-w-0 flex-1 truncate">{{ fd.text }}</span>
-        </span>
       }
       @let ca = cardAlertFor(a);
       @if (ca && !ca.repeat) {
@@ -1423,14 +1425,6 @@
             }
           </hlm-native-select>
           <span class="text-xs text-muted-foreground">spartan's neutral greys for the page, cards and borders. The cyan accent and verdict colours stay the same.</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-3 px-4">
-          <label hlmLabel for="card-layout" class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Card layout</label>
-          <hlm-native-select selectId="card-layout" class="w-44" [value]="cardLayout()" (valueChange)="setCardLayout($event)">
-            <option hlmNativeSelectOption value="compact">Compact (tidy)</option>
-            <option hlmNativeSelectOption value="grouped">Grouped</option>
-          </hlm-native-select>
-          <span class="text-xs text-muted-foreground">Grouped puts the reason first, then position and profit, range and volume, and the pool's background.</span>
         </div>
       </section>
       <!-- Alert sounds: one pattern per signal, with a preview. -->

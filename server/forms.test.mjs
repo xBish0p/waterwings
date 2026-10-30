@@ -24,12 +24,13 @@ test('no form element that the browser could treat as a login submit', () => {
   assert.doesNotMatch(template, /<form\b/);
 });
 
-test('Settings opens with the Appearance section (theme, base colour, card layout)', () => {
+test('Settings opens with the Appearance section (theme, base colour; the card layout switch is retired)', () => {
   const settings = template.slice(template.indexOf('hlmTabsContent="settings"'));
   const first = settings.indexOf('<section');
   const appearance = settings.indexOf('aria-label="Appearance"');
   assert.ok(appearance > 0 && appearance === settings.indexOf('aria-label="Appearance"', first - 1));
   const block = settings.slice(appearance, settings.indexOf('</section>', appearance));
-  for (const id of ['base-color', 'card-layout']) assert.match(block, new RegExp(`selectId="${id}"`));
+  assert.match(block, /selectId="base-color"/);
+  assert.doesNotMatch(template, /card-layout/);
   assert.ok(appearance < settings.indexOf('id="wallets-settings"'));
 });

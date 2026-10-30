@@ -27,18 +27,6 @@ describe('App shell', () => {
     fixture.destroy();
   });
 
-  it('switches the card layout from the Positions toolbar, kept as the same setting', () => {
-    const fixture = TestBed.createComponent(App);
-    const app = fixture.componentInstance as any;
-    const layouts = app.cardLayouts.map((l: { id: string }) => l.id);
-    expect(layouts).toEqual(['compact', 'grouped']);
-    app.setCardLayout('grouped');
-    expect(app.cardLayout()).toBe('grouped');
-    expect(localStorage.getItem('lp-close-advisor-card-layout')).toBe('grouped');
-    app.setCardLayout('compact');
-    expect(app.cardLayout()).toBe('compact');
-    fixture.destroy();
-  });
 });
 
 describe('Pools card actions (clicks)', () => {
@@ -112,6 +100,78 @@ describe('Pools card actions (clicks)', () => {
     expect(app.tab()).toBe('check');
     expect(app.checkInput).toBe(POOL);
     expect(app.revealed()).toBe('check-panel');
+    fixture.destroy();
+  });
+});
+
+describe('Positions layout (clicks)', () => {
+  const holding = (n: number) => ({
+    wallet: { address: 'W' + n, label: 'W' + n, hawkfi: false },
+    poolAddress: 'POOL' + n, tokenX: 'T' + n, tokenY: 'SOL', tokenXMint: 'M' + n, tokenYMint: 'So11111111111111111111111111111111111111112',
+    binStep: 100, balancesUsd: 100, unclaimedFeesUsd: 1, totalDepositUsd: 100, pnlUsd: 0, pnlPct: 0, feePerTvl24h: 0,
+    positions: ['P' + n], positionsOutOfRange: [], pnlReliable: true,
+  });
+  const assessment = (n: number) => ({ holding: holding(n), risks: [], verdict: 'Hold', reasons: [] });
+
+  beforeEach(() => {
+    spyOn(window, 'fetch').and.callFake((async () => new Response('[]', { status: 200 })) as typeof fetch);
+    localStorage.removeItem('lp-close-advisor-rail');
+    localStorage.removeItem('lp-close-advisor-cards-open');
+  });
+
+  async function setup() {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as any;
+    app.assessments.set([assessment(1), assessment(2)]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    const byLabel = (l: string) => el.querySelector<HTMLButtonElement>(`button[aria-label="${l}"]`);
+    const byText = (t: string) => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === t);
+    const click = async (b: HTMLElement | null | undefined) => {
+      b!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    return { fixture, app, el, byLabel, byText, click };
+  }
+
+  it('opens a card on click, showing Position, Pool, Signals and Why', async () => {
+    const { el, app, click, fixture } = await setup();
+    const toggle = el.querySelector<HTMLButtonElement>('article button[aria-expanded]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await click(toggle);
+    expect(app.expanded().has(app.rowId(app.assessments()[0]))).toBeTrue();
+    const headings = [...el.querySelectorAll('article h3')].map((h) => h.textContent?.trim());
+    expect(headings).toEqual(jasmine.arrayContaining(['Position', 'Pool', 'Signals', 'Why']));
+    fixture.destroy();
+  });
+
+  it('folds the Pools column into a rail and back, remembered', async () => {
+    const { byLabel, click, app, fixture } = await setup();
+    await click(byLabel('Fold the Pools column'));
+    expect(app.railFolded()).toBeTrue();
+    expect(localStorage.getItem('lp-close-advisor-rail')).toBe('1');
+    await click(byLabel('Open the Pools column'));
+    expect(app.railFolded()).toBeFalse();
+    fixture.destroy();
+  });
+
+  it('Expand all / Collapse all opens every card, remembered for new positions', async () => {
+    const { byText, click, app, fixture } = await setup();
+    await click(byText('Expand all'));
+    expect(app.expanded().size).toBe(2);
+    expect(localStorage.getItem('lp-close-advisor-cards-open')).toBe('1');
+    // A new position opens too.
+    app.assessments.set([assessment(1), assessment(2), assessment(3)]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(app.expanded().size).toBe(3);
+    await click(byText('Collapse all'));
+    expect(app.expanded().size).toBe(0);
+    expect(localStorage.getItem('lp-close-advisor-cards-open')).toBe('0');
     fixture.destroy();
   });
 });

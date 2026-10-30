@@ -447,28 +447,60 @@ export class App {
     }
   }
 
-  private readonly cardLayoutKey = 'lp-close-advisor-card-layout';
-  /** Position card layout: Compact (tidy) or Grouped (zones in order of focus). */
-  protected readonly cardLayout = signal<'compact' | 'grouped'>(this.loadCardLayout());
-  /** The Positions toolbar's layout switch (same setting as Settings > Appearance). */
-  protected readonly cardLayouts = [
-    { id: 'compact' as const, label: 'Compact', title: 'Compact cards: the key numbers, reason at the bottom' },
-    { id: 'grouped' as const, label: 'Grouped', title: 'Grouped cards: position, range and volume, and pool in sections' },
-  ];
+  // ---- Layout: the Pools column fold, and open / closed cards
 
-  private loadCardLayout(): 'compact' | 'grouped' {
-    try {
-      return localStorage.getItem(this.cardLayoutKey) === 'grouped' ? 'grouped' : 'compact';
-    } catch {
-      return 'compact';
-    }
+  private readonly railKey = 'lp-close-advisor-rail';
+  /** The Pools column folded into a rail (from 900px wide; below that it sits above the positions). */
+  protected readonly railFolded = signal(this.readFlag(this.railKey));
+  setRailFolded(v: boolean): void {
+    this.railFolded.set(v);
+    this.writeFlag(this.railKey, v);
   }
 
-  setCardLayout(v: string | null | undefined): void {
-    const l = v === 'grouped' ? 'grouped' : 'compact';
-    this.cardLayout.set(l);
+  private readonly cardsOpenKey = 'lp-close-advisor-cards-open';
+  /** Expand all / Collapse all, remembered: new positions open or closed to match. */
+  protected readonly cardsOpenDefault = signal(this.readFlag(this.cardsOpenKey));
+  /** Rows already opened by the remembered default (so closing one by hand keeps it closed). */
+  private readonly autoOpened = new Set<string>();
+  protected readonly allCardsOpen = computed(() => {
+    const open = this.expanded();
+    const rows = this.assessments().map((a) => this.rowId(a));
+    return rows.length > 0 && rows.every((id) => open.has(id));
+  });
+  setCardsOpen(open: boolean): void {
+    const rows = this.assessments().map((a) => this.rowId(a));
+    rows.forEach((id) => this.autoOpened.add(id));
+    this.expanded.set(open ? new Set(rows) : new Set());
+    this.cardsOpenDefault.set(open);
+    this.writeFlag(this.cardsOpenKey, open);
+  }
+  /** Opens new positions when the remembered default is "all open". */
+  private openNewCards(): void {
+    if (!this.cardsOpenDefault()) return;
+    const fresh = this.assessments().map((a) => this.rowId(a)).filter((id) => !this.autoOpened.has(id));
+    if (!fresh.length) return;
+    fresh.forEach((id) => this.autoOpened.add(id));
+    this.expanded.update((s) => new Set([...s, ...fresh]));
+  }
+
+  /** Alert checks running, waiting or retrying (the folded rail's amber badge; never-checked alerts aren't counted). */
+  protected readonly activeChecks = computed(() => this.nowLines().filter((l) => l.state === 'running' || l.state === 'waiting' || l.state === 'retrying').length);
+  /** Open calls from Pool checks in the last 30 minutes (the folded rail's green badge). */
+  protected readonly newOpens = computed(() => {
+    const since = this.clock() - 30 * 60_000;
+    return this.journal.checkRows().filter((p) => p.t >= since && isOpenCall(p)).length;
+  });
+
+  private readFlag(key: string): boolean {
     try {
-      localStorage.setItem(this.cardLayoutKey, l);
+      return localStorage.getItem(key) === '1';
+    } catch {
+      return false;
+    }
+  }
+  private writeFlag(key: string, v: boolean): void {
+    try {
+      localStorage.setItem(key, v ? '1' : '0');
     } catch {
       // Remembered for this session only.
     }
@@ -845,6 +877,11 @@ export class App {
     this.scoreShapes().catch(() => undefined);
     const shapeTimer = setInterval(() => this.scoreShapes().catch(() => undefined), 10 * 60_000);
     destroyRef.onDestroy(() => clearInterval(shapeTimer));
+    // New positions open or closed to match Expand all / Collapse all.
+    effect(() => {
+      this.assessments();
+      untracked(() => this.openNewCards());
+    });
     // Re-score open positions when the learned model changes (first activation, retrain, reset).
     effect(() => {
       this.journal.activeModel();
