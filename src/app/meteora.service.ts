@@ -1,4 +1,5 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
+import { SettingsService } from './settings.service';
 import { PoolHolding, PoolStats, TrackedWallet, WINDOW_MINUTES, Window } from './models';
 import { getJson } from './http';
 import { PoolSummary } from './poolcheck';
@@ -16,6 +17,8 @@ const windows = (o: any): Record<Window, number> =>
 /** Read-only access to Meteora's public DLMM data API. */
 @Injectable({ providedIn: 'root' })
 export class MeteoraService {
+  private readonly settings = inject(SettingsService);
+
   /** All pools with open DLMM positions owned by `owner` (default: the wallet's own address). */
   async openHoldings(wallet: TrackedWallet, owner = wallet.address): Promise<PoolHolding[]> {
     const holdings: PoolHolding[] = [];
@@ -175,6 +178,8 @@ export class MeteoraService {
   }
 
   private toStats(p: any): PoolStats {
+    const listed = num(p.dynamic_fee_pct || p.pool_config?.base_fee_pct);
+    const fee = effectiveFeePct(p, !!this.settings.thresholds().feeRealized);
     return {
       tvl: num(p.tvl),
       volume: windows(p.volume),
@@ -182,8 +187,9 @@ export class MeteoraService {
       apr: num(p.apr),
       createdAt: num(p.created_at) || undefined,
       isBlacklisted: !!p.is_blacklisted,
-      lpFeePct:
-        num(p.dynamic_fee_pct || p.pool_config?.base_fee_pct) * (1 - num(p.pool_config?.protocol_fee_pct) / 100),
+      lpFeePct: fee * (1 - num(p.pool_config?.protocol_fee_pct) / 100),
+      listedFeePct: listed || undefined,
+      realizedFeePct: realizedFeePct(p),
       baseFeePct: num(p.pool_config?.base_fee_pct),
       dynamicFeePct: num(p.dynamic_fee_pct) || undefined,
       currentPrice: num(p.current_price) || undefined,
@@ -205,4 +211,28 @@ function summary(p: any): PoolSummary {
     baseFeePct: num(p.pool_config?.base_fee_pct),
     dynamicFeePct: num(p.dynamic_fee_pct) || undefined,
   };
+}
+
+/** Fee rate a pool actually earned recently: fees / volume over the last hour, else 4 hours (%), if traded enough. */
+export function realizedFeePct(p: any): number | undefined {
+  for (const w of ['1h', '4h']) {
+    const fees = num(p?.fees?.[w]);
+    const vol = num(p?.volume?.[w]);
+    if (vol > 1000 && fees > 0) return (fees / vol) * 100;
+  }
+  return undefined;
+}
+
+/** Highest fee rate used in estimates (Meteora's maximum). */
+export const MAX_FEE_PCT = 10;
+
+/**
+ * The fee rate fee estimates use, before the protocol's cut (%). Off (the old way): Meteora's
+ * "current fee" field, else the base fee. On: the higher of the base fee and the realised rate
+ * (at most 10%); the "current fee" field is ignored, as it's often below the base fee it includes.
+ */
+export function effectiveFeePct(p: any, realized: boolean): number {
+  const base = num(p?.pool_config?.base_fee_pct);
+  if (!realized) return num(p?.dynamic_fee_pct || base);
+  return Math.min(MAX_FEE_PCT, Math.max(base, realizedFeePct(p) ?? 0)) || num(p?.dynamic_fee_pct);
 }

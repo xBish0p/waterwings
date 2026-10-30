@@ -70,6 +70,12 @@ export interface Thresholds {
    * drift, with the price trend.
    */
   horizonAlerts: number;
+  /**
+   * Fee rate for fee estimates (TP, expected result, fee income): 0 = Meteora's "current fee" field
+   * (often below the pool's base fee), 1 = the higher of the base fee and what the pool actually
+   * earned recently (fees / volume, last hour, else 4 hours, at most 10%). Off until backtested.
+   */
+  feeRealized: number;
   /** Close alarm: siren repeated until acknowledged, sticky notification, flashing tab, ringed card (1 = on). */
   closeAlarm: number;
   /** Quiet hours for the Close alarm's sounds and sticky notification, local hour 0-23 (-1 = off). */
@@ -144,6 +150,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   quietFromHour: -1,
   quietToHour: -1,
   horizonAlerts: 1,
+  feeRealized: 0,
   stRenewDay: 1,
   rerangeMarginPct: 2,
   rugScoreClose: 60,
@@ -209,6 +216,9 @@ export interface PoolStats {
   /** Pool's base swap fee %, and the current dynamic fee % (base plus volatility) when known. */
   baseFeePct?: number;
   dynamicFeePct?: number;
+  /** Meteora's "current fee" field (else the base fee), and the fee rate actually earned recently (fees / volume), % before the protocol's cut. */
+  listedFeePct?: number;
+  realizedFeePct?: number;
   /** When the pool was created, epoch ms (when known). */
   createdAt?: number;
   /** Price of token X in token Y at the active bin, and the amounts of each the pool holds (UI units). */

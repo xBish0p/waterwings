@@ -139,6 +139,11 @@ export class App {
     const span = this.usageSpan();
     return span >= 60 ? `${n}` : `${Math.round((n * 60) / span)}`;
   }
+  /** No real fee edge at this size and range: the plan's expected result is ≤ 0, or its TP is under 0.5%. */
+  protected noFeeEdge(sd: SidedPlan, pt?: PeakTp): boolean {
+    return sd.expectedPnlSol <= 0 || (pt !== undefined && pt.tpGainPct < 0.5);
+  }
+
   protected gmgnUsage(): string {
     const c = this.gmgnService.client;
     const off = [...c.unavailable.values()];
@@ -678,6 +683,7 @@ export class App {
     { key: 'closeAlarm', label: 'Close alarm: siren every 30 s until acknowledged, sticky notification, flashing tab', unit: '1 = on, 0 = off' },
     { key: 'quietFromHour', label: 'Quiet hours for the Close alarm sound: from', unit: 'hour 0-23 (-1 = off)' },
     { key: 'quietToHour', label: '...to', unit: 'hour 0-23' },
+    { key: 'feeRealized', label: 'Fee estimates use what the pool actually earned (fees ÷ volume, last hour), never below its base fee', unit: '1 = on, 0 = Meteora current-fee field' },
     { key: 'horizonAlerts', label: 'Judge volume on a sliding horizon: live alerts and card verdicts (candles grow with time held, vs each pool’s own normal)', unit: '1 = on, 0 = old fixed windows' },
     { key: 'volumeFadeClosePct', label: 'Close when recent volume pace is below the 4h pace by', unit: '%' },
     { key: 'volumeFadeWatchPct', label: 'Watch when it is below by', unit: '%' },
@@ -715,7 +721,7 @@ export class App {
   protected readonly thresholdGroups = (() => {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
       { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin'], open: true },
-      { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct'] },
+      { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct', 'feeRealized'] },
       { title: 'Exit: SL and sell-offs', keys: ['slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
     ];

@@ -1164,8 +1164,15 @@
                   }
                 }
                 <p><span class="text-muted-foreground">For HawkFi:</span> {{ sol(sd.depositSol) }} over {{ sd.bins }} bins below price, {{ checkShape }}.
-                  @if (cr.peak; as pt) { TP +{{ pt.tpGainPct | number: '1.1-1' }}% (≈ +{{ sol(pt.tpGainSol) }}, {{ usd(pt.tpGainSol * cr.solUsd) }}), cautious +{{ pt.medianGainPct | number: '1.1-1' }}%. }
-                  SL {{ sd.slPct | number: '1.1-1' }}% (≈ {{ sol((sd.depositSol * sd.slPct) / 100) }}).</p>
+                  @if (noFeeEdge(sd, cr.peak)) {
+                    <!-- A tiny TP next to a deep SL isn't a plan: say there's no edge, and what fits better. -->
+                    <span class="text-watch">No fee edge at this size and range: expected {{ sd.expectedPnlSol >= 0 ? '+' : '' }}{{ (sd.expectedPnlSol / sd.depositSol) * 100 | number: '1.1-1' }}% over {{ mins(sd.horizonMin) }} (fees +{{ sol(sd.feesSol) }} vs price {{ sol(-sd.ilSol) }}).</span>
+                    @if (cr.ranges?.quick; as rq) { Narrower fits a short hold better: {{ rq.bins }} bins ({{ -rq.dropPct | number: '1.0-0' }}%) for 20 min. }
+                    @if (cr.peak; as pt) { <span class="text-muted-foreground">(Best reasonable gain within ~{{ pt.windowMin }} min: +{{ pt.tpGainPct | number: '1.1-1' }}%.)</span> }
+                  } @else if (cr.peak; as pt) {
+                    TP +{{ pt.tpGainPct | number: '1.1-1' }}% within ~{{ pt.windowMin }} min (≈ +{{ sol(pt.tpGainSol) }}, {{ usd(pt.tpGainSol * cr.solUsd) }}), cautious +{{ pt.medianGainPct | number: '1.1-1' }}%.
+                  }
+                  SL {{ sd.slPct | number: '1.1-1' }}% (≈ {{ sol((sd.depositSol * sd.slPct) / 100) }}) for the {{ mins(cr.ranges?.holdMin ?? sd.horizonMin) }} range.</p>
                 <p>Range covers a <span class="font-mono">{{ sd.rangeDropPct | number: '1.1-1' }}%</span> drop · your share of those bins <span class="font-mono">{{ sd.avgSharePct | number: '1.1-1' }}%</span> · in range about {{ mins(sd.minutesInRange) }} of the next {{ mins(sd.horizonMin) }}.</p>
                 <p>Projected: fees <span class="font-mono">+{{ sol(sd.feesSol) }}</span>, SOL swapped into the token below cost <span class="font-mono">{{ sol(-sd.ilSol) }}</span>, expected <span class="font-mono">{{ sd.expectedPnlSol >= 0 ? '+' : '' }}{{ sol(sd.expectedPnlSol) }}</span> ({{ usd(sd.expectedPnlSol * cr.solUsd) }}).</p>
                 <p class="text-xs text-muted-foreground">

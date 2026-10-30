@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { MeteoraService } from './meteora.service';
+import { MeteoraService, effectiveFeePct, realizedFeePct } from './meteora.service';
 
 const pool = (address: string, tvl: number) => ({ address, tvl, volume: {}, fee_tvl_ratio: {}, pool_config: { base_fee_pct: 1 } });
 
@@ -52,5 +52,22 @@ describe('MeteoraService batching', () => {
     expect(opened.openedAt).toBe(100);
     expect(last).toBe(200);
     expect(calls.length).toBe(1);
+  });
+});
+
+describe('fee rate for estimates', () => {
+  // A pool whose "current fee" field (0.3%) is below its 1% base fee, earning about 1.1% of volume.
+  const p = { dynamic_fee_pct: 0.3, pool_config: { base_fee_pct: 1 }, fees: { '1h': 286, '4h': 2715 }, volume: { '1h': 26940, '4h': 140000 } };
+
+  it('off: the current-fee field, as before', () => {
+    expect(effectiveFeePct(p, false)).toBe(0.3);
+  });
+
+  it('on: the higher of the base fee and what the pool earned in the last hour (else 4h), at most 10%', () => {
+    expect(realizedFeePct(p)).toBeCloseTo(1.06, 2);
+    expect(effectiveFeePct(p, true)).toBeCloseTo(1.06, 2);
+    expect(effectiveFeePct({ ...p, fees: { '1h': 10 } }, true)).toBe(1);
+    expect(effectiveFeePct({ ...p, fees: { '4h': 2715 }, volume: { '1h': 500, '4h': 140000 } }, true)).toBeCloseTo(1.94, 2);
+    expect(effectiveFeePct({ ...p, fees: { '1h': 9000 } }, true)).toBe(10);
   });
 });
