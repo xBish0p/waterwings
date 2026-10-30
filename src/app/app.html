@@ -80,7 +80,7 @@
                 @case ('failed') { <span class="shrink-0 text-xs text-watch" [title]="ln.note ?? ''">{{ ln.note && ln.note.includes('No Meteora') ? 'no pool' : 'check failed' }}</span> }
                 @default { <span class="shrink-0 text-xs text-muted-foreground" title="Not checked: it came in while the app was closed or reloading">not checked</span> }
               }
-              <span class="w-12 shrink-0 text-right text-xs text-muted-foreground">{{ age(ln.alert.t) }}</span>
+              <span class="shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground" [title]="age(ln.alert.t) + ' ago'">{{ shortAge(ln.alert.t) }}</span>
               @if (ln.state === 'failed' || ln.state === 'unchecked') { <button hlmBtn variant="ghost" size="xs" type="button" (click)="checkAlertNow(ln.alert.id)" title="Check it now (as your own check)">Check</button> }
             </li>
           }
@@ -109,7 +109,7 @@
       @if (feedRows().length) {
         <!-- About 20 rows, then the list scrolls inside the card; a fade shows there is more. -->
         <div class="relative">
-        <ul #checksList class="flex max-h-[64rem] flex-col overflow-y-auto overscroll-contain px-2" (scroll)="checksAtEnd.set(checksList.scrollTop + checksList.clientHeight >= checksList.scrollHeight - 4)">
+        <ul #checksList class="@container flex max-h-[64rem] flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-2" (scroll)="checksAtEnd.set(checksList.scrollTop + checksList.clientHeight >= checksList.scrollHeight - 4)">
           @for (r of feedRows(); track r.latest.id) {
             @let p = r.latest;
             @let mark = markOf(p.verdict, p.id, p.plan?.depositSol, 240);
@@ -120,7 +120,8 @@
             @let opened = isOpenCall(p);
             <!-- An Open call gets the green Open colour, and pulses for its first two minutes. -->
             <li class="group flex flex-col gap-1 rounded-md border-l-2 border-l-transparent px-2 py-1.5 text-sm hover:bg-muted/50 focus-within:bg-muted/50" [class.border-l-hold]="opened" [class.bg-hold-bg]="opened" [class.ring-1]="opened && clock() - p.t < 120_000" [class.ring-hold]="opened && clock() - p.t < 120_000" [class.animate-pulse]="opened && clock() - p.t < 120_000">
-              <span class="flex items-center gap-1.5">
+              <!-- In a narrow card (under 24rem) the row actions get their own line, always shown, so nothing is clipped. -->
+              <span class="flex items-center gap-1.5 @max-[24rem]:flex-wrap">
                 <!-- Where the check came from: a Ting volume alert, an LP Army call, or run by hand. -->
                 @if (p.plan?.source === 'ting') { <span class="w-4 shrink-0 text-center text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> } @else if (p.plan?.source === 'smartlp') { <span class="w-4 shrink-0 text-center text-xs" [title]="'From a Smart LP alert' + (p.plan?.smart ? ': ' + smartLine(p.plan!.smart!) : '')">🧠</span> } @else { <span class="w-4 shrink-0 text-center text-xs text-muted-foreground" title="Checked by hand">↻</span> }
                 @let fs = foldedSources(p.id);
@@ -146,9 +147,9 @@
                 <!-- Actions show on hover or keyboard focus (always on touch screens); a pinned star stays visible.
                      The market cap at check time shares their slot and gives way to them. -->
                 @let mc = p.plan?.mcap ?? (rt && !rt.earlier ? ts?.fields?.mcapUsd : undefined);
-                <span class="grid shrink-0 items-center justify-items-end">
-                @if (mc) { <span class="whitespace-nowrap font-mono text-[11px] text-muted-foreground transition-opacity [grid-area:1/1] group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:hidden" title="Market cap when this check ran">MC {{ usdShort(mc) }}</span> }
-                <span class="flex items-center opacity-0 transition-opacity [grid-area:1/1] group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+                <span class="grid shrink-0 items-center justify-items-end @max-[24rem]:order-last @max-[24rem]:basis-full">
+                @if (mc) { <span class="whitespace-nowrap font-mono text-[11px] text-muted-foreground transition-opacity @max-[24rem]:hidden [grid-area:1/1] group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:hidden" title="Market cap when this check ran">MC {{ usdShort(mc) }}</span> }
+                <span class="flex items-center opacity-0 transition-opacity [grid-area:1/1] group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 @max-[24rem]:opacity-100">
                   <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="togglePin(r.latest.pool)" [attr.aria-pressed]="r.pinned" [attr.aria-label]="r.pinned ? 'Unpin ' + p.symbol : 'Pin ' + p.symbol" [class.hidden]="r.pinned" title="Pin this pool (filled star, kept under Pinned)">☆</button>
                   @if (p.mint) { <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + p.symbol + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /></a> }
                   <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="recheckRow(r)" [disabled]="checkBusy()" [attr.aria-label]="'Re-check ' + p.symbol" title="Re-check now (opens the Pool check panel)">↻</button>
@@ -157,7 +158,7 @@
                 </span>
                 </span>
                 @if (r.pinned) { <button hlmBtn variant="ghost" size="icon-xs" type="button" class="text-watch" (click)="togglePin(r.latest.pool)" aria-pressed="true" [attr.aria-label]="'Unpin ' + p.symbol">★</button> }
-                @if (checkingPool() === p.pool) { <span class="flex shrink-0 items-center gap-1 text-xs text-hold"><hlm-spinner aria-label="Checking" />checking</span> } @else { <span class="w-14 whitespace-nowrap text-right text-xs text-muted-foreground">{{ age(p.t) }}</span> }
+                @if (checkingPool() === p.pool) { <span class="flex shrink-0 items-center gap-1 text-xs text-hold"><hlm-spinner aria-label="Checking" />checking</span> } @else { <span class="shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground" [title]="age(p.t) + ' ago'">{{ shortAge(p.t) }}</span> }
                 <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="toggleTimeline(p.id)" [attr.aria-expanded]="timelineOpen().has(p.id)" [attr.aria-label]="'Timeline of alerts and checks for ' + p.symbol" title="Every alert and check for this pool">{{ timelineOpen().has(p.id) ? '⌃' : '⌄' }}</button>
               </span>
               <!-- Notes on their own line, so the name and calls above are never covered. -->

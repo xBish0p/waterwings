@@ -1906,6 +1906,11 @@ export class App {
   });
   protected readonly savedResult = savedResult;
   protected readonly when = (t: number) => new Date(t).toLocaleString();
+  /** "40m", "19h", "3d": one short word, so it never wraps in narrow rows (the full age is in its title). */
+  protected shortAge(ms: number): string {
+    const m = Math.max(0, Math.floor((this.clock() - ms) / 60_000));
+    return m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
+  }
   protected readonly clockTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   /** The card's pool age (Meteora's pool creation time), refreshed with the clock. */
   protected poolAgeOf(a: Assessment): { min: number; isNew: boolean } | undefined {
