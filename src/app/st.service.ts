@@ -57,7 +57,7 @@ export class StService {
    * Holder data for a token. Fetches only when the last data is too old for this reason and the
    * budget allows; otherwise returns the last data (or why there is none). One request per token at a time.
    */
-  fetch(mint: string, reason: StReason, now = Date.now()): Promise<StResult> {
+  fetch(mint: string, reason: StReason, now = Date.now(), urgent = false): Promise<StResult> {
     const pending = this.inFlight.get(mint);
     if (pending) return pending;
     const prev = this.last.get(mint);
@@ -66,7 +66,7 @@ export class StService {
     this.roll();
     const g = this.gate();
     if (!g.ok) return Promise.resolve(prev ?? { ok: false, message: g.message, paused: true });
-    const p = this.request(mint, now).finally(() => this.inFlight.delete(mint));
+    const p = this.request(mint, now, urgent).finally(() => this.inFlight.delete(mint));
     this.inFlight.set(mint, p);
     return p.then((r) => (r.ok ? r : (prev ?? r)));
   }
@@ -77,26 +77,45 @@ export class StService {
 
   /** Least time between two Solana Tracker requests (its free plan allows one a second). */
   gapMs = 1100;
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly waiting: { urgent: boolean; go: () => void }[] = [];
+  private sending = false;
   private lastSent = 0;
 
-  /** One request at a time, spaced `gapMs` apart: two at once would be refused (429). */
-  private spaced<T>(send: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(async () => {
-      const wait = this.lastSent + this.gapMs - Date.now();
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      this.lastSent = Date.now();
-      return send();
+  /**
+   * One request at a time, spaced `gapMs` apart: two at once would be refused (429). Urgent ones
+   * (a check you started) go ahead of the others waiting.
+   */
+  private spaced<T>(send: () => Promise<T>, urgent = false): Promise<T> {
+    return new Promise<T>((ok, fail) => {
+      const go = () => {
+        const wait = Math.max(0, this.lastSent + this.gapMs - Date.now());
+        setTimeout(() => {
+          this.lastSent = Date.now();
+          send()
+            .then(ok, fail)
+            .finally(() => {
+              this.sending = false;
+              this.next();
+            });
+        }, wait);
+      };
+      const at = urgent ? this.waiting.findIndex((w) => !w.urgent) : -1;
+      this.waiting.splice(at < 0 ? this.waiting.length : at, 0, { urgent, go });
+      this.next();
     });
-    this.queue = run.catch(() => undefined);
-    return run;
   }
 
-  private async request(mint: string, now: number): Promise<StResult> {
+  private next(): void {
+    if (this.sending || !this.waiting.length) return;
+    this.sending = true;
+    this.waiting.shift()!.go();
+  }
+
+  private async request(mint: string, now: number, urgent = false): Promise<StResult> {
     const headers = { 'x-api-key': this.settings.keys().solanaTracker };
     const [token, bundlers] = await Promise.allSettled([
-      this.spaced(() => getJson<any>(`https://data.solanatracker.io/tokens/${mint}`, headers)),
-      this.spaced(() => getJson<any>(`https://data.solanatracker.io/tokens/${mint}/bundlers`, headers)),
+      this.spaced(() => getJson<any>(`https://data.solanatracker.io/tokens/${mint}`, headers), urgent),
+      this.spaced(() => getJson<any>(`https://data.solanatracker.io/tokens/${mint}/bundlers`, headers), urgent),
     ]);
     const rejected = [token, bundlers].filter((r): r is PromiseRejectedResult => r.status === 'rejected');
     const stop = rejected.map((r) => stStopError(r.reason)).find((s) => !!s);

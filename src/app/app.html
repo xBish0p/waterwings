@@ -30,6 +30,10 @@
     <section hlmCard class="gap-3 py-4">
       <div class="flex items-center justify-between px-4">
         <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Ting alerts</h2>
+        <!-- Background checks from alerts: running, waiting their turn (yours go first), waiting to retry. -->
+        @if (tingPending().size || bgWaiting() || bgRetrying()) {
+          <span class="text-xs text-muted-foreground" title="Checks started by alerts. A check you start goes ahead of these.">checks: {{ tingPending().size }} running · {{ bgWaiting() }} waiting · {{ bgRetrying() }} retrying</span>
+        }
         <span class="flex items-center gap-2 text-xs text-muted-foreground">
           {{ tingState() }}
           @if (ting.status().state !== 'unavailable') {
@@ -833,7 +837,11 @@
         </div>
         <button hlmBtn type="button" (click)="poolCheck()" [disabled]="checkBusy() || !checkInput.trim()">{{ checkBusy() ? 'Checking…' : 'Check pool' }}</button>
       </div>
-      <p class="px-4 text-xs text-muted-foreground">SOL-sided below the price. Each check is logged and scored later under Track record.</p>
+      @if (checkBusy()) {
+        <p class="flex items-center gap-1.5 px-4 text-xs text-muted-foreground"><hlm-spinner aria-label="Checking" />Checking {{ checkingName() || 'your address' }}. Yours goes ahead of background alert checks.</p>
+      } @else {
+        <p class="px-4 text-xs text-muted-foreground">SOL-sided below the price. Each check is logged and scored later under Track record.</p>
+      }
       @if (checkMessage()) { <p class="px-4 text-sm text-close">{{ checkMessage() }}</p> }
       @if (checkChoices().length) {
         <div class="flex flex-col gap-1 px-4">

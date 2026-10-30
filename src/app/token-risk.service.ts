@@ -189,8 +189,8 @@ export class TokenRiskService {
   }
 
   /** Solana Tracker holder data for a token, fetched only if it's due for this reason (else the last data). */
-  stFor(mint: string, reason: StReason): Promise<StResult> {
-    return this.st.fetch(mint, reason);
+  stFor(mint: string, reason: StReason, urgent = false): Promise<StResult> {
+    return this.st.fetch(mint, reason, Date.now(), urgent);
   }
 
   /** A token's risk with Solana Tracker merged in (percentages: the higher wins), or why it's missing. */

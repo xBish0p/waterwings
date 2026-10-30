@@ -129,4 +129,22 @@ describe('StService', () => {
     expect(times.length).toBe(2);
     expect(times[1] - times[0]).toBeGreaterThanOrEqual(45);
   });
+
+  it('a check you started goes ahead of background requests waiting their turn', async () => {
+    svc.gapMs = 20;
+    const order: string[] = [];
+    (window.fetch as jasmine.Spy).and.callFake((async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/journal/st-usage')) return new Response('{}', { status: 200 });
+      order.push(url.split('/tokens/')[1]);
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch);
+    const now = Date.now();
+    const bg = [svc.fetch('B1', 'check', now), svc.fetch('B2', 'check', now)];
+    const mine = svc.fetch('U', 'check', now, true);
+    await Promise.all([...bg, mine]);
+    // B1's first request was already going; then both of yours, then the rest.
+    expect(order.slice(0, 3)).toEqual(['B1', 'U', 'U/bundlers']);
+    expect(order.length).toBe(6);
+  });
 });

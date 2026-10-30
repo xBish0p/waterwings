@@ -1091,15 +1091,16 @@ export class App {
       return;
     }
     this.checkBusy.set(true);
+    this.checkingName.set('');
     try {
       const detail = await this.meteora.poolDetail(input);
       if (detail) {
-        await this.runCheck(detail.summary);
+        await this.userCheck(detail.summary);
         return;
       }
       const pools = await this.meteora.poolsForToken(input);
       if (!pools.length) this.checkMessage.set('No Meteora DLMM pool found for that address.');
-      else if (pools.length === 1) await this.runCheck(pools[0]);
+      else if (pools.length === 1) await this.userCheck(pools[0]);
       else this.checkChoices.set(pools);
     } catch (e: any) {
       this.checkMessage.set(e?.message ?? String(e));
@@ -1112,11 +1113,40 @@ export class App {
     this.checkChoices.set([]);
     this.checkBusy.set(true);
     try {
-      await this.runCheck(p);
+      await this.userCheck(p);
     } catch (e: any) {
       this.checkMessage.set(e?.message ?? String(e));
     } finally {
       this.checkBusy.set(false);
+    }
+  }
+
+  /** Checks you start (typed, pasted, picked or re-checked) running now, start to finish. */
+  protected readonly userChecks = signal(0);
+  /** The pool your running check is for, shown while it runs. */
+  protected readonly checkingName = signal('');
+
+  /**
+   * A check you started: shown in the Pool check panel, ahead of background (Ting / Smart LP) checks
+   * in the API queues, and background checks wait for it. An alert about the same pool that comes in
+   * meanwhile (or is waiting) shares this result instead of checking again.
+   */
+  private async userCheck(p: PoolSummary): Promise<EntryVerdict> {
+    this.userChecks.update((n) => n + 1);
+    this.checkingName.set(`${p.tokenX}-${p.tokenY}`);
+    try {
+      const mint = this.tokenMint(p);
+      const held = this.heldMint(mint);
+      let verdict: Promise<EntryVerdict> | undefined;
+      const shared = this.tingDedupe.run([p.address, ...(mint ? [mint] : [])], Date.now(), () => {
+        verdict = this.runCheck(p);
+        return verdict.then((v) => ({ pool: p.address, symbol: `${p.tokenX}-${p.tokenY}`, call: v.call, held }));
+      });
+      shared.result.catch(() => undefined);
+      // A background check of this pool is already running: yours runs anyway and shows here (cached data).
+      return await (verdict ?? this.runCheck(p));
+    } finally {
+      this.userChecks.update((n) => n - 1);
     }
   }
 
@@ -1355,7 +1385,7 @@ export class App {
     }
     // Solana Tracker holder data (credits): only when the check isn't Skip on both calls, reused for 30 min.
     if (this.st.enabled && mints[0] && risks[0] && !(calls.quick.call === 'Skip' && calls.hold.call === 'Skip')) {
-      risks[0] = this.tokenRisk.withSt(risks[0], await this.tokenRisk.stFor(mints[0], 'check'));
+      risks[0] = this.tokenRisk.withSt(risks[0], await this.tokenRisk.stFor(mints[0], 'check', !opts.silent));
       a = assessWith(risks);
       calls = callsFor(a);
     }
@@ -1367,9 +1397,11 @@ export class App {
       if (calls.quick.call === 'Skip' && calls.hold.call === 'Skip') {
         this.tokenRisk.cancelGmgn(checkTag);
       } else {
-        const g = await this.tokenRisk.gmgnFor(mints[0], { priority: GMGN_OPEN, tag: checkTag });
+        // Your checks ahead of background ones in GMGN's queue (held positions stay first).
+        const gmgnPriority = opts.silent ? GMGN_REST : GMGN_OPEN;
+        const g = await this.tokenRisk.gmgnFor(mints[0], { priority: gmgnPriority, tag: checkTag });
         // With GMGN: watch the creator wallet (free, RPC) and look up KOL holders (one top-holders call).
-        if (g.ok) await Promise.all([this.holders.watchDev(mints[0], g.stats.creator, now), this.holders.loadKols(mints[0], { priority: GMGN_OPEN, tag: checkTag })]);
+        if (g.ok) await Promise.all([this.holders.watchDev(mints[0], g.stats.creator, now), this.holders.loadKols(mints[0], { priority: gmgnPriority, tag: checkTag })]);
         risks[0] = { ...this.tokenRisk.withGmgn(risks[0], g), groupExits: this.holders.exits(mints[0], now), freshKols: this.holders.freshKols(mints[0], now) };
         gmgn = g.ok ? { state: 'ok', message: g.errors.length ? g.errors.join(' · ') : undefined } : { state: 'missing', message: g.message };
         a = assessWith(risks);
@@ -1432,20 +1464,22 @@ export class App {
   }
 
   /** Every 30s: once GMGN isn't paused, redo the waiting checks (shown if it's the open one, logged either way). */
+  private gmgnRetryBusy = false;
+
   private async gmgnRetryTick(): Promise<void> {
     const now = Date.now();
-    if (!this.gmgnRetries.size || now < this.gmgnService.client.coolingDownUntil || this.checkBusy()) return;
+    if (!this.gmgnRetries.size || now < this.gmgnService.client.coolingDownUntil || this.checkBusy() || this.userChecks() > 0 || this.gmgnRetryBusy) return;
     for (const [pool, r] of [...this.gmgnRetries]) {
       this.gmgnRetries.delete(pool);
       if (now - r.at > 30 * 60_000) continue;
       const shown = this.checkResult()?.a.holding.poolAddress === pool;
       try {
-        this.checkBusy.set(true);
+        this.gmgnRetryBusy = true;
         await this.runCheck(r.p, { ...r.opts, silent: !shown, gmgnRetry: true });
       } catch {
         // Next round.
       } finally {
-        this.checkBusy.set(false);
+        this.gmgnRetryBusy = false;
       }
       const again = this.gmgnRetries.get(pool);
       if (again) again.tries = r.tries + 1;
@@ -1489,6 +1523,7 @@ export class App {
       await this.newAlerts(s.alerts, this.tingSeenKey);
       // Smart LP topic alerts: the same auto-check, tagged Smart LP (their ids are kept apart).
       if (s.smartLp?.enabled !== false) await this.newAlerts(s.smartLp?.alerts ?? [], this.smartSeenKey);
+      this.bgRetrying.set(this.tingRetries.size + this.gmgnRetries.size);
       // Alerts whose token had no Meteora pool yet: look again when due (one per tick).
       const now = Date.now();
       const due = [...this.tingRetries.values()].filter((r) => r.at <= now).sort((a, b) => a.at - b.at)[0];
@@ -1525,15 +1560,27 @@ export class App {
     if (!this.backfilled.has(seenKey)) {
       this.backfilled.add(seenKey);
       const ids = new Set(backfillIds(alerts.filter((a) => a.id <= seen), this.tingResults(), Date.now()));
-      for (const alert of alerts.filter((a) => ids.has(a.id)).sort((a, b) => b.id - a.id)) await this.handleTingAlert(alert);
+      const missed = alerts.filter((a) => ids.has(a.id)).sort((a, b) => b.id - a.id);
+      this.bgWaiting.update((n) => n + missed.length);
+      for (const alert of missed) {
+        this.bgWaiting.update((n) => n - 1);
+        await this.handleTingAlert(alert);
+      }
     }
-    for (const alert of alerts.filter((a) => a.id > seen).sort((a, b) => a.id - b.id)) {
+    const fresh = alerts.filter((a) => a.id > seen).sort((a, b) => a.id - b.id);
+    this.bgWaiting.update((n) => n + fresh.length);
+    for (const alert of fresh) {
+      this.bgWaiting.update((n) => n - 1);
       await this.handleTingAlert(alert);
       try {
         localStorage.setItem(seenKey, String(alert.id));
       } catch {}
     }
   }
+
+  /** Background checks: alerts waiting their turn, and alerts or checks waiting to retry. */
+  protected readonly bgWaiting = signal(0);
+  protected readonly bgRetrying = signal(0);
 
   /** One Pool check per pool or token at a time; later alerts share its result (ting-queue.ts). */
   private readonly tingDedupe = new TingDedupe();
@@ -1600,22 +1647,13 @@ export class App {
     const key = target.address;
     const mint = this.tokenMint(target);
     const held = this.heldMint(mint);
-    // Same as a manual Pool check: fill the form and show the result in the Pool check panel.
-    // A check you're running by hand finishes first (at most 90 s).
-    for (let waited = 0; this.checkBusy() && waited < TING_CHECK_TIMEOUT_MS; waited += 500) await new Promise((r) => setTimeout(r, 500));
-    this.checkInput = target.address;
-    this.checkMessage.set('');
-    this.checkChoices.set([]);
-    this.checkBusy.set(true);
-    let v: EntryVerdict;
-    try {
-      v =
-        alert.source === 'smartlp'
-          ? await this.runCheck(target, { source: 'smartlp', smart: smartSummary(alert.smart) })
-          : await this.runCheck(target, { source: 'ting', ting: alert.fields ? { fields: alert.fields, fee: alert.fee, call: tingName(alert.text).call } : undefined });
-    } finally {
-      this.checkBusy.set(false);
-    }
+    // A background check: it waits while a check you started is running, never touches the Pool
+    // check panel (it shows in Recent checks and the alerts list), and queues behind your checks.
+    while (this.userChecks() > 0 || this.checkBusy()) await new Promise((r) => setTimeout(r, 500));
+    const v =
+      alert.source === 'smartlp'
+        ? await this.runCheck(target, { silent: true, source: 'smartlp', smart: smartSummary(alert.smart) })
+        : await this.runCheck(target, { silent: true, source: 'ting', ting: alert.fields ? { fields: alert.fields, fee: alert.fee, call: tingName(alert.text).call } : undefined });
     if (v.call === 'Go') {
       const from = alert.source === 'smartlp' ? 'Smart LP' : 'Ting';
       this.notify(`ting:${key}`, 'returning', `${from}: ${target.tokenX}-${target.tokenY} looks like an Open`, `${v.reasons[0] ?? ''}${held ? ' (you already hold this token)' : ''}`, 'ting');
