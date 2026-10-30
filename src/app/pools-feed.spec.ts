@@ -1,0 +1,73 @@
+import { FeedAlert, FeedResult, foldAlerts, keepRow, nowOrder, timeline, timelineSummary } from './pools-feed';
+
+const MIN = 60_000;
+const T = 1_800_000_000_000;
+const alert = (id: number, t: number, source: FeedAlert['source'] = 'ting'): FeedAlert => ({ id, t, source, name: `A${id}` });
+
+describe('Pools card folding', () => {
+  const checks = [
+    { id: 'c1', t: T + 1 * MIN, pool: 'P1', mint: 'M1' },
+    { id: 'c2', t: T + 30 * MIN, pool: 'P1', mint: 'M1' },
+    { id: 'c3', t: T + 2 * MIN, pool: 'P2', mint: 'M2' },
+  ];
+
+  it('folds an alert into the check it started, and a shared alert into the check it reused', () => {
+    const results = new Map<number, FeedResult>([
+      [1, { pool: 'P1', call: 'Caution' }],
+      // Came in later, shared the check that started at T.
+      [2, { pool: 'P1', call: 'Caution', sharedFrom: T }],
+      [3, { pool: 'P1', call: 'Skip' }],
+    ]);
+    const { byCheck, pending } = foldAlerts(checks, [alert(1, T), alert(2, T + 5 * MIN, 'call'), alert(3, T + 29 * MIN, 'smartlp')], results, new Set(), new Set());
+    expect(byCheck.get('c1')!.map((a) => [a.id, a.shared])).toEqual([[1, false], [2, true]]);
+    expect(byCheck.get('c2')!.map((a) => a.id)).toEqual([3]);
+    expect(byCheck.get('c3')).toBeUndefined();
+    expect(pending).toEqual([]);
+  });
+
+  it('lists alerts without a check as pending: running, waiting, retrying, failed, never checked', () => {
+    const results = new Map<number, FeedResult>([
+      [11, { pending: true }],
+      [13, { noPool: { tries: 1, retryAt: T + 10 * MIN } }],
+      [14, { noPool: { tries: 4 }, note: 'No Meteora DLMM pool for this token (looked for 20 minutes).' }],
+      [15, { note: "Couldn't check this alert: timeout" }],
+    ]);
+    const as = [alert(10, T), alert(11, T + 1), alert(12, T + 2), alert(13, T + 3), alert(14, T + 4), alert(15, T + 5), alert(16, T + 6)];
+    const { pending } = foldAlerts(checks, as, results, new Set([10]), new Set([12]));
+    const state = new Map(pending.map((l) => [l.alert.id, l.state]));
+    expect([...state]).toEqual([[10, 'running'], [11, 'running'], [12, 'waiting'], [13, 'retrying'], [14, 'failed'], [15, 'failed'], [16, 'unchecked']]);
+    expect(pending.find((l) => l.alert.id === 13)!.retryAt).toBe(T + 10 * MIN);
+    // The Now strip: running first, then waiting, retrying, failed, never checked.
+    expect(nowOrder(pending).map((l) => l.state)).toEqual(['running', 'running', 'waiting', 'retrying', 'failed', 'failed', 'unchecked']);
+  });
+
+  it('a checked alert whose check is no longer listed is not shown as pending', () => {
+    const { byCheck, pending } = foldAlerts([], [alert(1, T)], new Map([[1, { pool: 'P9', call: 'Go' }]]), new Set(), new Set());
+    expect(byCheck.size).toBe(0);
+    expect(pending).toEqual([]);
+  });
+
+  it('keeps one row per check: an Open is never merged away, and the filters pick rows', () => {
+    const rows = [
+      { source: 'ting' as const, folded: 3, open: false, pinned: false },
+      { source: undefined, folded: 0, open: true, pinned: false },
+      { source: undefined, folded: 1, open: false, pinned: true },
+      { source: 'smartlp' as const, folded: 1, open: true, pinned: false },
+    ];
+    expect(rows.filter((r) => keepRow(r, 'all')).length).toBe(4);
+    expect(rows.filter((r) => keepRow(r, 'opens')).length).toBe(2);
+    expect(rows.filter((r) => keepRow(r, 'mine')).length).toBe(2);
+    // A hand check that an alert reused counts as an alert row too.
+    expect(rows.filter((r) => keepRow(r, 'alerts')).length).toBe(3);
+    expect(rows.filter((r) => keepRow(r, 'pinned')).length).toBe(1);
+  });
+
+  it('shows the whole timeline of a pool or token, with counts and how the call moved', () => {
+    const results = new Map<number, FeedResult>([[1, { pool: 'P1', call: 'Caution' }], [2, { note: 'failed' }]]);
+    const tokens = new Map([[1, ['P1']], [2, ['M1']], [3, ['M9']]]);
+    const items = timeline('P1', 'M1', checks, [alert(1, T), alert(2, T + 40 * MIN), alert(3, T + 41 * MIN)], results, tokens);
+    expect(items.map((i) => (i.kind === 'alert' ? `a${i.alert.id}` : i.check.id))).toEqual(['a2', 'c2', 'c1', 'a1']);
+    const calls: Record<string, string> = { c1: 'Wait', c2: 'Skip' };
+    expect(timelineSummary(items, (id) => calls[id])).toBe('2 alerts · 2 checks · Wait → Skip');
+  });
+});

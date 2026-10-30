@@ -1,0 +1,138 @@
+/**
+ * The Pools card: one row per Pool check, with the alerts that started it (or reused its result)
+ * folded into it, and alerts without a check yet as pending lines (running, waiting, retrying,
+ * failed, or never checked). Pure, so the folding can be tested without the app.
+ */
+
+export type AlertSource = 'ting' | 'call' | 'smartlp';
+
+export interface FeedAlert {
+  id: number;
+  t: number;
+  source: AlertSource;
+  name: string;
+}
+
+/** What became of an alert (the app's TingResult, the parts used here). */
+export interface FeedResult {
+  pool?: string;
+  call?: string;
+  sharedFrom?: number;
+  pending?: boolean;
+  noPool?: { tries: number; retryAt?: number };
+  note?: string;
+}
+
+export interface FeedCheck {
+  id: string;
+  t: number;
+  pool: string;
+  mint?: string;
+}
+
+export type PendingState = 'running' | 'waiting' | 'retrying' | 'failed' | 'unchecked';
+
+export interface PendingLine {
+  alert: FeedAlert;
+  state: PendingState;
+  retryAt?: number;
+  note?: string;
+}
+
+/** An alert folded into a check: it started the check, or reused its result. */
+export interface FoldedAlert extends FeedAlert {
+  shared: boolean;
+}
+
+/** How long after an alert (or the check it reused) its check may be logged. */
+const FOLD_WINDOW_MS = 15 * 60_000;
+/** A check is logged when it finishes; it may have started a little before. */
+const FOLD_SLACK_MS = 5_000;
+
+/**
+ * Folds alerts into the checks they started or reused (the first check of that pool at or after the
+ * alert, or after the earlier check it shared), and lists the rest as pending lines.
+ * `running` and `waiting` are alert ids being checked now, or in line for a check.
+ */
+export function foldAlerts(
+  checks: FeedCheck[],
+  alerts: FeedAlert[],
+  results: Map<number, FeedResult>,
+  running: Set<number>,
+  waiting: Set<number>,
+): { byCheck: Map<string, FoldedAlert[]>; pending: PendingLine[] } {
+  const byPool = new Map<string, FeedCheck[]>();
+  for (const c of [...checks].sort((a, b) => a.t - b.t)) byPool.set(c.pool, [...(byPool.get(c.pool) ?? []), c]);
+  const byCheck = new Map<string, FoldedAlert[]>();
+  const pending: PendingLine[] = [];
+  for (const a of alerts) {
+    const r = results.get(a.id);
+    if (r?.call && r.pool) {
+      const from = r.sharedFrom ?? a.t;
+      const c = (byPool.get(r.pool) ?? []).find((x) => x.t >= from - FOLD_SLACK_MS && x.t - from <= FOLD_WINDOW_MS);
+      if (c) {
+        byCheck.set(c.id, [...(byCheck.get(c.id) ?? []), { ...a, shared: r.sharedFrom !== undefined }]);
+        continue;
+      }
+    }
+    if (running.has(a.id) || r?.pending) pending.push({ alert: a, state: 'running' });
+    else if (waiting.has(a.id)) pending.push({ alert: a, state: 'waiting' });
+    else if (r?.noPool?.retryAt) pending.push({ alert: a, state: 'retrying', retryAt: r.noPool.retryAt, note: r.note });
+    else if (r?.call && r.pool) continue; // Checked, but its check isn't in the list (removed, or older than it keeps).
+    else if (r?.noPool || r?.note) pending.push({ alert: a, state: 'failed', note: r.note });
+    else pending.push({ alert: a, state: 'unchecked' });
+  }
+  return { byCheck, pending };
+}
+
+const ORDER: Record<PendingState, number> = { running: 0, waiting: 1, retrying: 2, failed: 3, unchecked: 4 };
+
+/** Pending lines for the Now strip: running first, then waiting (oldest first), retrying, failed, never checked (newest first). */
+export function nowOrder(lines: PendingLine[]): PendingLine[] {
+  return [...lines].sort((a, b) => ORDER[a.state] - ORDER[b.state] || (a.state === 'waiting' ? a.alert.t - b.alert.t : b.alert.t - a.alert.t));
+}
+
+export type FeedFilter = 'all' | 'alerts' | 'mine' | 'opens' | 'pinned';
+
+export interface FilterableRow {
+  /** Where the check came from: an alert, or run by hand. */
+  source?: 'ting' | 'smartlp';
+  folded: number;
+  open: boolean;
+  pinned: boolean;
+}
+
+export function keepRow(r: FilterableRow, f: FeedFilter): boolean {
+  if (f === 'alerts') return !!r.source || r.folded > 0;
+  if (f === 'mine') return !r.source;
+  if (f === 'opens') return r.open;
+  if (f === 'pinned') return r.pinned;
+  return true;
+}
+
+/** One entry in a pool's timeline (the expand under a row). */
+export type TimelineItem =
+  | { kind: 'alert'; t: number; alert: FeedAlert; result?: FeedResult }
+  | { kind: 'check'; t: number; check: FeedCheck };
+
+/** Every alert and check about this pool or token, newest first. */
+export function timeline(pool: string, mint: string | undefined, checks: FeedCheck[], alerts: FeedAlert[], results: Map<number, FeedResult>, alertTokens: Map<number, string[]>): TimelineItem[] {
+  const mine = (c: FeedCheck) => c.pool === pool || (!!mint && c.mint === mint);
+  const items: TimelineItem[] = checks.filter(mine).map((check) => ({ kind: 'check', t: check.t, check }));
+  for (const a of alerts) {
+    const r = results.get(a.id);
+    const keys = alertTokens.get(a.id) ?? [];
+    if (r?.pool === pool || keys.includes(pool) || (!!mint && keys.includes(mint))) items.push({ kind: 'alert', t: a.t, alert: a, result: r });
+  }
+  return items.sort((a, b) => b.t - a.t);
+}
+
+/** "4 alerts · 4 checks · Wait → Skip": counts and how the call moved, for a timeline. */
+export function timelineSummary(items: TimelineItem[], callOf: (checkId: string) => string | undefined): string {
+  const alerts = items.filter((i) => i.kind === 'alert').length;
+  const checks = items.filter((i): i is Extract<TimelineItem, { kind: 'check' }> => i.kind === 'check');
+  const parts = [`${alerts} alert${alerts === 1 ? '' : 's'}`, `${checks.length} check${checks.length === 1 ? '' : 's'}`];
+  const calls = checks.map((c) => callOf(c.check.id)).filter((x): x is string => !!x).reverse();
+  if (calls.length > 1 && calls[0] !== calls.at(-1)) parts.push(`${calls[0]} → ${calls.at(-1)}`);
+  return parts.join(' · ');
+}

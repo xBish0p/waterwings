@@ -40,3 +40,78 @@ describe('App shell', () => {
     fixture.destroy();
   });
 });
+
+describe('Pools card actions (clicks)', () => {
+  const POOL = 'P1111111111111111111111111111111111111111';
+  const check = (id: string, t: number) => ({ id, kind: 'check', t, key: POOL, pool: POOL, symbol: 'ABC-SOL', mint: undefined, verdict: 'Caution', calls: { quick: 'Caution', hold: 'Caution' }, plan: { depositSol: 1, bins: 60, shape: 'Spot', binStep: 100 } });
+
+  beforeEach(() => {
+    spyOn(window, 'fetch').and.callFake((async () => new Response('[]', { status: 200 })) as typeof fetch);
+    localStorage.removeItem('lp-close-advisor-checks');
+  });
+
+  async function setup() {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as any;
+    app.journal.predictions.set([check('c1', Date.now() - 60_000), check('c2', Date.now() - 120_000)]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    const btn = (label: string) => [...el.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.getAttribute('aria-label') === label);
+    const click = async (b: HTMLElement) => {
+      b.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    return { fixture, app, el, btn, click };
+  }
+
+  it('one row per check', async () => {
+    const { btn, fixture } = await setup();
+    expect(btn('Open the saved check for ABC-SOL').length).toBe(2);
+    fixture.destroy();
+  });
+
+  it('pin: filled star on the row, counted under Pinned, row stays in place', async () => {
+    const { btn, click, el, app, fixture } = await setup();
+    await click(btn('Pin ABC-SOL')[1]);
+    expect(btn('Unpin ABC-SOL').length).toBeGreaterThan(0);
+    expect(el.textContent).toContain('★');
+    app.feedFilter.set('pinned');
+    fixture.detectChanges();
+    expect(app.feedRows().length).toBe(2);
+    expect(app.feedRows()[0].latest.id).toBe('c1');
+    fixture.destroy();
+  });
+
+  it('open saved check: switches to Pool check with that check open in the log', async () => {
+    const { btn, click, app, fixture } = await setup();
+    await click(btn('Open the saved check for ABC-SOL')[1]);
+    expect(app.tab()).toBe('check');
+    expect(app.logOpen().has('c2')).toBeTrue();
+    expect(app.revealed()).toBe('log-c2');
+    fixture.destroy();
+  });
+
+  it('remove: only that row goes, with Undo that brings it back', async () => {
+    const { btn, click, el, app, fixture } = await setup();
+    await click(btn('Remove this ABC-SOL check')[0]);
+    expect(app.feedRows().map((r: any) => r.latest.id)).toEqual(['c2']);
+    const undo = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Undo')!;
+    expect(undo).toBeTruthy();
+    await click(undo);
+    expect(app.feedRows().length).toBe(2);
+    fixture.destroy();
+  });
+
+  it('re-check: your own check, on the Pool check tab, panel brought into view', async () => {
+    const { btn, click, app, fixture } = await setup();
+    await click(btn('Re-check ABC-SOL')[0]);
+    expect(app.tab()).toBe('check');
+    expect(app.checkInput).toBe(POOL);
+    expect(app.revealed()).toBe('check-panel');
+    fixture.destroy();
+  });
+});

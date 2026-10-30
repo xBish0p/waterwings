@@ -100,8 +100,9 @@ export interface RecentRow {
  * row with its own call (nothing folds into an older row). Checks hidden with × (up to the time they
  * were hidden) are left out. Rows of pinned pools first; at most `limit` unpinned rows.
  */
-export function recentRows(checks: Prediction[], prefs: { pinned: string[]; hidden: Record<string, number> }, limit = 50): RecentRow[] {
-  const shown = [...checks].filter((p) => !(prefs.hidden[p.pool] && p.t <= prefs.hidden[p.pool])).sort((a, b) => b.t - a.t);
+export function recentRows(checks: Prediction[], prefs: { pinned: string[]; hidden: Record<string, number>; hiddenIds?: string[] }, limit = 50): RecentRow[] {
+  const gone = new Set(prefs.hiddenIds ?? []);
+  const shown = [...checks].filter((p) => !(prefs.hidden[p.pool] && p.t <= prefs.hidden[p.pool]) && !gone.has(p.id)).sort((a, b) => b.t - a.t);
   const byToken = new Map<string, Prediction[]>();
   for (const p of shown) byToken.set(p.mint ?? p.pool, [...(byToken.get(p.mint ?? p.pool) ?? []), p]);
   const rows = shown.map((p) => {

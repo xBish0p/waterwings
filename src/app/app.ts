@@ -35,6 +35,7 @@ import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './smart-lp';
+import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, timeline, timelineSummary } from './pools-feed';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { SOUNDS, play, soundFor } from './sounds';
 import { GMGN_HELD, GMGN_OPEN, GMGN_REST } from './gmgn';
@@ -334,11 +335,6 @@ export class App {
   protected readonly smartLine = smartLine;
   protected readonly holdText = holdText;
   protected readonly usdText = usdText;
-  /** The sidebar list: the latest Ting and Smart LP alerts together, newest first. */
-  protected readonly sidebarAlerts = computed(() => {
-    const s = this.ting.status();
-    return [...s.alerts, ...(s.smartLp?.alerts ?? [])].sort((a, b) => a.t - b.t).slice(-6).reverse();
-  });
   /** Icon, name and hover text for an alert in the sidebar. */
   protected alertName(al: TingAlert): { icon: string; name: string; title: string } {
     if (al.source === 'smartlp') {
@@ -1140,6 +1136,7 @@ export class App {
   private async userCheck(p: PoolSummary): Promise<EntryVerdict> {
     this.userChecks.update((n) => n + 1);
     this.checkingName.set(`${p.tokenX}-${p.tokenY}`);
+    this.checkingPool.set(p.address);
     try {
       const mint = this.tokenMint(p);
       const held = this.heldMint(mint);
@@ -1153,8 +1150,11 @@ export class App {
       return await (verdict ?? this.runCheck(p));
     } finally {
       this.userChecks.update((n) => n - 1);
+      if (!this.userChecks()) this.checkingPool.set('');
     }
   }
+  /** The pool your running check is for (its rows in the Pools card show "checking…"). */
+  protected readonly checkingPool = signal('');
 
   private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; gmgnRetry?: boolean } = {}): Promise<EntryVerdict> {
     const now = Date.now();
@@ -1567,16 +1567,16 @@ export class App {
       this.backfilled.add(seenKey);
       const ids = new Set(backfillIds(alerts.filter((a) => a.id <= seen), this.tingResults(), Date.now()));
       const missed = alerts.filter((a) => ids.has(a.id)).sort((a, b) => b.id - a.id);
-      this.bgWaiting.update((n) => n + missed.length);
+      this.queueAlerts(missed);
       for (const alert of missed) {
-        this.bgWaiting.update((n) => n - 1);
+        this.unqueueAlert(alert.id);
         await this.handleTingAlert(alert);
       }
     }
     const fresh = alerts.filter((a) => a.id > seen).sort((a, b) => a.id - b.id);
-    this.bgWaiting.update((n) => n + fresh.length);
+    this.queueAlerts(fresh);
     for (const alert of fresh) {
-      this.bgWaiting.update((n) => n - 1);
+      this.unqueueAlert(alert.id);
       await this.handleTingAlert(alert);
       try {
         localStorage.setItem(seenKey, String(alert.id));
@@ -1584,9 +1584,101 @@ export class App {
     }
   }
 
-  /** Background checks: alerts waiting their turn, and alerts or checks waiting to retry. */
-  protected readonly bgWaiting = signal(0);
+  /** Background checks: alerts waiting their turn (ids), and alerts or checks waiting to retry. */
+  protected readonly bgQueued = signal<Set<number>>(new Set());
   protected readonly bgRetrying = signal(0);
+  private queueAlerts(alerts: TingAlert[]): void {
+    this.bgQueued.update((s) => new Set([...s, ...alerts.map((a) => a.id)]));
+  }
+  private unqueueAlert(id: number): void {
+    this.bgQueued.update((s) => {
+      const n = new Set(s);
+      n.delete(id);
+      return n;
+    });
+  }
+
+  // ---- Pools card: one row per check, alerts folded in, pending alerts in the Now strip (pools-feed.ts)
+
+  /** Every alert as the Pools card sees it (Ting, LP Army calls, Smart LP). */
+  private readonly feedAlerts = computed(() => {
+    const s = this.ting.status();
+    return [...s.alerts, ...(s.smartLp?.alerts ?? [])].map((al) => {
+      const tn = this.alertName(al);
+      return { id: al.id, t: al.t, source: al.source === 'smartlp' ? ('smartlp' as const) : tingName(al.text).call ? ('call' as const) : ('ting' as const), name: tn.name, raw: al };
+    });
+  });
+  private readonly feed = computed(() =>
+    foldAlerts(
+      this.recentChecks().map((r) => ({ id: r.latest.id, t: r.latest.t, pool: r.latest.pool, mint: r.latest.mint })),
+      this.feedAlerts(),
+      this.tingResults(),
+      this.tingPending(),
+      this.bgQueued(),
+    ),
+  );
+  /** Alerts folded into each check row (they started it, or reused its result). */
+  protected readonly foldedOf = (checkId: string) => this.feed().byCheck.get(checkId) ?? [];
+  /** The Now strip: your running check first, then alerts without a check yet. */
+  protected readonly nowLines = computed(() => nowOrder(this.feed().pending));
+  protected readonly nowOpen = signal(false);
+  protected readonly feedFilter = signal<FeedFilter>('all');
+  protected readonly feedFilters: { id: FeedFilter; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'alerts', label: 'Alerts' },
+    { id: 'mine', label: 'Mine' },
+    { id: 'opens', label: 'Opens' },
+    { id: 'pinned', label: 'Pinned' },
+  ];
+  protected readonly feedRows = computed(() => {
+    const f = this.feedFilter();
+    // Newest first, pinned or not: pinning shows a filled star and the row stays where it is.
+    return [...this.recentChecks()].sort((a, b) => b.latest.t - a.latest.t).filter((r) => keepRow({ source: r.latest.plan?.source, folded: this.foldedOf(r.latest.id).length, open: isOpenCall(r.latest), pinned: r.pinned }, f));
+  });
+  protected readonly sourceIcon: Record<string, string> = { ting: '🔥', call: '📣', smartlp: '🧠' };
+  protected readonly sourceName: Record<string, string> = { ting: 'Ting volume alert', call: 'LP Army call', smartlp: 'Smart LP alert' };
+  /** Distinct alert sources folded into a row, for its icons. */
+  protected foldedSources(checkId: string): string[] {
+    return [...new Set(this.foldedOf(checkId).map((a) => a.source))];
+  }
+  /** Rows whose timeline is open. */
+  protected readonly timelineOpen = signal<Set<string>>(new Set());
+  protected toggleTimeline(id: string): void {
+    this.timelineOpen.update((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  }
+  /** Every alert and check about a row's pool or token, newest first. */
+  protected timelineOf(p: { pool: string; mint?: string }): TimelineItem[] {
+    const checks = this.journal.checkRows().map((c) => ({ id: c.id, t: c.t, pool: c.pool, mint: c.mint }));
+    const tokens = new Map(this.feedAlerts().map((a) => [a.id, a.raw.addresses.map((x) => x.address)] as const));
+    return timeline(p.pool, p.mint, checks, this.feedAlerts(), this.tingResults(), tokens);
+  }
+  protected timelineText(items: TimelineItem[]): string {
+    const byId = new Map(this.journal.checkRows().map((c) => [c.id, c] as const));
+    return timelineSummary(items, (id) => {
+      const c = byId.get(id);
+      return c ? this.shortCall(c.calls?.hold ?? c.verdict) : undefined;
+    });
+  }
+  protected sharedCount(fa: { shared: boolean }[]): number {
+    return fa.filter((a) => a.shared).length;
+  }
+  protected checkById(id: string) {
+    return this.journal.checkRows().find((c) => c.id === id);
+  }
+  /** An alert without a check (failed, or came in while the app was closed): check it now, as your own check. */
+  protected checkAlertNow(alertId: number): void {
+    const al = this.feedAlerts().find((a) => a.id === alertId)?.raw;
+    const address = this.tingResults().get(alertId)?.pool ?? al?.addresses[0]?.address;
+    if (!address) return;
+    this.setTab('check');
+    this.checkInput = address;
+    void this.poolCheck();
+  }
 
   /** One Pool check per pool or token at a time; later alerts share its result (ting-queue.ts). */
   private readonly tingDedupe = new TingDedupe();
@@ -1741,7 +1833,7 @@ export class App {
   // ---- Recent pool checks
 
   private readonly prefsKey = 'lp-close-advisor-checks';
-  protected readonly checkPrefs = signal<{ pinned: string[]; hidden: Record<string, number> }>(this.loadPrefs());
+  protected readonly checkPrefs = signal<CheckPrefs>(this.loadPrefs());
   /** Replays of past checks against real candles, by prediction id. */
   protected readonly replays = signal<Map<string, Replay>>(new Map());
   protected readonly markOf = (call: string, id: string, depositSol?: number, atMin?: number): Mark =>
@@ -1814,6 +1906,7 @@ export class App {
   });
   protected readonly savedResult = savedResult;
   protected readonly when = (t: number) => new Date(t).toLocaleString();
+  protected readonly clockTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   /** The card's pool age (Meteora's pool creation time), refreshed with the clock. */
   protected poolAgeOf(a: Assessment): { min: number; isNew: boolean } | undefined {
     return poolAge(a.pool, this.clock());
@@ -1869,16 +1962,16 @@ export class App {
     return out;
   });
 
-  private loadPrefs(): { pinned: string[]; hidden: Record<string, number> } {
+  private loadPrefs(): CheckPrefs {
     try {
       const v = JSON.parse(localStorage.getItem(this.prefsKey) ?? '{}');
-      return { pinned: v.pinned ?? [], hidden: v.hidden ?? {} };
+      return { pinned: v.pinned ?? [], hidden: v.hidden ?? {}, hiddenIds: v.hiddenIds ?? [] };
     } catch {
-      return { pinned: [], hidden: {} };
+      return { pinned: [], hidden: {}, hiddenIds: [] };
     }
   }
 
-  private savePrefs(p: { pinned: string[]; hidden: Record<string, number> }): void {
+  private savePrefs(p: CheckPrefs): void {
     this.checkPrefs.set(p);
     try {
       localStorage.setItem(this.prefsKey, JSON.stringify(p));
@@ -1902,7 +1995,53 @@ export class App {
 
   removeCheck(pool: string): void {
     const p = this.checkPrefs();
-    this.savePrefs({ pinned: p.pinned.filter((x) => x !== pool), hidden: { ...p.hidden, [pool]: Date.now() } });
+    this.savePrefs({ ...p, pinned: p.pinned.filter((x) => x !== pool), hidden: { ...p.hidden, [pool]: Date.now() } });
+  }
+
+  /** The row just removed, offered back for a few seconds. */
+  protected readonly removedRow = signal<{ id: string; symbol: string } | null>(null);
+  private removedTimer?: ReturnType<typeof setTimeout>;
+
+  /** Removes one check's row (the pool's other checks stay), with Undo for 8 seconds. */
+  protected removeRow(p: { id: string; symbol: string }): void {
+    const prefs = this.checkPrefs();
+    this.savePrefs({ ...prefs, hiddenIds: [...(prefs.hiddenIds ?? []), p.id].slice(-500) });
+    this.removedRow.set({ id: p.id, symbol: p.symbol });
+    clearTimeout(this.removedTimer);
+    this.removedTimer = setTimeout(() => this.removedRow.set(null), 8000);
+  }
+
+  protected undoRemoveRow(): void {
+    const r = this.removedRow();
+    if (!r) return;
+    const prefs = this.checkPrefs();
+    this.savePrefs({ ...prefs, hiddenIds: (prefs.hiddenIds ?? []).filter((x) => x !== r.id) });
+    this.removedRow.set(null);
+  }
+
+  /**
+   * Opens a check from the Pools card: the Pool check tab with that check's saved result open in
+   * the log, scrolled into view and briefly highlighted (the card can be far from it on a narrow
+   * window).
+   */
+  protected openCheck(p: { id: string; pool: string; mint?: string; plan?: unknown }): void {
+    this.loadCheck({ latest: p });
+    this.logOpen.update((s) => new Set(s).add(p.id));
+    this.reveal(`log-${p.id}`);
+  }
+
+  /** Re-check from the Pools card: your own check, so the Pool check panel opens and comes into view. */
+  protected recheckRow(r: { latest: any }): void {
+    void this.recheck(r);
+    this.reveal('check-panel');
+  }
+
+  /** The element briefly highlighted after an action, so it's obvious where the result is. */
+  protected readonly revealed = signal('');
+  private reveal(id: string): void {
+    this.revealed.set(id);
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    setTimeout(() => this.revealed() === id && this.revealed.set(''), 2500);
   }
 
   /** Hover text for a Recent checks row: the calls, the plan, and how it turned out. */
@@ -2668,6 +2807,13 @@ type CheckResult = {
   sanity?: PoolSanity;
   linked?: { wallets: number; pct: number; how: string[]; impact?: { dropPct: number; exhausted: boolean } };
   a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean; ranges?: { quick?: RangeSuggestion; hold?: RangeSuggestion; planStay?: number; holdMin: number } };
+
+interface CheckPrefs {
+  pinned: string[];
+  hidden: Record<string, number>;
+  /** Single check rows removed from the Pools card. */
+  hiddenIds?: string[];
+}
 
 type BaseColor = 'stone' | 'slate' | 'zinc' | 'neutral' | 'gray';
 
