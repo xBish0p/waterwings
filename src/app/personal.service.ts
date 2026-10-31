@@ -1,0 +1,220 @@
+import { Injectable, inject, signal } from '@angular/core';
+import { getJson } from './http';
+import { RateGate } from './rate-gate';
+import { SettingsService } from './settings.service';
+import { SolanaService } from './solana.service';
+import { TrackedWallet } from './models';
+import { ClosedPosition, HistoryProgress, WalletSummary, cumulative, holdings, summary } from './personal';
+
+const D = 'https://dlmm.datapi.meteora.ag';
+/** Background history reads: one at a time, spaced, well under Meteora's limits. */
+const historyGate = new RateGate('Meteora history', { perMinute: 60, concurrent: 1, minGapMs: 500, pauseMs: 30_000, maxPauseMs: 300_000 });
+
+interface StoredPool {
+  pool: string;
+  pair: string;
+  lastClosedAt: number;
+  done: boolean;
+}
+
+/** What is kept per wallet in data/personal/<id>.json (git-ignored), through the journal server. */
+interface Stored {
+  v: 1;
+  hawkfi: boolean;
+  pools: StoredPool[];
+  positions: ClosedPosition[];
+  positionsKnown?: number;
+  lastSync?: number;
+}
+
+export interface WalletHistory {
+  status: 'off' | 'idle' | 'running' | 'done' | 'error';
+  message?: string;
+  progress: HistoryProgress;
+  summary?: WalletSummary;
+  series: [number, number][];
+  /** Whether the history was read as a HawkFi wallet (rebalances chained; HawkFi's fee applies). */
+  hawkfi?: boolean;
+}
+
+const num = (v: unknown) => {
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
+  return Number.isFinite(n) ? n : 0;
+};
+
+/**
+ * Learns from each wallet's closed positions (Meteora history): a full backfill the first time,
+ * then only pools with new closes every 30 minutes. Background, resumable (saved after every few
+ * pools), and stoppable. Read-only.
+ */
+@Injectable({ providedIn: 'root' })
+export class PersonalService {
+  private readonly settings = inject(SettingsService);
+  private readonly solana = inject(SolanaService);
+  /** Per wallet entry (its address): state for the Settings row. */
+  readonly state = signal<Map<string, WalletHistory>>(new Map());
+  private readonly stopping = new Set<string>();
+  private readonly running = new Set<string>();
+
+  constructor() {
+    setTimeout(() => void this.loadAll(), 3000);
+    setInterval(() => void this.syncAll(), 30 * 60_000);
+  }
+
+  /** Whether a wallet learns from its history (on unless switched off). */
+  enabled(w: TrackedWallet): boolean {
+    return w.learn !== false;
+  }
+
+  setEnabled(w: TrackedWallet, on: boolean): void {
+    this.settings.updateWallet(w.address, { learn: on });
+    if (on) void this.backfill({ ...w, learn: true });
+    else {
+      this.stop(w);
+      this.patch(w.address, { status: 'off' });
+    }
+  }
+
+  /** Marks a wallet HawkFi or direct and re-reads its stored history that way (rebalances chained, fee estimate). */
+  async setHawkfi(w: TrackedWallet, on: boolean): Promise<void> {
+    this.settings.updateWallet(w.address, { hawkfi: on });
+    const s = await this.load(w);
+    if (!s || this.running.has(w.address)) return;
+    s.hawkfi = on;
+    await this.save(w, s);
+    this.show({ ...w, hawkfi: on }, s, this.state().get(w.address)?.status ?? 'idle');
+  }
+
+  stop(w: TrackedWallet): void {
+    if (this.running.has(w.address)) this.stopping.add(w.address);
+  }
+
+  /** Reads stored history for every wallet (no network). */
+  private async loadAll(): Promise<void> {
+    for (const w of this.settings.wallets()) {
+      if (!this.enabled(w)) {
+        this.patch(w.address, { status: 'off' });
+        continue;
+      }
+      const s = await this.load(w);
+      this.show(w, s, s && s.pools.length && s.pools.every((p) => p.done) ? 'done' : 'idle');
+    }
+    void this.syncAll();
+  }
+
+  /** Every enabled wallet: catch up (new wallets in full, others only pools with new closes). */
+  private async syncAll(): Promise<void> {
+    for (const w of this.settings.wallets()) if (this.enabled(w)) await this.backfill(w);
+  }
+
+  async backfill(w: TrackedWallet): Promise<void> {
+    if (this.running.has(w.address)) return;
+    this.running.add(w.address);
+    this.stopping.delete(w.address);
+    let s: Stored = (await this.load(w)) ?? { v: 1, hawkfi: w.hawkfi, pools: [], positions: [] };
+    this.show(w, s, 'running');
+    try {
+      const owner = w.owner ?? (await this.solana.resolve(w.address)).owner;
+      s.hawkfi = w.hawkfi;
+      // Pools with closed positions (newest first), and any with closes newer than we have.
+      const known = new Map(s.pools.map((p) => [p.pool, p] as const));
+      let positionsKnown = 0;
+      for (let page = 1; page <= 20; page++) {
+        const r = await this.get<any>(`${D}/portfolio?user=${owner}&days_back=365&page_size=50&page=${page}`);
+        positionsKnown = num(r.totalPositions) || positionsKnown;
+        for (const p of r.pools ?? []) {
+          const last = num(p.lastClosedAt);
+          const prev = known.get(p.poolAddress);
+          known.set(p.poolAddress, { pool: p.poolAddress, pair: `${p.tokenX}-${p.tokenY}`, lastClosedAt: last, done: !!prev?.done && prev.lastClosedAt >= last });
+        }
+        if (!r.hasNext) break;
+      }
+      s = { ...s, pools: [...known.values()].sort((a, b) => b.lastClosedAt - a.lastClosedAt), positionsKnown };
+      this.show(w, s, 'running');
+      let sinceSave = 0;
+      for (const p of s.pools.filter((x) => !x.done)) {
+        if (this.stopping.has(w.address)) break;
+        const fresh: ClosedPosition[] = [];
+        for (let page = 1; page <= 20; page++) {
+          const r = await this.get<any>(`${D}/positions/${p.pool}/pnl?user=${owner}&page=${page}&page_size=100`);
+          for (const x of r.positions ?? []) {
+            if (!x.isClosed || !x.closedAt || !x.createdAt) continue;
+            fresh.push({ pool: p.pool, pair: p.pair, created: num(x.createdAt), closed: num(x.closedAt), depositSol: num(x.allTimeDeposits?.total?.sol), withdrawSol: num(x.allTimeWithdrawals?.total?.sol), feesSol: num(x.allTimeFees?.total?.sol), feesUsd: num(x.allTimeFees?.total?.usd) });
+          }
+          if (!r.hasNext) break;
+        }
+        s.positions = [...s.positions.filter((x) => x.pool !== p.pool), ...fresh];
+        p.done = true;
+        this.show(w, s, 'running');
+        if (++sinceSave >= 5) {
+          sinceSave = 0;
+          await this.save(w, s);
+        }
+      }
+      s.lastSync = Date.now();
+      await this.save(w, s);
+      const stopped = this.stopping.has(w.address);
+      this.show(w, s, stopped ? 'idle' : 'done', stopped ? 'Stopped; resumes from here.' : undefined);
+    } catch (e: any) {
+      await this.save(w, s).catch(() => undefined);
+      this.show(w, s, 'error', String(e?.message ?? e));
+    } finally {
+      this.running.delete(w.address);
+      this.stopping.delete(w.address);
+    }
+  }
+
+  private get<T>(url: string): Promise<T> {
+    return historyGate.run<T>(url, () => getJson<T>(url), {}, (e) => /answered 429/.test(String((e as Error)?.message)));
+  }
+
+  private show(w: TrackedWallet, s: Stored | undefined, status: WalletHistory['status'], message?: string): void {
+    if (!s) return this.patch(w.address, { status, message, progress: { poolsKnown: 0, poolsDone: 0, positionsDone: 0 }, series: [] });
+    const hs = holdings(s.positions, s.hawkfi);
+    const opens = s.positions.map((p) => p.created);
+    const closes = s.pools.map((p) => p.lastClosedAt).filter((x) => x > 0);
+    this.patch(w.address, {
+      status,
+      message,
+      progress: {
+        poolsKnown: s.pools.length,
+        poolsDone: s.pools.filter((p) => p.done).length,
+        positionsKnown: s.positionsKnown,
+        positionsDone: s.positions.length,
+        backTo: opens.length ? Math.min(...opens) : undefined,
+        earliestAvailable: closes.length ? Math.min(...closes) : undefined,
+      },
+      summary: summary(hs, s.positions),
+      hawkfi: s.hawkfi,
+      series: cumulative(hs),
+    });
+  }
+
+  private patch(address: string, p: Partial<WalletHistory>): void {
+    this.state.update((m) => {
+      const prev = m.get(address) ?? { status: 'idle' as const, progress: { poolsKnown: 0, poolsDone: 0, positionsDone: 0 }, series: [] };
+      return new Map(m).set(address, { ...prev, ...p });
+    });
+  }
+
+  /** The file id for a wallet: a hash, so the address isn't in the file name. */
+  private async id(w: TrackedWallet): Promise<string> {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(w.address));
+    return [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  private async load(w: TrackedWallet): Promise<Stored | undefined> {
+    try {
+      const r = await fetch(`/api/journal/personal/${await this.id(w)}`);
+      if (!r.ok) return undefined;
+      const s = await r.json();
+      return s && s.v === 1 ? (s as Stored) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async save(w: TrackedWallet, s: Stored): Promise<void> {
+    await fetch(`/api/journal/personal/${await this.id(w)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(s) });
+  }
+}

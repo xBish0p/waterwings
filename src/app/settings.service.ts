@@ -61,7 +61,7 @@ export class SettingsService {
     });
   }
 
-  addWallets(addresses: string[], hawkfi: boolean, label: string): number {
+  addWallets(addresses: string[], hawkfi: boolean, label: string, learn = true): number {
     const existing = new Set(this.wallets().map((w) => w.address));
     const fresh = addresses.filter((a) => !existing.has(a));
     this.wallets.update((ws) => [
@@ -70,6 +70,7 @@ export class SettingsService {
         address,
         hawkfi,
         label: label && fresh.length > 1 ? `${label} ${i + 1}` : label,
+        learn,
       })),
     ]);
     return fresh.length;

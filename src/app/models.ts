@@ -8,6 +8,8 @@ export interface TrackedWallet {
    * HawkFi rebalances and that position account is closed.
    */
   owner?: string;
+  /** Learn from this wallet's closed-position history (personal.service.ts); on unless switched off. */
+  learn?: boolean;
 }
 
 export interface ApiKeys {
@@ -76,6 +78,8 @@ export interface Thresholds {
    * earned recently (fees / volume, last hour, else 4 hours, at most 10%). Off until backtested.
    */
   feeRealized: number;
+  /** HawkFi's share of the fees it claims, % (estimate; 8% per HawkFi's FAQ). */
+  hawkfiFeePct: number;
   /** Alerts (Ting, Smart LP) about a pool or token you hold don't start a Pool check (1 = on). */
   skipHeldAlerts: number;
   /** A pool checked this recently isn't checked again for a new alert; the alert shares that result. */
@@ -155,6 +159,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   quietToHour: -1,
   horizonAlerts: 1,
   feeRealized: 0,
+  hawkfiFeePct: 8,
   skipHeldAlerts: 1,
   alertRecheckMin: 15,
   stRenewDay: 1,

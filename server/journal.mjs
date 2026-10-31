@@ -55,13 +55,16 @@ async function readJsonl(file) {
   }
 }
 
-function body(req) {
+/** A wallet's history can run to thousands of positions. */
+const PERSONAL_MAX = 20 * 1024 * 1024;
+
+function body(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) {
+      if (size > max) {
         reject(new Error('body too large'));
         req.destroy();
       } else chunks.push(c);
@@ -90,6 +93,27 @@ createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     const path = u.pathname.replace(/^\/api\/journal/, '');
     const kind = path.slice(1);
+    // Your own trading history per wallet (personal.service.ts), one file each under data/personal/,
+    // named by a hash of the wallet (no address in the name). Local only; data/ is git-ignored.
+    if (kind.startsWith('personal/')) {
+      const id = kind.slice('personal/'.length);
+      if (!/^[a-f0-9]{16}$/.test(id)) return send(res, 400, { error: 'bad id' });
+      const file = join(DATA, 'personal', `${id}.json`);
+      if (req.method === 'GET') {
+        try {
+          return send(res, 200, JSON.parse(await readFile(file, 'utf8')));
+        } catch {
+          return send(res, 404, { error: 'none yet' });
+        }
+      }
+      if (req.method === 'PUT') {
+        const b = await body(req, PERSONAL_MAX);
+        if (!b || b.v !== 1 || !Array.isArray(b.positions) || !Array.isArray(b.pools)) return send(res, 400, { error: 'bad history' });
+        await mkdir(join(DATA, 'personal'), { recursive: true });
+        await writeFile(file, JSON.stringify(b));
+        return send(res, 200, { ok: true });
+      }
+    }
     // GeckoTerminal through one shared budget and cache (gt-proxy.mjs).
     if (kind.startsWith('gt/') && req.method === 'GET') {
       const gtPath = kind.slice(3);

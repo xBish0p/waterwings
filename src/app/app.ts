@@ -36,6 +36,8 @@ import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './smart-lp';
 import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, timeline, timelineSummary } from './pools-feed';
+import { PersonalService, WalletHistory } from './personal.service';
+import { hawkfiFee, progressPct, sparkPoints, sparkZero } from './personal';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { SOUNDS, play, soundFor } from './sounds';
 import { GMGN_HELD, GMGN_OPEN, GMGN_REST } from './gmgn';
@@ -397,6 +399,20 @@ export class App {
 
   /** Wallet whose label is being edited inline. */
   protected readonly editingLabel = signal<string | null>(null);
+  /** The label before the current edit, so Cancel / Esc can put it back. */
+  private labelBefore = '';
+
+  protected startLabel(w: TrackedWallet): void {
+    this.labelBefore = w.label;
+    this.confirmRemove.set(null);
+    this.editingLabel.set(w.address);
+    setTimeout(() => document.getElementById('label-' + w.address)?.focus());
+  }
+
+  protected cancelLabel(w: TrackedWallet): void {
+    this.settings.updateWallet(w.address, { label: this.labelBefore });
+    this.editingLabel.set(null);
+  }
 
   /** Hover text for a wallet row: label, what the address is, and the empty/last-seen note. */
   // ---- Shell: theme, tabs and the alerts box
@@ -711,6 +727,7 @@ export class App {
     { key: 'closeAlarm', label: 'Close alarm: siren every 30 s until acknowledged, sticky notification, flashing tab', unit: '1 = on, 0 = off' },
     { key: 'quietFromHour', label: 'Quiet hours for the Close alarm sound: from', unit: 'hour 0-23 (-1 = off)' },
     { key: 'quietToHour', label: '...to', unit: 'hour 0-23' },
+    { key: 'hawkfiFeePct', label: 'HawkFi fee on collected fees (estimate, for the wallet figures)', unit: '%' },
     { key: 'skipHeldAlerts', label: 'Alerts about a pool I hold don\u2019t start a Pool check (shown on the position card instead); the first alert about another pool of a token I hold still does', unit: '1 = on, 0 = check anyway' },
     { key: 'alertRecheckMin', label: 'A pool checked this recently isn\u2019t checked again for a new alert (it shares that check)', unit: 'minutes' },
     { key: 'feeRealized', label: 'Fee estimates use what the pool actually earned (fees ÷ volume, last hour), never below its base fee', unit: '1 = on, 0 = Meteora current-fee field' },
@@ -750,7 +767,7 @@ export class App {
   /** Settings sections; anything not listed lands under Advanced. */
   protected readonly thresholdGroups = (() => {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
-      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertRecheckMin'], open: true },
+      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertRecheckMin', 'hawkfiFeePct'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct', 'feeRealized'] },
       { title: 'Exit: SL and sell-offs', keys: ['slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
@@ -879,6 +896,10 @@ export class App {
     this.scoreShapes().catch(() => undefined);
     const shapeTimer = setInterval(() => this.scoreShapes().catch(() => undefined), 10 * 60_000);
     destroyRef.onDestroy(() => clearInterval(shapeTimer));
+    // Wallet rows: open every one on load when the last choice was Expand all.
+    try {
+      if (localStorage.getItem(this.walletsOpenKey) === '1') this.walletOpen.set(new Set(this.settings.wallets().map((w) => w.address)));
+    } catch {}
     // New positions open or closed to match Expand all / Collapse all.
     effect(() => {
       this.assessments();
@@ -898,6 +919,46 @@ export class App {
 
   protected readonly alertsOn = () => 'Notification' in window && Notification.permission === 'granted';
 
+  // ---- Your trading history per wallet (personal.service.ts)
+
+  protected readonly personal = inject(PersonalService);
+  protected pasteLearn = true;
+  protected readonly progressPct = progressPct;
+  protected readonly sparkPoints = sparkPoints;
+  protected readonly sparkZero = sparkZero;
+  protected historyOf(w: TrackedWallet): WalletHistory | undefined {
+    return this.personal.state().get(w.address);
+  }
+  /** Estimated HawkFi fee for a wallet (0 for direct wallets). */
+  protected hawkfiFeeOf(w: TrackedWallet): number {
+    return hawkfiFee(this.historyOf(w)?.summary?.feesSol ?? 0, w.hawkfi, this.settings.thresholds().hawkfiFeePct);
+  }
+  /** Wallet rows opened in Settings; Expand all / Collapse all is remembered. */
+  private readonly walletsOpenKey = 'lp-close-advisor-wallets-open';
+  protected readonly walletOpen = signal<Set<string>>(new Set());
+  protected readonly allWalletsOpen = computed(() => {
+    const ws = this.settings.wallets();
+    return ws.length > 0 && ws.every((w) => this.walletOpen().has(w.address));
+  });
+  protected toggleWallet(address: string): void {
+    this.walletOpen.update((s) => {
+      const n = new Set(s);
+      if (n.has(address)) n.delete(address);
+      else n.add(address);
+      return n;
+    });
+  }
+  protected setWalletsOpen(open: boolean): void {
+    this.walletOpen.set(open ? new Set(this.settings.wallets().map((w) => w.address)) : new Set());
+    try {
+      localStorage.setItem(this.walletsOpenKey, open ? '1' : '0');
+    } catch {}
+  }
+  /** "7 Oct" for an epoch-seconds time. */
+  protected dayText(s: number | undefined): string {
+    return s ? new Date(s * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '–';
+  }
+
   /** The add-wallet form: collapsed behind "+ Add", always open while there are no wallets. */
   private readonly addRequested = signal(false);
   protected readonly addOpen = computed(() => this.addRequested() || !this.settings.wallets().length);
@@ -914,7 +975,10 @@ export class App {
 
   addPasted(): void {
     const { valid, invalid } = parseAddresses(this.pasteText);
-    const added = this.settings.addWallets(valid, this.pasteHawkfi, this.pasteLabel.trim());
+    const before = new Set(this.settings.wallets().map((w) => w.address));
+    const added = this.settings.addWallets(valid, this.pasteHawkfi, this.pasteLabel.trim(), this.pasteLearn);
+    // New wallets with "Learn from this wallet's history" start their backfill in the background.
+    if (this.pasteLearn) for (const w of this.settings.wallets().filter((x) => !before.has(x.address))) void this.personal.backfill(w);
     const parts = [`Added ${added} wallet${added === 1 ? '' : 's'}.`];
     if (valid.length > added) parts.push(`${valid.length - added} already in the list.`);
     if (invalid.length) parts.push(`Skipped ${invalid.length} entry that isn't a Solana address: ${invalid.slice(0, 3).join(', ')}.`);

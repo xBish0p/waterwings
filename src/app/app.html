@@ -1449,7 +1449,7 @@
 
       <!-- Wallets you track and wallets you watch (moved here from the sidebar). -->
       <div id="wallets-settings" class="grid scroll-mt-4 items-start gap-4 lg:grid-cols-2">
-      <section hlmCard class="gap-3 py-4">
+      <section hlmCard class="@container/wallets gap-3 py-4">
         <div class="flex items-center justify-between px-4">
           <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Wallets</h2>
           @if (!addOpen()) {
@@ -1464,6 +1464,7 @@
               <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="paste-label" type="text" class="flex-1" [(ngModel)]="pasteLabel" placeholder="Label (optional)" aria-label="Label" />
               <label class="flex items-center gap-1.5 text-sm"><input id="paste-hawkfi" type="checkbox" [(ngModel)]="pasteHawkfi" /> HawkFi</label>
             </div>
+            <label class="flex items-center gap-1.5 text-sm" title="Reads this wallet's closed positions (Meteora) in the background, to learn your own patterns. Read-only; kept on this machine."><input id="paste-learn" type="checkbox" [(ngModel)]="pasteLearn" /> Learn from this wallet's history</label>
             <div class="flex gap-2">
               <button hlmBtn class="flex-1" type="button" (click)="addPasted()" [disabled]="!pasteText.trim()">Add wallets</button>
               @if (settings.wallets().length) { <button hlmBtn variant="ghost" type="button" (click)="closeAdd()">Cancel</button> }
@@ -1475,10 +1476,29 @@
         @if (undo(); as u) {
           <p class="flex items-center gap-2 px-4 text-sm">Removed {{ u.wallet.label || walletText(u.wallet.address) }}. <button hlmBtn variant="link" size="sm" type="button" (click)="undoRemove()">Undo</button></p>
         }
+        @if (settings.wallets().length) {
+          <div class="flex items-center gap-1.5 px-3 text-[11px] uppercase tracking-wider text-muted-foreground">
+            <button hlmBtn variant="ghost" size="xs" type="button" class="normal-case tracking-normal" (click)="setWalletsOpen(!allWalletsOpen())">{{ allWalletsOpen() ? 'Collapse all' : 'Expand all' }}</button>
+            <span class="flex-1"></span>
+            <span class="w-16 text-right" title="Net result, SOL">Net</span>
+            <span class="w-14 text-right @max-[30rem]/wallets:hidden" title="Fees collected, SOL (gross)">Fees</span>
+            <span class="w-12 text-right @max-[30rem]/wallets:hidden" title="Estimated HawkFi fee, SOL">HawkFi</span>
+            <span class="w-16 @max-[24rem]/wallets:hidden"></span>
+            <span class="size-4"></span>
+          </div>
+        }
         <ul class="flex flex-col px-2">
           @for (w of settings.wallets(); track w.address) {
-            <li class="flex items-center gap-1.5 rounded-md px-2 py-1.5 hover:bg-muted/50">
-              <div class="min-w-0 flex-1">
+            @let hy = historyOf(w);
+            @let sm = hy?.summary;
+            @let pg = hy?.progress;
+            @let hf = hawkfiFeeOf(w);
+            @let open = walletOpen().has(w.address);
+            <!-- One line when closed: name, kind, learn switch, net / fees / est. HawkFi fee, sparkline, and a thin bar for how far the history is read. -->
+            <li class="relative flex flex-col rounded-md hover:bg-muted/50">
+              <div class="flex h-9 items-center gap-1.5 px-1">
+                <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="toggleWallet(w.address)" [attr.aria-expanded]="open" [attr.aria-label]="(open ? 'Hide' : 'Show') + ' details for ' + (w.label || walletText(w.address))">{{ open ? '⌃' : '⌄' }}</button>
+                <div class="min-w-0 flex-1">
                 @if (editingLabel() === w.address) {
                   <input
                     hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
@@ -1487,6 +1507,7 @@
                     [ngModel]="w.label"
                     (ngModelChange)="settings.updateWallet(w.address, { label: $event })"
                     (keydown.enter)="editingLabel.set(null)"
+                    (keydown.escape)="cancelLabel(w)"
                     (blur)="editingLabel.set(null)"
                     placeholder="Label"
                     aria-label="Wallet label"
@@ -1500,15 +1521,80 @@
                   </button>
                 }
               </div>
-              <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="editingLabel.set(w.address)" [attr.aria-label]="'Edit label for ' + (w.label || walletText(w.address))" title="Edit label">✎</button>
-              <button hlmBtn [variant]="w.hawkfi ? 'secondary' : 'ghost'" size="xs" type="button" (click)="settings.updateWallet(w.address, { hawkfi: !w.hawkfi })" [attr.aria-pressed]="w.hawkfi">HawkFi</button>
-              @if (confirmRemove() === w.address) {
-                <span class="flex items-center gap-1 text-xs">Remove?
-                  <button hlmBtn variant="destructive" size="xs" type="button" (click)="doRemove(w.address)">Yes</button>
-                  <button hlmBtn variant="ghost" size="xs" type="button" (click)="confirmRemove.set(null)">No</button>
-                </span>
-              } @else {
-                <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="askRemove(w.address)" [attr.aria-label]="'Remove ' + (w.label || walletText(w.address))">×</button>
+                @if (editingLabel() === w.address) {
+                  <!-- mousedown so the input's blur (which saves) doesn't fire first. -->
+                  <button hlmBtn variant="outline" size="xs" type="button" class="shrink-0" (mousedown)="$event.preventDefault(); cancelLabel(w)" title="Cancel the edit (Esc)">Cancel</button>
+                } @else {
+                  <button hlmBtn variant="ghost" size="icon-xs" type="button" class="shrink-0" (click)="startLabel(w)" [attr.aria-label]="'Edit the label of ' + (w.label || walletText(w.address))" title="Edit label">✎</button>
+                }
+                <button hlmBtn [variant]="w.hawkfi ? 'secondary' : 'ghost'" size="xs" type="button" class="w-16 shrink-0" (click)="personal.setHawkfi(w, !w.hawkfi)" [attr.aria-pressed]="w.hawkfi" [title]="w.hawkfi ? 'HawkFi wallet (click to mark as a direct wallet)' : 'Direct wallet (click to mark as HawkFi)'">{{ w.hawkfi ? 'HawkFi' : 'Direct' }}</button>
+                <input type="checkbox" class="shrink-0" [checked]="personal.enabled(w)" (change)="personal.setEnabled(w, $any($event.target).checked)" [attr.aria-label]="'Learn from the history of ' + (w.label || walletText(w.address))" title="Learn from this wallet's history (read-only, kept on this machine)" />
+                <span class="w-16 shrink-0 text-right font-mono text-xs" [class.text-hold]="(sm?.netSol ?? 0) > 0" [class.text-close]="(sm?.netSol ?? 0) < 0" title="Net result of closed holdings (withdrawn + fees − deposited)">@if (sm) { {{ sm.netSol >= 0 ? '+' : '' }}{{ sm.netSol | number: '1.1-1' }} } @else { – }</span>
+                <span class="w-14 shrink-0 text-right font-mono text-xs text-muted-foreground @max-[30rem]/wallets:hidden" title="Fees collected (gross, before any HawkFi cut)">@if (sm) { {{ sm.feesSol | number: '1.1-1' }} } @else { – }</span>
+                <span class="w-12 shrink-0 text-right font-mono text-xs text-muted-foreground @max-[30rem]/wallets:hidden" [title]="w.hawkfi ? 'Estimated HawkFi fee: ' + settings.thresholds().hawkfiFeePct + '% of fees collected' : 'Direct wallet: no HawkFi fee'">@if (sm) { {{ hf | number: '1.1-1' }} } @else { – }</span>
+                <svg class="h-5 w-16 shrink-0 @max-[24rem]/wallets:hidden" viewBox="0 0 64 20" preserveAspectRatio="none" role="img" [attr.aria-label]="sm ? 'Cumulative result ' + (sm.netSol | number: '1.2-2') + ' SOL over ' + sm.holdings + ' holdings' : 'No history yet'">
+                  @if (hy && hy.series.length > 1) {
+                    <line x1="0" x2="64" [attr.y1]="sparkZero(hy.series, 20)" [attr.y2]="sparkZero(hy.series, 20)" class="stroke-muted-foreground/40" stroke-dasharray="2 2" stroke-width="1" />
+                    <polyline [attr.points]="sparkPoints(hy.series, 64, 20)" fill="none" stroke-width="1.5" [class.stroke-hold]="hy.series[hy.series.length - 1][1] >= 0" [class.stroke-close]="hy.series[hy.series.length - 1][1] < 0" />
+                  }
+                </svg>
+                @if (hy?.status === 'running') { <hlm-spinner aria-label="Reading history" class="shrink-0" /> } @else { <span class="size-4 shrink-0"></span> }
+              </div>
+              <!-- How far the history is read: pools read of pools known. -->
+              <span class="absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-muted" role="progressbar" [attr.aria-valuenow]="pg ? progressPct(pg) : 0" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="'History read for ' + (w.label || walletText(w.address))">
+                @if (personal.enabled(w)) { <span class="absolute inset-y-0 left-0 bg-primary" [style.width.%]="pg ? progressPct(pg) : 0"></span> }
+              </span>
+              @if (open) {
+                <div class="grid gap-3 px-3 pb-3 pt-1 text-xs @[30rem]/wallets:grid-cols-2">
+                  <div class="flex flex-col gap-1">
+                    <span class="font-semibold uppercase tracking-wider text-muted-foreground">Result</span>
+                    @if (sm) {
+                      <span>{{ sm.holdings }} closed holdings · {{ sm.winners }} winners · {{ sm.holdings - sm.winners }} losers</span>
+                      <span>Net <b class="font-mono" [class.text-hold]="sm.netSol > 0" [class.text-close]="sm.netSol < 0">{{ sm.netSol >= 0 ? '+' : '' }}{{ sm.netSol | number: '1.2-2' }} SOL</b></span>
+                      <span>Fees collected <b class="font-mono">{{ sm.feesSol | number: '1.2-2' }} SOL</b>@if (sm.feesUsd) { <span class="text-muted-foreground"> (≈ {{ usd(sm.feesUsd) }} at claim time)</span> }</span>
+                      @if (w.hawkfi) {
+                        <span>HawkFi fee, estimate ({{ settings.thresholds().hawkfiFeePct }}% of fees) <b class="font-mono">−{{ hf | number: '1.2-2' }} SOL</b></span>
+                        <span>Net after HawkFi fee <b class="font-mono" [class.text-hold]="sm.netSol - hf > 0" [class.text-close]="sm.netSol - hf < 0">{{ sm.netSol - hf >= 0 ? '+' : '' }}{{ sm.netSol - hf | number: '1.2-2' }} SOL</b></span>
+                        <span class="text-muted-foreground">Meteora's fee figures are gross: after each claim HawkFi re-adds about 92% of it, so its cut isn't in them.</span>
+                      } @else {
+                        <span class="text-muted-foreground">Direct wallet: no HawkFi fee.</span>
+                      }
+                    } @else {
+                      <span class="text-muted-foreground">No history read yet.</span>
+                    }
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <span class="font-semibold uppercase tracking-wider text-muted-foreground">Fees by month · week</span>
+                    @if (sm && sm.byMonth.length) {
+                      @for (r of sm.byMonth.slice(0, 3); track r.period) { <span class="flex justify-between font-mono"><span>{{ r.period }}</span><span>{{ r.feesSol | number: '1.2-2' }} fees · {{ r.netSol >= 0 ? '+' : '' }}{{ r.netSol | number: '1.2-2' }} net</span></span> }
+                      @for (r of sm.byWeek.slice(0, 4); track r.period) { <span class="flex justify-between font-mono text-muted-foreground"><span>{{ r.period }}</span><span>{{ r.feesSol | number: '1.2-2' }} fees · {{ r.netSol >= 0 ? '+' : '' }}{{ r.netSol | number: '1.2-2' }} net</span></span> }
+                    } @else { <span class="text-muted-foreground">–</span> }
+                  </div>
+                  <div class="flex flex-col gap-1 @[30rem]/wallets:col-span-2">
+                    <span class="font-semibold uppercase tracking-wider text-muted-foreground">History</span>
+                    @if (!personal.enabled(w)) { <span class="text-muted-foreground">Not learning from this wallet (switch on above).</span> }
+                    @else if (hy?.status === 'error') { <span class="text-watch">{{ hy?.message }}</span> }
+                    @else if (pg && pg.poolsKnown) { <span>{{ progressPct(pg) }}% caught up: {{ pg.poolsDone }} of {{ pg.poolsKnown }} pools, {{ pg.positionsDone }}@if (pg.positionsKnown) { of {{ pg.positionsKnown }} } closed positions · back to {{ dayText(pg.backTo) }} · earliest available {{ dayText(pg.earliestAvailable) }}</span> }
+                    @else if (hy?.status === 'running') { <span>Reading history…</span> }
+                    @else { <span class="text-muted-foreground">Not read yet.</span> }
+                    <span class="flex flex-wrap items-center gap-2">
+                      @if (personal.enabled(w)) {
+                        @if (hy?.status === 'running') { <button hlmBtn variant="outline" size="xs" type="button" (click)="personal.stop(w)">Stop</button> }
+                        @else { <button hlmBtn variant="outline" size="xs" type="button" (click)="personal.backfill(w)">Backfill now</button> }
+                      }
+                      @if (editingLabel() === w.address) {
+                        <span class="text-muted-foreground">Editing the label: Enter saves, Esc or Cancel undoes.</span>
+                      } @else if (confirmRemove() === w.address) {
+                        <span class="flex items-center gap-1">Remove?
+                          <button hlmBtn variant="destructive" size="xs" type="button" (click)="doRemove(w.address)">Yes</button>
+                          <button hlmBtn variant="ghost" size="xs" type="button" (click)="confirmRemove.set(null)">No</button>
+                        </span>
+                      } @else {
+                        <button hlmBtn variant="ghost" size="xs" type="button" (click)="askRemove(w.address)">Remove</button>
+                      }
+                    </span>
+                  </div>
+                </div>
               }
             </li>
           } @empty {
