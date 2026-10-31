@@ -711,7 +711,7 @@ export class App {
     { key: 'closeAlarm', label: 'Close alarm: siren every 30 s until acknowledged, sticky notification, flashing tab', unit: '1 = on, 0 = off' },
     { key: 'quietFromHour', label: 'Quiet hours for the Close alarm sound: from', unit: 'hour 0-23 (-1 = off)' },
     { key: 'quietToHour', label: '...to', unit: 'hour 0-23' },
-    { key: 'skipHeldAlerts', label: 'Alerts about a pool or token I hold don\u2019t start a Pool check (shown on the position card instead)', unit: '1 = on, 0 = check anyway' },
+    { key: 'skipHeldAlerts', label: 'Alerts about a pool I hold don\u2019t start a Pool check (shown on the position card instead); the first alert about another pool of a token I hold still does', unit: '1 = on, 0 = check anyway' },
     { key: 'alertRecheckMin', label: 'A pool checked this recently isn\u2019t checked again for a new alert (it shares that check)', unit: 'minutes' },
     { key: 'feeRealized', label: 'Fee estimates use what the pool actually earned (fees ÷ volume, last hour), never below its base fee', unit: '1 = on, 0 = Meteora current-fee field' },
     { key: 'horizonAlerts', label: 'Judge volume on a sliding horizon: live alerts and card verdicts (candles grow with time held, vs each pool’s own normal)', unit: '1 = on, 0 = old fixed windows' },
@@ -1195,7 +1195,7 @@ export class App {
   /** The pool your running check is for (its rows in the Pools card show "checking…"). */
   protected readonly checkingPool = signal('');
 
-  private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; gmgnRetry?: boolean } = {}): Promise<EntryVerdict> {
+  private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; heldTokenNewPool?: boolean; gmgnRetry?: boolean } = {}): Promise<EntryVerdict> {
     const now = Date.now();
     const depositSol = this.checkDepositSol > 0 ? this.checkDepositSol : 1;
     const mints = [p.tokenXMint, p.tokenYMint].filter((m) => m && this.tokenRisk.shouldCheck(m));
@@ -1478,10 +1478,11 @@ export class App {
           source: opts.source,
           ting: opts.ting,
           smart: opts.smart,
+          heldTokenNewPool: opts.heldTokenNewPool || undefined,
           suggestedRange: ranges?.hold,
           sanity: { solSide: sanity.solSide, tvlUsd: sanity.tvlUsd, gapPct: sanity.gapPct, level: sanity.level },
         }
-      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source, ting: opts.ting, smart: opts.smart, suggestedRange: ranges?.hold, sanity: { solSide: sanity.solSide, tvlUsd: sanity.tvlUsd, gapPct: sanity.gapPct, level: sanity.level } };
+      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source, ting: opts.ting, smart: opts.smart, heldTokenNewPool: opts.heldTokenNewPool || undefined, suggestedRange: ranges?.hold, sanity: { solSide: sanity.solSide, tvlUsd: sanity.tvlUsd, gapPct: sanity.gapPct, level: sanity.level } };
     const checkPos =
       checkPlan?.shares && checkPlan.weights && pool
         ? posModel(
@@ -1500,12 +1501,12 @@ export class App {
   // ---- GMGN retries
 
   /** Checks made without GMGN (rate limited or unreachable), redone once GMGN answers. */
-  private readonly gmgnRetries = new Map<string, { p: PoolSummary; opts: { source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary }; at: number; tries: number }>();
+  private readonly gmgnRetries = new Map<string, { p: PoolSummary; opts: { source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; heldTokenNewPool?: boolean }; at: number; tries: number }>();
 
-  private queueGmgnRetry(p: PoolSummary, opts: { source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; gmgnRetry?: boolean }, at: number): void {
+  private queueGmgnRetry(p: PoolSummary, opts: { source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; heldTokenNewPool?: boolean; gmgnRetry?: boolean }, at: number): void {
     const prev = this.gmgnRetries.get(p.address);
     if (prev && prev.tries >= 3) return;
-    this.gmgnRetries.set(p.address, { p, opts: { source: opts.source, ting: opts.ting, smart: opts.smart }, at: prev?.at ?? at, tries: prev?.tries ?? 0 });
+    this.gmgnRetries.set(p.address, { p, opts: { source: opts.source, ting: opts.ting, smart: opts.smart, heldTokenNewPool: opts.heldTokenNewPool }, at: prev?.at ?? at, tries: prev?.tries ?? 0 });
   }
 
   /** Every 30s: once GMGN isn't paused, redo the waiting checks (shown if it's the open one, logged either way). */
@@ -1719,6 +1720,17 @@ export class App {
     void this.poolCheck();
   }
 
+  /** Your holdings, for matching alerts to them. */
+  private heldList() {
+    return this.assessments().map((a) => ({ pool: a.holding.poolAddress, mint: this.tokenMint(a.holding), a }));
+  }
+
+  /** An alert about the pool you hold: on the position card, no check, not scored. */
+  private skipHeld(alert: TingAlert, a: Assessment): TingResult {
+    this.attachHeldAlert(alert, a);
+    return { heldSkip: true, held: true, pool: a.holding.poolAddress, symbol: `${a.holding.tokenX}-${a.holding.tokenY}`, note: 'You hold this pool: no Pool check; see the position card.' };
+  }
+
   /** Smart LP wallet counts last seen per pool or token (a change re-checks within the cooldown). */
   private readonly smartCount = new Map<string, number>();
   /** Smart LP info for pools you hold, from alerts that didn't start a check (shown on the card). */
@@ -1757,12 +1769,11 @@ export class App {
     const th = this.settings.thresholds();
     // A pool or token you hold: no "should I open" check (the position is monitored already). The
     // alert goes on the position card instead, and isn't scored as a check.
+    // Another pool of a token you hold: its first alert is checked (checkForTing skips it if that turns
+    // out to be the pool you hold, e.g. a token-only alert whose busiest pool is yours).
     if (th.skipHeldAlerts) {
-      const hit = heldMatch(alert.addresses, this.assessments().map((a) => ({ pool: a.holding.poolAddress, mint: this.tokenMint(a.holding), a })));
-      if (hit) {
-        this.attachHeldAlert(alert, hit.a);
-        return set({ heldSkip: true, held: true, pool: hit.pool, symbol: `${hit.a.holding.tokenX}-${hit.a.holding.tokenY}`, note: 'You hold this: no Pool check; see the position card.' });
-      }
+      const hit = heldMatch(alert.addresses, this.heldList());
+      if (hit?.samePool) return set(this.skipHeld(alert, hit.holding.a));
     }
     // A pool checked within the last few minutes shares that check, unless a Smart LP alert's wallet
     // count changed (something new to look at).
@@ -1814,6 +1825,12 @@ export class App {
     // Meteora's search can lag behind a new pool: GeckoTerminal's list of the token's pools as backup.
     if (!target) target = await this.dlmmPoolViaGecko(alert.addresses.filter((a) => a.kind !== 'pool').map((a) => a.address));
     if (!target) return { note: 'No Meteora DLMM pool for this token yet.', noPool: { tries: 0 } };
+    let heldTokenNewPool = false;
+    if (this.settings.thresholds().skipHeldAlerts) {
+      const hit = heldMatch([{ address: target.address }, ...alert.addresses], this.heldList());
+      if (hit?.samePool && hit.holding.pool === target.address) return this.skipHeld(alert, hit.holding.a);
+      heldTokenNewPool = !!hit && !hit.samePool;
+    }
     const key = target.address;
     const mint = this.tokenMint(target);
     const held = this.heldMint(mint);
@@ -1822,8 +1839,8 @@ export class App {
     while (this.userChecks() > 0 || this.checkBusy()) await new Promise((r) => setTimeout(r, 500));
     const v =
       alert.source === 'smartlp'
-        ? await this.runCheck(target, { silent: true, source: 'smartlp', smart: smartSummary(alert.smart) })
-        : await this.runCheck(target, { silent: true, source: 'ting', ting: alert.fields ? { fields: alert.fields, fee: alert.fee, call: tingName(alert.text).call } : undefined });
+        ? await this.runCheck(target, { silent: true, source: 'smartlp', smart: smartSummary(alert.smart), heldTokenNewPool })
+        : await this.runCheck(target, { silent: true, source: 'ting', ting: alert.fields ? { fields: alert.fields, fee: alert.fee, call: tingName(alert.text).call } : undefined, heldTokenNewPool });
     if (v.call === 'Go') {
       const from = alert.source === 'smartlp' ? 'Smart LP' : 'Ting';
       this.notify(`ting:${key}`, 'returning', `${from}: ${target.tokenX}-${target.tokenY} looks like an Open`, `${v.reasons[0] ?? ''}${held ? ' (you already hold this token)' : ''}`, 'ting');
@@ -2883,7 +2900,7 @@ type CheckResult = {
   /** Pool sanity: SOL side, TVL and price gap vs the market (pool-sanity.ts). */
   sanity?: PoolSanity;
   linked?: { wallets: number; pct: number; how: string[]; impact?: { dropPct: number; exhausted: boolean } };
-  a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean; ranges?: { quick?: RangeSuggestion; hold?: RangeSuggestion; planStay?: number; holdMin: number } };
+  a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; heldTokenNewPool?: boolean; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean; ranges?: { quick?: RangeSuggestion; hold?: RangeSuggestion; planStay?: number; holdMin: number } };
 
 interface CheckPrefs {
   pinned: string[];

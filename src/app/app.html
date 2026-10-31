@@ -205,6 +205,7 @@
               }
               <!-- Alerts folded into this check, and the pool's whole timeline of alerts and checks. -->
               @let fa = foldedOf(p.id);
+              @if (p.plan?.heldTokenNewPool) { <span class="pl-5 text-xs text-watch" title="An alert about another pool of a token you already hold: its first alert is checked">new pool of a token you hold</span> }
               @if (fa.length || p.plan?.smart) {
                 <span class="flex items-center gap-2 pl-5 text-xs text-muted-foreground">
                   @if (fa.length) { <span [title]="'Alerts that started or reused this check'">{{ fa.length }} alert{{ fa.length === 1 ? '' : 's' }}@if (sharedCount(fa)) { · {{ sharedCount(fa) }} shared }</span> }

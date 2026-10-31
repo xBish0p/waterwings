@@ -181,23 +181,56 @@ describe('Alerts about held positions', () => {
     spyOn(window, 'fetch').and.callFake((async () => new Response('[]', { status: 200 })) as typeof fetch);
   });
 
-  it('an alert about a pool you hold starts no check; it goes on the position card', async () => {
+  const SOL = 'So11111111111111111111111111111111111111112';
+  const summary = (address: string) => ({ address, name: 'ABC-SOL', tokenX: 'ABC', tokenY: 'SOL', tokenXMint: 'MINTX', tokenYMint: SOL, binStep: 100 });
+  async function setup() {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as any;
     const holding = {
-      wallet: { address: 'W1', label: 'W1', hawkfi: false }, poolAddress: 'POOLX', tokenX: 'ABC', tokenY: 'SOL', tokenXMint: 'MINTX', tokenYMint: 'So11111111111111111111111111111111111111112',
+      wallet: { address: 'W1', label: 'W1', hawkfi: false }, poolAddress: 'POOLX', tokenX: 'ABC', tokenY: 'SOL', tokenXMint: 'MINTX', tokenYMint: SOL,
       binStep: 100, balancesUsd: 100, unclaimedFeesUsd: 0, totalDepositUsd: 100, pnlUsd: 0, pnlPct: 0, feePerTvl24h: 0, positions: ['P'], positionsOutOfRange: [], pnlReliable: true,
     };
     app.assessments.set([{ holding, risks: [], verdict: 'Hold', reasons: [] }]);
-    const run = spyOn(app, 'runCheck').and.callThrough();
-    await app.handleTingAlert({ id: 7, t: Date.now(), text: '🔥 ABC (ABC)', urls: [], addresses: [{ address: 'MINTX', kind: 'token', from: 'gmgn' }] });
+    const run = spyOn(app, 'runCheck').and.returnValue(Promise.resolve({ call: 'Caution', reasons: [] }));
+    return { fixture, app, run };
+  }
+  const alert = (id: number, addresses: { address: string; kind: string }[]) => ({ id, t: Date.now(), text: '🔥 ABC (ABC)', urls: [], addresses: addresses.map((a) => ({ ...a, from: 'test' })) });
+
+  it('an alert about the pool you hold starts no check; it goes on the position card', async () => {
+    const { fixture, app, run } = await setup();
+    await app.handleTingAlert(alert(7, [{ address: 'POOLX', kind: 'pool' }]));
     expect(run).not.toHaveBeenCalled();
     expect(app.tingResults().get(7).heldSkip).toBeTrue();
     expect(app.alerts().some((x: any) => x.key === app.rowId(app.assessments()[0]))).toBeTrue();
-    // Turned off: it checks as before (the check itself fails here: no network in tests).
-    app.settings.thresholds.update((t: any) => ({ ...t, skipHeldAlerts: 0 }));
-    await app.handleTingAlert({ id: 8, t: Date.now(), text: '🔥 ABC (ABC)', urls: [], addresses: [{ address: 'MINTX', kind: 'token', from: 'gmgn' }] });
+    fixture.destroy();
+  });
+
+  it('the first alert about another pool of a token you hold is checked, tagged as such', async () => {
+    const { fixture, app, run } = await setup();
+    spyOn(app.meteora, 'poolDetail').and.callFake(async (a: string) => (a === 'POOLY' ? { summary: summary('POOLY'), stats: {} } : undefined));
+    await app.handleTingAlert(alert(8, [{ address: 'POOLY', kind: 'pool' }, { address: 'MINTX', kind: 'token' }]));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect((run.calls.mostRecent().args as any[])[1].heldTokenNewPool).toBeTrue();
     expect(app.tingResults().get(8).heldSkip).toBeUndefined();
+    fixture.destroy();
+  });
+
+  it('a token-only alert whose busiest pool is the one you hold is skipped', async () => {
+    const { fixture, app, run } = await setup();
+    spyOn(app.meteora, 'poolDetail').and.resolveTo(undefined);
+    spyOn(app.meteora, 'poolsForToken').and.resolveTo([{ ...summary('POOLX'), tvl: 1, volume24h: 1 }]);
+    await app.handleTingAlert(alert(9, [{ address: 'MINTX', kind: 'token' }]));
+    expect(run).not.toHaveBeenCalled();
+    expect(app.tingResults().get(9).heldSkip).toBeTrue();
+    fixture.destroy();
+  });
+
+  it('with the setting off, the pool you hold is checked as before', async () => {
+    const { fixture, app, run } = await setup();
+    app.settings.thresholds.update((t: any) => ({ ...t, skipHeldAlerts: 0 }));
+    spyOn(app.meteora, 'poolDetail').and.callFake(async (a: string) => (a === 'POOLX' ? { summary: summary('POOLX'), stats: {} } : undefined));
+    await app.handleTingAlert(alert(10, [{ address: 'POOLX', kind: 'pool' }]));
+    expect(run).toHaveBeenCalledTimes(1);
     fixture.destroy();
   });
 });

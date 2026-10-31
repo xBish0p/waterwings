@@ -22,12 +22,15 @@ export interface TingResult {
 }
 
 /**
- * The holding an alert is about, if you hold its pool or token (pool matches first). Alerts about
- * held pools or tokens don't start a Pool check.
+ * The holding an alert is about: the exact pool you hold (no Pool check), or else a token you hold
+ * (another pool of it may be checked: the first alert about that pool does).
  */
-export function heldMatch<H extends { pool: string; mint?: string }>(addresses: { address: string }[], holdings: H[]): H | undefined {
+export function heldMatch<H extends { pool: string; mint?: string }>(addresses: { address: string }[], holdings: H[]): { holding: H; samePool: boolean } | undefined {
   const keys = new Set(addresses.map((a) => a.address));
-  return holdings.find((h) => keys.has(h.pool)) ?? holdings.find((h) => !!h.mint && keys.has(h.mint));
+  const pool = holdings.find((h) => keys.has(h.pool));
+  if (pool) return { holding: pool, samePool: true };
+  const token = holdings.find((h) => !!h.mint && keys.has(h.mint));
+  return token ? { holding: token, samePool: false } : undefined;
 }
 
 /** A finished check is reused for later alerts on the same pool or token this long. */

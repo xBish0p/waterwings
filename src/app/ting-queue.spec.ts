@@ -66,9 +66,9 @@ describe('one Ting check per pool or token at a time', () => {
 describe('alerts about what you hold', () => {
   const holdings = [{ pool: 'POOL1', mint: 'MINT1' }, { pool: 'POOL2', mint: 'MINT2' }];
 
-  it('matches an alert to a held pool first, then a held token', () => {
-    expect(heldMatch([{ address: 'POOL2' }, { address: 'MINT1' }], holdings)).toBe(holdings[1]);
-    expect(heldMatch([{ address: 'MINT1' }], holdings)).toBe(holdings[0]);
+  it('matches an alert to the exact held pool first, then to a held token (another pool of it)', () => {
+    expect(heldMatch([{ address: 'POOL2' }, { address: 'MINT1' }], holdings)).toEqual({ holding: holdings[1], samePool: true });
+    expect(heldMatch([{ address: 'POOL9' }, { address: 'MINT1' }], holdings)).toEqual({ holding: holdings[0], samePool: false });
     expect(heldMatch([{ address: 'OTHER' }], holdings)).toBeUndefined();
   });
 
