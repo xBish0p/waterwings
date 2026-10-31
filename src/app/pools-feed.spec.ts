@@ -1,4 +1,4 @@
-import { FeedAlert, FeedResult, foldAlerts, keepRow, nowOrder, plainSkip, timeline, timelineSummary } from './pools-feed';
+import { FeedAlert, FeedResult, foldAlerts, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
 
 const MIN = 60_000;
 const T = 1_800_000_000_000;
@@ -94,5 +94,19 @@ describe('plain skips', () => {
     expect(keepRow({ folded: 0, open: false, pinned: false, skip: true }, 'skips')).toBeTrue();
     expect(keepRow({ folded: 0, open: false, pinned: false, skip: false }, 'skips')).toBeFalse();
     expect(keepRow({ folded: 0, open: false, pinned: false, skip: true }, 'all')).toBeTrue();
+  });
+});
+
+describe('repeat skips', () => {
+  it('keeps the newest Skip of a token that only ever got Skips; tokens with another call keep every row', () => {
+    const rows = [
+      { k: 'A', skip: true, t: 3 },
+      { k: 'B', skip: true, t: 2 },
+      { k: 'A', skip: true, t: 1 },
+      { k: 'B', skip: false, t: 0 },
+      { k: 'B', skip: true, t: -1 },
+    ];
+    const out = oneSkipPerToken(rows, (r) => r.k, (r) => r.skip, (k) => k === 'A');
+    expect(out.map((r) => r.t)).toEqual([3, 2, 0, -1]);
   });
 });

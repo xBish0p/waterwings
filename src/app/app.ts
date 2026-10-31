@@ -35,7 +35,7 @@ import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './smart-lp';
-import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, plainSkip, timeline, timelineSummary } from './pools-feed';
+import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
 import { Bucket, afterDip, hawkfiFee, hourBucket, losingAfter, poolAgeBucket, progressPct, sparkPoints, sparkZero } from './personal';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
@@ -1762,9 +1762,14 @@ export class App {
       const skip = plainSkip({ calls: p.calls, verdict: p.verdict, smartLp: p.plan?.source === 'smartlp' || folded.some((a) => a.source === 'smartlp'), pinned: r.pinned, held: heldPools.has(p.pool) || (!!p.mint && heldMints.has(p.mint)), warning });
       return { r, keep: { source: p.plan?.source, folded: folded.length, open: isOpenCall(p), pinned: r.pinned, skip } };
     });
+    // Repeat Skip/Skip checks of a token that never got another call: one row (the newest, with its count).
+    const tokenOf = (p: { mint?: string; pool: string }) => p.mint ?? p.pool;
+    const bothSkip = (p: { calls?: { quick: string; hold: string }; verdict: string }) => (p.calls ? p.calls.quick === 'Skip' && p.calls.hold === 'Skip' : p.verdict === 'Skip');
+    const otherCall = new Set(this.recentChecks().filter((r) => !bothSkip(r.latest)).map((r) => tokenOf(r.latest)));
+    const once = (xs: typeof rows) => oneSkipPerToken(xs, (x) => tokenOf(x.r.latest), (x) => bothSkip(x.r.latest), (k) => !otherCall.has(k));
     const kept = rows.filter((x) => keepRow(x.keep, f));
-    if (f !== 'all') return { rows: kept.map((x) => x.r), skipped: [] as typeof kept[number]['r'][] };
-    return { rows: kept.filter((x) => !x.keep.skip).map((x) => x.r), skipped: kept.filter((x) => x.keep.skip).map((x) => x.r) };
+    if (f !== 'all') return { rows: (f === 'skips' ? kept : once(kept)).map((x) => x.r), skipped: [] as typeof kept[number]['r'][] };
+    return { rows: once(kept.filter((x) => !x.keep.skip)).map((x) => x.r), skipped: kept.filter((x) => x.keep.skip).map((x) => x.r) };
   });
   protected readonly feedRows = computed(() => this.feedSplit().rows);
   protected readonly skippedRows = computed(() => this.feedSplit().skipped);

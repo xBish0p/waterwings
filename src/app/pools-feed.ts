@@ -117,6 +117,22 @@ export function plainSkip(r: { calls?: { quick: string; hold: string }; verdict:
   return skip && !r.smartLp && !r.pinned && !r.held && !r.warning;
 }
 
+/**
+ * Repeat skips: for a token whose every check was Skip/Skip, only the newest row stays (it carries
+ * the "N checks" count). A token with any other call keeps every row. Rows come newest first.
+ */
+export function oneSkipPerToken<T>(rows: T[], key: (r: T) => string, skip: (r: T) => boolean, allSkip: (key: string) => boolean): T[] {
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    if (!skip(r)) return true;
+    const k = key(r);
+    if (!allSkip(k)) return true;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
 export function keepRow(r: FilterableRow, f: FeedFilter): boolean {
   if (f === 'skips') return !!r.skip;
   if (f === 'alerts') return !!r.source || r.folded > 0;
