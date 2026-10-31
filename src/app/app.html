@@ -837,6 +837,12 @@
           <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ rr.reasons[0] }}</span>
         </span>
       }
+      @for (pl of personalLines(a); track pl.badge) {
+        <span class="flex items-center gap-2 text-xs" [title]="pl.title">
+          <span hlmBadge [variant]="pl.tone">{{ pl.badge }}</span>
+          <span class="min-w-0 flex-1 truncate">{{ pl.text }}</span>
+        </span>
+      }
       @if (liveDrop().get(rowId(a)); as fd) {
         <span class="flex items-center gap-2 text-xs" title="Speed of the drop against your range width (shown and alerted; not part of the verdict yet)">
           <span hlmBadge [variant]="fd.level === 'close' ? 'close' : 'watch'">{{ fd.level === 'close' ? 'Fast drop' : fd.level === 'close-soon' ? 'Dropping' : 'Slow drop' }}</span>
@@ -1143,6 +1149,7 @@
             @if (momentum(cr.a.pool, cr.a.pace); as cm) {
               @if (cm.normal !== undefined) { <span hlmBadge variant="secondary" [title]="cm.label">Volume {{ cm.raw! / cm.normal! | number: '1.2-2' }}× normal for the hour</span> }
             }
+            @for (pc of personalCheck(cr.a, savedAt); track pc.text) { <span hlmBadge [variant]="pc.tone" [title]="pc.title">{{ pc.text }}</span> }
             @if (cr.a.outlook?.accumulation) { <span hlmBadge variant="default" [title]="cr.a.outlook!.accumulation!">Accumulation</span> }
             @if (cr.a.pace?.borrowedFrom; as bf) { <span hlmBadge variant="outline" title="This pool is too new for its own price history">New pool · history from {{ bf }}</span> }
             @if (cr.filling?.holders) { <span hlmBadge variant="outline" class="gap-1"><hlm-spinner aria-label="Reading top holders" class="text-[length:--spacing(3)]" />Holders</span> }

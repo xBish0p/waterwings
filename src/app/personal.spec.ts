@@ -1,4 +1,4 @@
-import { ClosedPosition, cumulative, hawkfiFee, holdings, periodKeys, progressPct, sparkPoints, summary } from './personal';
+import { ClosedPosition, afterDip, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
 
 const H = 3600;
 const pos = (pool: string, created: number, closed: number, dep: number, wd: number, fee = 0): ClosedPosition => ({ pool, pair: pool + '-SOL', created, closed, depositSol: dep, withdrawSol: wd, feesSol: fee });
@@ -51,5 +51,26 @@ describe('personal history', () => {
     expect(progressPct({ poolsKnown: 0, poolsDone: 0, positionsDone: 0 })).toBe(0);
     expect(sparkPoints([[0, 0]], 64, 20)).toBe('');
     expect(sparkPoints([[0, 0], [10, 1], [20, -1]], 64, 20).split(' ').length).toBe(3);
+  });
+
+  it('your record: after a dip, still losing after N hours, pool age and time of day', () => {
+    const hs = holdings(hawk, true);
+    // The run dips to −5% after its first close and ends −1.3%: reached −5%, never back to even.
+    expect(afterDip(hs, 5)).toEqual({ n: 1, back: 0 });
+    expect(afterDip(hs, 50)).toEqual({ n: 0, back: 0 });
+    // At 2h it was −8%, it ended −1.3%: not lower.
+    expect(losingAfter(hs, 2)).toEqual({ n: 1, endedLower: 0 });
+    const created = new Map([['A', -3 * H]]);
+    expect(poolAgeBucket(hs, created, 1)?.holdings).toBe(1);
+    expect(poolAgeBucket(hs, created, 1)?.label).toBe('pools under 6h old');
+    expect(hourBucket(hs, 3)?.holdings).toBe(1);
+    expect(hourBucket(hs, 3)?.label).toBe('opens 00:00-06:00 UTC');
+  });
+
+  it('the realised part of a run counts positions since the run started', () => {
+    const r = realisedRun(hawk, 'A', 0)!;
+    expect(r.positions).toBe(4);
+    expect(realisedRun(hawk, 'A', 10 * H)!.positions).toBe(1);
+    expect(realisedRun(hawk, 'B', 0)).toBeUndefined();
   });
 });

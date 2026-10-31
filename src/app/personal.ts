@@ -182,3 +182,66 @@ export function sparkZero(series: [number, number][], h: number): number {
   const [y0, y1] = [Math.min(0, ...ys), Math.max(0, ...ys)];
   return y1 > y0 ? h - ((0 - y0) / (y1 - y0)) * h : h / 2;
 }
+
+/** After a holding first reached −`pct`% (realised), how many got back to even. */
+export function afterDip(hs: Holding[], pct: number): { n: number; back: number } {
+  let n = 0;
+  let back = 0;
+  for (const h of hs) {
+    const i = h.path.findIndex(([, v]) => v <= -pct);
+    if (i < 0) continue;
+    n++;
+    if (h.path.slice(i + 1).some(([, v]) => v >= 0)) back++;
+  }
+  return { n, back };
+}
+
+/** Holdings still losing at their first close `hours` or more after opening: how many ended lower than that. */
+export function losingAfter(hs: Holding[], hours: number): { n: number; endedLower: number } {
+  let n = 0;
+  let endedLower = 0;
+  for (const h of hs) {
+    const at = h.path.find(([t]) => t >= h.open + hours * 3600);
+    if (!at || at[1] >= 0) continue;
+    n++;
+    if (h.netPct < at[1]) endedLower++;
+  }
+  return { n, endedLower };
+}
+
+export interface Bucket {
+  label: string;
+  holdings: number;
+  winners: number;
+  netSol: number;
+}
+
+const bucket = (label: string, hs: Holding[]): Bucket => ({ label, holdings: hs.length, winners: hs.filter((h) => h.netSol > 0).length, netSol: hs.reduce((s, h) => s + h.netSol, 0) });
+
+/** Pool age at open (Meteora's pool creation time, epoch s): under 6h, 6-48h, 2 days+. */
+export function poolAgeBucket(hs: Holding[], poolCreated: Map<string, number>, ageH: number): Bucket | undefined {
+  const [lo, hi, label] = ageH < 6 ? [0, 6, 'pools under 6h old'] : ageH < 48 ? [6, 48, 'pools 6-48h old'] : [48, Infinity, 'pools 2 days+ old'];
+  const xs = hs.filter((h) => {
+    const c = poolCreated.get(h.pool);
+    if (!c) return false;
+    const a = (h.open - c) / 3600;
+    return a >= lo && a < hi;
+  });
+  return xs.length ? bucket(label, xs) : undefined;
+}
+
+/** Opens in the same 6-hour block of the day (UTC). */
+export function hourBucket(hs: Holding[], hourUtc: number): Bucket | undefined {
+  const lo = Math.floor(hourUtc / 6) * 6;
+  const xs = hs.filter((h) => Math.floor(new Date(h.open * 1000).getUTCHours() / 6) * 6 === lo);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return xs.length ? bucket(`opens ${pad(lo)}:00-${pad(lo + 6)}:00 UTC`, xs) : undefined;
+}
+
+/** The realised part of a run in one pool: positions opened since `sinceS` (rebalance gap allowed). */
+export function realisedRun(positions: ClosedPosition[], pool: string, sinceS: number): { netSol: number; capitalSol: number; positions: number } | undefined {
+  const xs = positions.filter((p) => p.pool === pool && p.created >= sinceS - REBALANCE_GAP_S);
+  if (!xs.length) return undefined;
+  const h = toHolding([...xs].sort((a, b) => a.created - b.created));
+  return h ? { netSol: h.netSol, capitalSol: h.capitalSol, positions: xs.length } : undefined;
+}

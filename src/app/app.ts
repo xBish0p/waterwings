@@ -37,7 +37,7 @@ import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fie
 import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './smart-lp';
 import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
-import { hawkfiFee, progressPct, sparkPoints, sparkZero } from './personal';
+import { Bucket, afterDip, hawkfiFee, hourBucket, losingAfter, poolAgeBucket, progressPct, sparkPoints, sparkZero } from './personal';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { SOUNDS, play, soundFor } from './sounds';
 import { GMGN_HELD, GMGN_OPEN, GMGN_REST } from './gmgn';
@@ -727,6 +727,8 @@ export class App {
     { key: 'closeAlarm', label: 'Close alarm: siren every 30 s until acknowledged, sticky notification, flashing tab', unit: '1 = on, 0 = off' },
     { key: 'quietFromHour', label: 'Quiet hours for the Close alarm sound: from', unit: 'hour 0-23 (-1 = off)' },
     { key: 'quietToHour', label: '...to', unit: 'hour 0-23' },
+    { key: 'personalStopPct', label: 'Your stop (shown on cards only): a position this far down, fees in', unit: '% (0 = off)' },
+    { key: 'personalStopHours', label: 'Your time stop (shown on cards only): still losing after', unit: 'hours (0 = off)' },
     { key: 'hawkfiFeePct', label: 'HawkFi fee on collected fees (estimate, for the wallet figures)', unit: '%' },
     { key: 'skipHeldAlerts', label: 'Alerts about a pool I hold don\u2019t start a Pool check (shown on the position card instead); the first alert about another pool of a token I hold still does', unit: '1 = on, 0 = check anyway' },
     { key: 'alertRecheckMin', label: 'A pool checked this recently isn\u2019t checked again for a new alert (it shares that check)', unit: 'minutes' },
@@ -769,7 +771,7 @@ export class App {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
       { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertRecheckMin', 'hawkfiFeePct'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct', 'feeRealized'] },
-      { title: 'Exit: SL and sell-offs', keys: ['slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
+      { title: 'Exit: SL and sell-offs', keys: ['personalStopPct', 'personalStopHours', 'slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
     ];
     const listed = new Set(groups.flatMap((g) => g.keys));
@@ -1011,6 +1013,7 @@ export class App {
   ): Promise<void> {
     const SOL = 'So11111111111111111111111111111111111111112';
     const solUsd = await this.solPrice.get();
+    if (solUsd) this.solUsdNow.set(solUsd);
     const t = this.settings.thresholds();
     const out = new Map<string, TpRow>();
     await Promise.all(
@@ -2662,6 +2665,72 @@ export class App {
   }
 
   /** "40m", "3h", "2d" for a duration in hours. */
+  // ---- Your record (from your own closed positions; display only) ---------------------------
+
+  private readonly solUsdNow = signal(0);
+  /** Fewer holdings than this in a group and the line isn't shown. */
+  private readonly recordMin = 10;
+
+  /**
+   * A held position's result so far, % of the money in it, fees in. Direct wallets: Meteora's PnL.
+   * HawkFi: the run's closed positions (stored history) plus the open one, over the most deployed.
+   */
+  protected heldPct(a: Assessment): number | undefined {
+    const h = a.holding;
+    if (h.pnlReliable && !h.wallet.hawkfi) return h.totalDepositUsd > 0 ? h.pnlPct : undefined;
+    const sol = this.solUsdNow();
+    const since = h.runStart ?? h.openedAt;
+    const run = since ? this.personal.run(h.wallet.address, h.poolAddress, since) : undefined;
+    if (!sol || h.totalDepositUsd <= 0) return undefined;
+    const curNet = h.pnlUsd / sol;
+    const cap = Math.max(run?.capitalSol ?? 0, h.totalDepositUsd / sol);
+    return ((curNet + (run?.netSol ?? 0)) / cap) * 100;
+  }
+
+  /** Card lines: your stop, your time stop, and your record once a position is 3% down. */
+  protected personalLines(a: Assessment): { tone: 'close' | 'watch'; badge: string; text: string; title: string }[] {
+    const t = this.settings.thresholds();
+    const pct = this.heldPct(a);
+    if (pct === undefined || pct >= 0) return [];
+    const hs = this.personal.all().holdings;
+    const out: { tone: 'close' | 'watch'; badge: string; text: string; title: string }[] = [];
+    const how = a.holding.wallet.hawkfi ? 'HawkFi run: closed positions so far plus the open one, fees in (HawkFi fee not taken off).' : "Meteora's PnL for this position, fees in.";
+    const dipAt = t.personalStopPct > 0 ? t.personalStopPct : 5;
+    const dip = afterDip(hs, dipAt);
+    const record = dip.n >= this.recordMin ? `${dip.back} of ${dip.n} of yours got back from −${dipAt}%` : '';
+    const recordLong = dip.n >= this.recordMin ? ` Once ${dipAt}% down (realised), ${dip.back} of your ${dip.n} holdings got back to even.` : '';
+    const p = `${pct.toFixed(1)}%`;
+    if (t.personalStopPct > 0 && pct <= -t.personalStopPct) {
+      out.push({ tone: 'close', badge: 'Your stop', text: `${p}, past your −${t.personalStopPct}%${record ? ' · ' + record : ''}`, title: `${how}${recordLong} Your stop is a Setting (display only; the verdict and alerts don't use it).` });
+    } else if (pct <= -3 && record) {
+      out.push({ tone: 'watch', badge: 'Your record', text: `${p} · ${record}`, title: `${how}${recordLong} From your own closed positions (Settings → Wallets).` });
+    }
+    const since = a.holding.runStart ?? a.holding.openedAt;
+    const heldH = since ? (this.clock() - since) / 3_600_000 : 0;
+    if (t.personalStopHours > 0 && heldH >= t.personalStopHours) {
+      const la = losingAfter(hs, t.personalStopHours);
+      const tail = la.n >= this.recordMin ? ` · ${la.endedLower} of ${la.n} of yours ended lower` : '';
+      out.push({ tone: 'close', badge: 'Your time stop', text: `still losing after ${this.hoursText(heldH)}${tail}`, title: `${how} Of your holdings still losing ${t.personalStopHours}h in, ${la.endedLower} of ${la.n} closed lower than they were then. Your time stop is a Setting (display only; the verdict and alerts don't use it).` });
+    }
+    return out;
+  }
+
+  /** Pool check lines: your record on pools this old, and on opens at this time of day. */
+  protected personalCheck(a: Assessment, at?: number): { tone: 'close' | 'hold' | 'outline'; text: string; title: string }[] {
+    const { holdings: hs, poolCreated } = this.personal.all();
+    const show = (b: Bucket | undefined) => {
+      if (!b || b.holdings < this.recordMin) return [];
+      const win = Math.round((b.winners / b.holdings) * 100);
+      const tone: 'close' | 'hold' | 'outline' = b.netSol < 0 && win < 50 ? 'close' : b.netSol > 0 && win >= 55 ? 'hold' : 'outline';
+      return [{ tone, text: `You, ${b.label}: ${win}% won · ${b.netSol >= 0 ? '+' : ''}${b.netSol.toFixed(1)} SOL`, title: `Your own closed holdings (${b.holdings}), fees in, before any HawkFi fee. Shown only, not in the call.` }];
+    };
+    // A saved check is judged at the time it was made.
+    const now = at ?? this.clock();
+    const created = a.pool?.createdAt;
+    const ageH = created ? (now - created) / 3_600_000 : undefined;
+    return [...(ageH !== undefined ? show(poolAgeBucket(hs, poolCreated, ageH)) : []), ...show(hourBucket(hs, new Date(now).getUTCHours()))];
+  }
+
   protected hoursText(h: number): string {
     return h < 1 ? `${Math.max(1, Math.round(h * 60))}m` : h < 48 ? `${Math.round(h)}h` : h <= 30 * 24 ? `${Math.round(h / 24)}d` : 'over a month';
   }
@@ -2677,6 +2746,8 @@ export class App {
    * steps; every step is cached, so later refreshes only look at new rebalances.
    */
   private async updateRuns(holdings: Assessment['holding'][], resolved: ResolvedAddress[], wallets: TrackedWallet[]): Promise<void> {
+    // Keep the realised part of HawkFi runs current for the "your stop" line.
+    void this.personal.refreshHeld(holdings.filter((h) => h.wallet.hawkfi || !h.pnlReliable).map((h) => ({ wallet: h.wallet, pool: h.poolAddress })));
     let changed = false;
     for (const h of holdings) {
       if (!(h.wallet.hawkfi || !h.pnlReliable) || !h.positions.length) continue;

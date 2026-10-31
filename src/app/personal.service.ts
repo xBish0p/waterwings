@@ -1,10 +1,10 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { getJson } from './http';
 import { RateGate } from './rate-gate';
 import { SettingsService } from './settings.service';
 import { SolanaService } from './solana.service';
 import { TrackedWallet } from './models';
-import { ClosedPosition, HistoryProgress, WalletSummary, cumulative, holdings, summary } from './personal';
+import { ClosedPosition, Holding, HistoryProgress, WalletSummary, cumulative, holdings, realisedRun, summary } from './personal';
 
 const D = 'https://dlmm.datapi.meteora.ag';
 /** Background history reads: one at a time, spaced, well under Meteora's limits. */
@@ -15,6 +15,8 @@ interface StoredPool {
   pair: string;
   lastClosedAt: number;
   done: boolean;
+  /** When Meteora created the pool (epoch s), for "your record on pools this old". */
+  created?: number;
 }
 
 /** What is kept per wallet in data/personal/<id>.json (git-ignored), through the journal server. */
@@ -35,6 +37,9 @@ export interface WalletHistory {
   series: [number, number][];
   /** Whether the history was read as a HawkFi wallet (rebalances chained; HawkFi's fee applies). */
   hawkfi?: boolean;
+  holdings?: Holding[];
+  positions?: ClosedPosition[];
+  poolCreated?: Map<string, number>;
 }
 
 const num = (v: unknown) => {
@@ -53,6 +58,18 @@ export class PersonalService {
   private readonly solana = inject(SolanaService);
   /** Per wallet entry (its address): state for the Settings row. */
   readonly state = signal<Map<string, WalletHistory>>(new Map());
+  /** Every learning wallet's holdings together, and pool creation times, for "your record" lines. */
+  readonly all = computed(() => {
+    const on = new Set(this.settings.wallets().filter((w) => this.enabled(w)).map((w) => w.address));
+    const hs: Holding[] = [];
+    const created = new Map<string, number>();
+    for (const [a, h] of this.state()) {
+      if (!on.has(a)) continue;
+      hs.push(...(h.holdings ?? []));
+      for (const [k, v] of h.poolCreated ?? []) created.set(k, v);
+    }
+    return { holdings: hs, poolCreated: created };
+  });
   private readonly stopping = new Set<string>();
   private readonly running = new Set<string>();
 
@@ -83,6 +100,51 @@ export class PersonalService {
     s.hawkfi = on;
     await this.save(w, s);
     this.show({ ...w, hawkfi: on }, s, this.state().get(w.address)?.status ?? 'idle');
+  }
+
+  /** The realised part of the current run in a pool (closed positions since the run started), from the stored history. */
+  run(walletAddress: string, pool: string, sinceMs: number): ReturnType<typeof realisedRun> {
+    const ps = this.state().get(walletAddress)?.positions;
+    return ps ? realisedRun(ps, pool, sinceMs / 1000) : undefined;
+  }
+
+  /**
+   * Re-reads closed positions for pools you hold right now (at most every 5 minutes per pool), so a
+   * HawkFi run's realised result is current. One call per held pool.
+   */
+  async refreshHeld(held: { wallet: TrackedWallet; pool: string }[]): Promise<void> {
+    for (const { wallet: w, pool } of held) {
+      if (!this.enabled(w) || this.running.has(w.address)) continue;
+      const key = `${w.address}:${pool}`;
+      if (Date.now() - (this.heldAt.get(key) ?? 0) < 5 * 60_000) continue;
+      this.heldAt.set(key, Date.now());
+      const s = await this.load(w);
+      if (!s) continue;
+      try {
+        const owner = w.owner ?? (await this.solana.resolve(w.address)).owner;
+        const pair = s.pools.find((p) => p.pool === pool)?.pair ?? '';
+        const fresh = await this.poolPositions(owner, pool, pair);
+        s.positions = [...s.positions.filter((x) => x.pool !== pool), ...fresh];
+        await this.save(w, s);
+        this.show(w, s, this.state().get(w.address)?.status ?? 'idle');
+      } catch {
+        // Next time.
+      }
+    }
+  }
+  private readonly heldAt = new Map<string, number>();
+
+  private async poolPositions(owner: string, pool: string, pair: string): Promise<ClosedPosition[]> {
+    const fresh: ClosedPosition[] = [];
+    for (let page = 1; page <= 20; page++) {
+      const r = await this.get<any>(`${D}/positions/${pool}/pnl?user=${owner}&page=${page}&page_size=100`);
+      for (const x of r.positions ?? []) {
+        if (!x.isClosed || !x.closedAt || !x.createdAt) continue;
+        fresh.push({ pool, pair, created: num(x.createdAt), closed: num(x.closedAt), depositSol: num(x.allTimeDeposits?.total?.sol), withdrawSol: num(x.allTimeWithdrawals?.total?.sol), feesSol: num(x.allTimeFees?.total?.sol), feesUsd: num(x.allTimeFees?.total?.usd) });
+      }
+      if (!r.hasNext) break;
+    }
+    return fresh;
   }
 
   stop(w: TrackedWallet): void {
@@ -125,7 +187,7 @@ export class PersonalService {
         for (const p of r.pools ?? []) {
           const last = num(p.lastClosedAt);
           const prev = known.get(p.poolAddress);
-          known.set(p.poolAddress, { pool: p.poolAddress, pair: `${p.tokenX}-${p.tokenY}`, lastClosedAt: last, done: !!prev?.done && prev.lastClosedAt >= last });
+          known.set(p.poolAddress, { ...prev, pool: p.poolAddress, pair: `${p.tokenX}-${p.tokenY}`, lastClosedAt: last, done: !!prev?.done && prev.lastClosedAt >= last });
         }
         if (!r.hasNext) break;
       }
@@ -134,21 +196,24 @@ export class PersonalService {
       let sinceSave = 0;
       for (const p of s.pools.filter((x) => !x.done)) {
         if (this.stopping.has(w.address)) break;
-        const fresh: ClosedPosition[] = [];
-        for (let page = 1; page <= 20; page++) {
-          const r = await this.get<any>(`${D}/positions/${p.pool}/pnl?user=${owner}&page=${page}&page_size=100`);
-          for (const x of r.positions ?? []) {
-            if (!x.isClosed || !x.closedAt || !x.createdAt) continue;
-            fresh.push({ pool: p.pool, pair: p.pair, created: num(x.createdAt), closed: num(x.closedAt), depositSol: num(x.allTimeDeposits?.total?.sol), withdrawSol: num(x.allTimeWithdrawals?.total?.sol), feesSol: num(x.allTimeFees?.total?.sol), feesUsd: num(x.allTimeFees?.total?.usd) });
-          }
-          if (!r.hasNext) break;
-        }
+        const fresh = await this.poolPositions(owner, p.pool, p.pair);
         s.positions = [...s.positions.filter((x) => x.pool !== p.pool), ...fresh];
         p.done = true;
         this.show(w, s, 'running');
         if (++sinceSave >= 5) {
           sinceSave = 0;
           await this.save(w, s);
+        }
+      }
+      // Pool creation times, 50 pools a call, for pools that don't have one yet.
+      const missing = s.pools.filter((p) => !p.created);
+      for (let i = 0; i < missing.length && !this.stopping.has(w.address); i += 50) {
+        const chunk = missing.slice(i, i + 50);
+        const r = await this.get<any>(`${D}/pools?page_size=${chunk.length}&filter_by=${encodeURIComponent(`pool_address=[${chunk.map((p) => p.pool).join(',')}]`)}`).catch(() => undefined);
+        const byAddr = new Map<string, any>((r?.data ?? []).map((x: any) => [x.address, x] as const));
+        for (const p of chunk) {
+          const c = num(byAddr.get(p.pool)?.created_at);
+          if (c) p.created = c > 1e12 ? c / 1000 : c;
         }
       }
       s.lastSync = Date.now();
@@ -187,6 +252,9 @@ export class PersonalService {
       summary: summary(hs, s.positions),
       hawkfi: s.hawkfi,
       series: cumulative(hs),
+      holdings: hs,
+      positions: s.positions,
+      poolCreated: new Map(s.pools.filter((p) => p.created).map((p) => [p.pool, p.created!] as const)),
     });
   }
 

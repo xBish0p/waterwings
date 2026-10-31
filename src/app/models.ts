@@ -80,6 +80,10 @@ export interface Thresholds {
   feeRealized: number;
   /** HawkFi's share of the fees it claims, % (estimate; 8% per HawkFi's FAQ). */
   hawkfiFeePct: number;
+  /** Your own stop (display only): a held position this far down, fees in, % (0 = off). */
+  personalStopPct: number;
+  /** Your own time stop (display only): still losing after this many hours (0 = off). */
+  personalStopHours: number;
   /** Alerts (Ting, Smart LP) about a pool or token you hold don't start a Pool check (1 = on). */
   skipHeldAlerts: number;
   /** A pool checked this recently isn't checked again for a new alert; the alert shares that result. */
@@ -160,6 +164,8 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   horizonAlerts: 1,
   feeRealized: 0,
   hawkfiFeePct: 8,
+  personalStopPct: 5,
+  personalStopHours: 2,
   skipHeldAlerts: 1,
   alertRecheckMin: 15,
   stRenewDay: 1,
