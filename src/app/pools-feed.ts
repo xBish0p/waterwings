@@ -96,7 +96,7 @@ export function nowOrder(lines: PendingLine[]): PendingLine[] {
   return [...lines].sort((a, b) => ORDER[a.state] - ORDER[b.state] || (a.state === 'waiting' ? a.alert.t - b.alert.t : b.alert.t - a.alert.t));
 }
 
-export type FeedFilter = 'all' | 'alerts' | 'mine' | 'opens' | 'pinned';
+export type FeedFilter = 'all' | 'alerts' | 'mine' | 'opens' | 'pinned' | 'skips';
 
 export interface FilterableRow {
   /** Where the check came from: an alert, or run by hand. */
@@ -104,9 +104,21 @@ export interface FilterableRow {
   folded: number;
   open: boolean;
   pinned: boolean;
+  /** A plain skip (plainSkip): grouped under All, listed under Skips. */
+  skip?: boolean;
+}
+
+/**
+ * A check that is only noise: both calls Skip, and nothing that should stay in view (a pin, a pool
+ * you hold, a Smart LP alert, or a warning such as rug risk or a sell-off).
+ */
+export function plainSkip(r: { calls?: { quick: string; hold: string }; verdict: string; smartLp: boolean; pinned: boolean; held: boolean; warning: boolean }): boolean {
+  const skip = r.calls ? r.calls.quick === 'Skip' && r.calls.hold === 'Skip' : r.verdict === 'Skip';
+  return skip && !r.smartLp && !r.pinned && !r.held && !r.warning;
 }
 
 export function keepRow(r: FilterableRow, f: FeedFilter): boolean {
+  if (f === 'skips') return !!r.skip;
   if (f === 'alerts') return !!r.source || r.folded > 0;
   if (f === 'mine') return !r.source;
   if (f === 'opens') return r.open;

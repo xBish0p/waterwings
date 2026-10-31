@@ -35,7 +35,7 @@ import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './smart-lp';
-import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, timeline, timelineSummary } from './pools-feed';
+import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, plainSkip, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
 import { Bucket, afterDip, hawkfiFee, hourBucket, losingAfter, poolAgeBucket, progressPct, sparkPoints, sparkZero } from './personal';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
@@ -399,18 +399,26 @@ export class App {
 
   /** Wallet whose label is being edited inline. */
   protected readonly editingLabel = signal<string | null>(null);
-  /** The label before the current edit, so Cancel / Esc can put it back. */
-  private labelBefore = '';
+  /** The edit in progress (label and HawkFi / Direct): kept only on Save. */
+  protected readonly draftLabel = signal('');
+  protected readonly draftHawkfi = signal(false);
 
   protected startLabel(w: TrackedWallet): void {
-    this.labelBefore = w.label;
+    this.draftLabel.set(w.label);
+    this.draftHawkfi.set(w.hawkfi);
     this.confirmRemove.set(null);
     this.editingLabel.set(w.address);
     setTimeout(() => document.getElementById('label-' + w.address)?.focus());
   }
 
-  protected cancelLabel(w: TrackedWallet): void {
-    this.settings.updateWallet(w.address, { label: this.labelBefore });
+  protected cancelLabel(_w: TrackedWallet): void {
+    this.editingLabel.set(null);
+  }
+
+  /** Saves the label, and HawkFi / Direct if it changed (the history is then re-read that way). */
+  protected saveEdit(w: TrackedWallet): void {
+    this.settings.updateWallet(w.address, { label: this.draftLabel().trim() });
+    if (this.draftHawkfi() !== w.hawkfi) void this.personal.setHawkfi(w, this.draftHawkfi());
     this.editingLabel.set(null);
   }
 
@@ -1736,12 +1744,32 @@ export class App {
     { id: 'mine', label: 'Mine' },
     { id: 'opens', label: 'Opens' },
     { id: 'pinned', label: 'Pinned' },
+    { id: 'skips', label: 'Skips' },
   ];
-  protected readonly feedRows = computed(() => {
+  /** Rows for the filter, plus (under All) the plain skips taken out of the list, for the "N skipped" row. */
+  private readonly feedSplit = computed(() => {
     const f = this.feedFilter();
+    const held = this.heldList();
+    const heldPools = new Set(held.map((h) => h.pool));
+    const heldMints = new Set(held.map((h) => h.mint).filter((m) => !!m));
     // Newest first, pinned or not: pinning shows a filled star and the row stays where it is.
-    return [...this.recentChecks()].sort((a, b) => b.latest.t - a.latest.t).filter((r) => keepRow({ source: r.latest.plan?.source, folded: this.foldedOf(r.latest.id).length, open: isOpenCall(r.latest), pinned: r.pinned }, f));
+    const rows = [...this.recentChecks()].sort((a, b) => b.latest.t - a.latest.t).map((r) => {
+      const p = r.latest;
+      const folded = this.foldedOf(p.id);
+      // Warnings that keep a skip in view: rug risk and sell-offs (price-data notes don't).
+      const rug = p.snapshot?.r?.rug?.level;
+      const warning = this.exitsOf(p.mint).some((x) => x.level === 'close' || x.level === 'watch') || rug === 'High' || rug === 'Elevated';
+      const skip = plainSkip({ calls: p.calls, verdict: p.verdict, smartLp: p.plan?.source === 'smartlp' || folded.some((a) => a.source === 'smartlp'), pinned: r.pinned, held: heldPools.has(p.pool) || (!!p.mint && heldMints.has(p.mint)), warning });
+      return { r, keep: { source: p.plan?.source, folded: folded.length, open: isOpenCall(p), pinned: r.pinned, skip } };
+    });
+    const kept = rows.filter((x) => keepRow(x.keep, f));
+    if (f !== 'all') return { rows: kept.map((x) => x.r), skipped: [] as typeof kept[number]['r'][] };
+    return { rows: kept.filter((x) => !x.keep.skip).map((x) => x.r), skipped: kept.filter((x) => x.keep.skip).map((x) => x.r) };
   });
+  protected readonly feedRows = computed(() => this.feedSplit().rows);
+  protected readonly skippedRows = computed(() => this.feedSplit().skipped);
+  /** The "N skipped" row under All, opened to list them. */
+  protected readonly skipsOpen = signal(false);
   protected readonly sourceIcon: Record<string, string> = { ting: '🔥', call: '📣', smartlp: '🧠' };
   protected readonly sourceName: Record<string, string> = { ting: 'Ting volume alert', call: 'LP Army call', smartlp: 'Smart LP alert' };
   /** Distinct alert sources folded into a row, for its icons. */

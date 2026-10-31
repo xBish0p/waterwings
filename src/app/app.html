@@ -120,11 +120,11 @@
       @if (removedRow(); as rr) {
         <p class="mx-4 flex items-center justify-between rounded-md border bg-muted/40 px-2 py-1 text-xs" role="status">Removed a {{ rr.symbol }} check. <button hlmBtn variant="ghost" size="xs" type="button" (click)="undoRemoveRow()">Undo</button></p>
       }
-      @if (feedRows().length) {
+      @if (feedRows().length || skippedRows().length) {
         <!-- About 20 rows, then the list scrolls inside the card; a fade shows there is more. -->
         <div class="relative">
         <ul #checksList class="@container flex max-h-[64rem] flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-2" (scroll)="checksAtEnd.set(checksList.scrollTop + checksList.clientHeight >= checksList.scrollHeight - 4)">
-          @for (r of feedRows(); track r.latest.id) {
+          @for (r of skipsOpen() ? feedRows().concat(skippedRows()) : feedRows(); track r.latest.id) {
             @let p = r.latest;
             @let mark = markOf(p.verdict, p.id, p.plan?.depositSol, 240);
             @let qm = p.calls ? quickMark(p) : mark;
@@ -242,6 +242,15 @@
                   }
                 </div>
               }
+            </li>
+          }
+          <!-- Under All, checks where both calls were Skip (and nothing to keep them in view) fold into one thin row. -->
+          @if (skippedRows().length) {
+            <li>
+              <button type="button" class="flex h-6 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-muted/50" (click)="skipsOpen.set(!skipsOpen())" [attr.aria-expanded]="skipsOpen()" title="Checks where both calls were Skip, with no pin, held pool, Smart LP alert or warning. The Skips filter lists them too.">
+                <span aria-hidden="true">{{ skipsOpen() ? '⌃' : '⌄' }}</span>
+                {{ skipsOpen() ? 'Hide' : '' }} {{ skippedRows().length }} skipped
+              </button>
             </li>
           }
         </ul>
@@ -1511,12 +1520,11 @@
                     hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                     class="h-7"
                     [id]="'label-' + w.address"
-                    [ngModel]="w.label"
-                    (ngModelChange)="settings.updateWallet(w.address, { label: $event })"
-                    (keydown.enter)="editingLabel.set(null)"
+                    [ngModel]="draftLabel()"
+                    (ngModelChange)="draftLabel.set($event)"
+                    (keydown.enter)="saveEdit(w)"
                     (keydown.escape)="cancelLabel(w)"
-                    (blur)="editingLabel.set(null)"
-                    placeholder="Label"
+                    placeholder="Label (optional)"
                     aria-label="Wallet label"
                   />
                 } @else {
@@ -1529,12 +1537,15 @@
                 }
               </div>
                 @if (editingLabel() === w.address) {
-                  <!-- mousedown so the input's blur (which saves) doesn't fire first. -->
-                  <button hlmBtn variant="outline" size="xs" type="button" class="shrink-0" (mousedown)="$event.preventDefault(); cancelLabel(w)" title="Cancel the edit (Esc)">Cancel</button>
+                  <!-- Editing: the kind can be switched here; nothing is kept until Save (or Enter). -->
+                  <button hlmBtn variant="outline" size="xs" type="button" class="w-16 shrink-0" (click)="draftHawkfi.set(!draftHawkfi())" [attr.aria-pressed]="draftHawkfi()" [title]="draftHawkfi() ? 'HawkFi wallet: click for a direct wallet' : 'Direct wallet: click for a HawkFi wallet'">{{ draftHawkfi() ? 'HawkFi' : 'Direct' }}</button>
+                  <button hlmBtn size="xs" type="button" class="shrink-0" (click)="saveEdit(w)" title="Save (Enter)">Save</button>
+                  <button hlmBtn variant="outline" size="xs" type="button" class="shrink-0" (click)="cancelLabel(w)" title="Cancel the edit (Esc)">Cancel</button>
                 } @else {
-                  <button hlmBtn variant="ghost" size="icon-xs" type="button" class="shrink-0" (click)="startLabel(w)" [attr.aria-label]="'Edit the label of ' + (w.label || walletText(w.address))" title="Edit label">✎</button>
+                  <button hlmBtn variant="ghost" size="icon-xs" type="button" class="shrink-0" (click)="startLabel(w)" [attr.aria-label]="'Edit ' + (w.label || walletText(w.address))" title="Edit label and HawkFi / Direct">✎</button>
+                  <span hlmBadge [variant]="w.hawkfi ? 'secondary' : 'outline'" class="w-16 shrink-0 justify-center" [title]="w.hawkfi ? 'HawkFi wallet (change it with the pencil)' : 'Direct wallet (change it with the pencil)'">{{ w.hawkfi ? 'HawkFi' : 'Direct' }}</span>
                 }
-                <button hlmBtn [variant]="w.hawkfi ? 'secondary' : 'ghost'" size="xs" type="button" class="w-16 shrink-0" (click)="personal.setHawkfi(w, !w.hawkfi)" [attr.aria-pressed]="w.hawkfi" [title]="w.hawkfi ? 'HawkFi wallet (click to mark as a direct wallet)' : 'Direct wallet (click to mark as HawkFi)'">{{ w.hawkfi ? 'HawkFi' : 'Direct' }}</button>
+                @if (editingLabel() !== w.address) {
                 <input type="checkbox" class="shrink-0" [checked]="personal.enabled(w)" (change)="personal.setEnabled(w, $any($event.target).checked)" [attr.aria-label]="'Learn from the history of ' + (w.label || walletText(w.address))" title="Learn from this wallet's history (read-only, kept on this machine)" />
                 <span class="w-16 shrink-0 text-right font-mono text-xs" [class.text-hold]="(sm?.netSol ?? 0) > 0" [class.text-close]="(sm?.netSol ?? 0) < 0" title="Net result of closed holdings (withdrawn + fees − deposited)">@if (sm) { {{ sm.netSol >= 0 ? '+' : '' }}{{ sm.netSol | number: '1.1-1' }} } @else { – }</span>
                 <span class="w-14 shrink-0 text-right font-mono text-xs text-muted-foreground @max-[30rem]/wallets:hidden" title="Fees collected (gross, before any HawkFi cut)">@if (sm) { {{ sm.feesSol | number: '1.1-1' }} } @else { – }</span>
@@ -1546,6 +1557,7 @@
                   }
                 </svg>
                 @if (hy?.status === 'running') { <hlm-spinner aria-label="Reading history" class="shrink-0" /> } @else { <span class="size-4 shrink-0"></span> }
+                }
               </div>
               <!-- How far the history is read: pools read of pools known. -->
               <span class="absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-muted" role="progressbar" [attr.aria-valuenow]="pg ? progressPct(pg) : 0" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="'History read for ' + (w.label || walletText(w.address))">
@@ -1590,7 +1602,7 @@
                         @else { <button hlmBtn variant="outline" size="xs" type="button" (click)="personal.backfill(w)">Backfill now</button> }
                       }
                       @if (editingLabel() === w.address) {
-                        <span class="text-muted-foreground">Editing the label: Enter saves, Esc or Cancel undoes.</span>
+                        <span class="text-muted-foreground">Editing: Save or Enter keeps the label and HawkFi / Direct; Cancel or Esc drops the changes.</span>
                       } @else if (confirmRemove() === w.address) {
                         <span class="flex items-center gap-1">Remove?
                           <button hlmBtn variant="destructive" size="xs" type="button" (click)="doRemove(w.address)">Yes</button>

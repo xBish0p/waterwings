@@ -1,4 +1,4 @@
-import { FeedAlert, FeedResult, foldAlerts, keepRow, nowOrder, timeline, timelineSummary } from './pools-feed';
+import { FeedAlert, FeedResult, foldAlerts, keepRow, nowOrder, plainSkip, timeline, timelineSummary } from './pools-feed';
 
 const MIN = 60_000;
 const T = 1_800_000_000_000;
@@ -75,5 +75,24 @@ describe('Pools card folding', () => {
     expect(items.map((i) => (i.kind === 'alert' ? `a${i.alert.id}` : i.check.id))).toEqual(['a2', 'c2', 'c1', 'a1']);
     const calls: Record<string, string> = { c1: 'Wait', c2: 'Skip' };
     expect(timelineSummary(items, (id) => calls[id])).toBe('2 alerts · 2 checks · Wait → Skip');
+  });
+});
+
+describe('plain skips', () => {
+  const base = { calls: { quick: 'Skip', hold: 'Skip' }, verdict: 'Skip', smartLp: false, pinned: false, held: false, warning: false };
+  it('groups only Skip/Skip checks with nothing to keep them in view', () => {
+    expect(plainSkip(base)).toBeTrue();
+    expect(plainSkip({ ...base, calls: { quick: 'Skip', hold: 'Caution' } })).toBeFalse();
+    expect(plainSkip({ ...base, calls: { quick: 'Go', hold: 'Skip' } })).toBeFalse();
+    expect(plainSkip({ ...base, smartLp: true })).toBeFalse();
+    expect(plainSkip({ ...base, pinned: true })).toBeFalse();
+    expect(plainSkip({ ...base, held: true })).toBeFalse();
+    expect(plainSkip({ ...base, warning: true })).toBeFalse();
+    expect(plainSkip({ ...base, calls: undefined, verdict: 'Skip' })).toBeTrue();
+  });
+  it('the Skips filter lists them; others treat them as usual', () => {
+    expect(keepRow({ folded: 0, open: false, pinned: false, skip: true }, 'skips')).toBeTrue();
+    expect(keepRow({ folded: 0, open: false, pinned: false, skip: false }, 'skips')).toBeFalse();
+    expect(keepRow({ folded: 0, open: false, pinned: false, skip: true }, 'all')).toBeTrue();
   });
 });
