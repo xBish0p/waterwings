@@ -402,10 +402,12 @@ export class App {
   /** The edit in progress (label and HawkFi / Direct): kept only on Save. */
   protected readonly draftLabel = signal('');
   protected readonly draftHawkfi = signal(false);
+  protected readonly draftLearn = signal(true);
 
   protected startLabel(w: TrackedWallet): void {
     this.draftLabel.set(w.label);
     this.draftHawkfi.set(w.hawkfi);
+    this.draftLearn.set(this.personal.enabled(w));
     this.confirmRemove.set(null);
     this.editingLabel.set(w.address);
     setTimeout(() => document.getElementById('label-' + w.address)?.focus());
@@ -419,6 +421,7 @@ export class App {
   protected saveEdit(w: TrackedWallet): void {
     this.settings.updateWallet(w.address, { label: this.draftLabel().trim() });
     if (this.draftHawkfi() !== w.hawkfi) void this.personal.setHawkfi(w, this.draftHawkfi());
+    if (this.draftLearn() !== this.personal.enabled(w)) this.personal.setEnabled({ ...w, hawkfi: this.draftHawkfi() }, this.draftLearn());
     this.editingLabel.set(null);
   }
 

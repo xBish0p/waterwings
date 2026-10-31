@@ -1537,16 +1537,15 @@
                 }
               </div>
                 @if (editingLabel() === w.address) {
-                  <!-- Editing: the kind can be switched here; nothing is kept until Save (or Enter). -->
-                  <button hlmBtn variant="outline" size="xs" type="button" class="w-16 shrink-0" (click)="draftHawkfi.set(!draftHawkfi())" [attr.aria-pressed]="draftHawkfi()" [title]="draftHawkfi() ? 'HawkFi wallet: click for a direct wallet' : 'Direct wallet: click for a HawkFi wallet'">{{ draftHawkfi() ? 'HawkFi' : 'Direct' }}</button>
+                  <!-- Editing: label here, HawkFi and learning on the line below; nothing is kept until Save (or Enter). -->
                   <button hlmBtn size="xs" type="button" class="shrink-0" (click)="saveEdit(w)" title="Save (Enter)">Save</button>
                   <button hlmBtn variant="outline" size="xs" type="button" class="shrink-0" (click)="cancelLabel(w)" title="Cancel the edit (Esc)">Cancel</button>
                 } @else {
-                  <button hlmBtn variant="ghost" size="icon-xs" type="button" class="shrink-0" (click)="startLabel(w)" [attr.aria-label]="'Edit ' + (w.label || walletText(w.address))" title="Edit label and HawkFi / Direct">✎</button>
-                  <span hlmBadge [variant]="w.hawkfi ? 'secondary' : 'outline'" class="w-16 shrink-0 justify-center" [title]="w.hawkfi ? 'HawkFi wallet (change it with the pencil)' : 'Direct wallet (change it with the pencil)'">{{ w.hawkfi ? 'HawkFi' : 'Direct' }}</span>
+                  <button hlmBtn variant="ghost" size="icon-xs" type="button" class="shrink-0" (click)="startLabel(w)" [attr.aria-label]="'Edit ' + (w.label || walletText(w.address))" title="Edit label, HawkFi and learning">✎</button>
+                  <!-- A badge only for HawkFi wallets; the slot keeps the columns lined up. -->
+                  <span class="flex w-16 shrink-0 justify-center">@if (w.hawkfi) { <span hlmBadge variant="secondary" title="HawkFi wallet (change it with the pencil)">HawkFi</span> }</span>
                 }
                 @if (editingLabel() !== w.address) {
-                <input type="checkbox" class="shrink-0" [checked]="personal.enabled(w)" (change)="personal.setEnabled(w, $any($event.target).checked)" [attr.aria-label]="'Learn from the history of ' + (w.label || walletText(w.address))" title="Learn from this wallet's history (read-only, kept on this machine)" />
                 <span class="w-16 shrink-0 text-right font-mono text-xs" [class.text-hold]="(sm?.netSol ?? 0) > 0" [class.text-close]="(sm?.netSol ?? 0) < 0" title="Net result of closed holdings (withdrawn + fees − deposited)">@if (sm) { {{ sm.netSol >= 0 ? '+' : '' }}{{ sm.netSol | number: '1.1-1' }} } @else { – }</span>
                 <span class="w-14 shrink-0 text-right font-mono text-xs text-muted-foreground @max-[30rem]/wallets:hidden" title="Fees collected (gross, before any HawkFi cut)">@if (sm) { {{ sm.feesSol | number: '1.1-1' }} } @else { – }</span>
                 <span class="w-12 shrink-0 text-right font-mono text-xs text-muted-foreground @max-[30rem]/wallets:hidden" [title]="w.hawkfi ? 'Estimated HawkFi fee: ' + settings.thresholds().hawkfiFeePct + '% of fees collected' : 'Direct wallet: no HawkFi fee'">@if (sm) { {{ hf | number: '1.1-1' }} } @else { – }</span>
@@ -1559,6 +1558,12 @@
                 @if (hy?.status === 'running') { <hlm-spinner aria-label="Reading history" class="shrink-0" /> } @else { <span class="size-4 shrink-0"></span> }
                 }
               </div>
+              @if (editingLabel() === w.address) {
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-8 pb-2 text-xs">
+                  <label class="flex items-center gap-1.5"><input type="checkbox" [checked]="draftHawkfi()" (change)="draftHawkfi.set($any($event.target).checked)" /> HawkFi wallet</label>
+                  <label class="flex items-center gap-1.5" title="Reads this wallet's closed positions (Meteora) in the background. Read-only; kept on this machine."><input type="checkbox" [checked]="draftLearn()" (change)="draftLearn.set($any($event.target).checked)" /> Learn from this wallet's history</label>
+                </div>
+              }
               <!-- How far the history is read: pools read of pools known. -->
               <span class="absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-muted" role="progressbar" [attr.aria-valuenow]="pg ? progressPct(pg) : 0" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="'History read for ' + (w.label || walletText(w.address))">
                 @if (personal.enabled(w)) { <span class="absolute inset-y-0 left-0 bg-primary" [style.width.%]="pg ? progressPct(pg) : 0"></span> }
@@ -1591,7 +1596,8 @@
                   </div>
                   <div class="flex flex-col gap-1 @[30rem]/wallets:col-span-2">
                     <span class="font-semibold uppercase tracking-wider text-muted-foreground">History</span>
-                    @if (!personal.enabled(w)) { <span class="text-muted-foreground">Not learning from this wallet (switch on above).</span> }
+                    @if (personal.enabled(w)) { <span class="text-muted-foreground">Learning from this wallet’s history (change it with the pencil).</span> }
+                    @if (!personal.enabled(w)) { <span class="text-muted-foreground">Not learning from this wallet (turn it on with the pencil).</span> }
                     @else if (hy?.status === 'error') { <span class="text-watch">{{ hy?.message }}</span> }
                     @else if (pg && pg.poolsKnown) { <span>{{ progressPct(pg) }}% caught up: {{ pg.poolsDone }} of {{ pg.poolsKnown }} pools, {{ pg.positionsDone }}@if (pg.positionsKnown) { of {{ pg.positionsKnown }} } closed positions · back to {{ dayText(pg.backTo) }} · earliest available {{ dayText(pg.earliestAvailable) }}</span> }
                     @else if (hy?.status === 'running') { <span>Reading history…</span> }
