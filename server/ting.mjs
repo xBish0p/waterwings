@@ -122,7 +122,9 @@ export function createWatcher({ makeClient, files = paths(), keysFile, log = con
       lastSmartId = saved.length ? Number(JSON.parse(saved.at(-1)).id) || 0 : 0;
       const recent = await client.getMessages(group, { replyTo: SMART_LP.topic, limit: 30 });
       for (const m of [...recent].reverse()) await saveSmart(m);
-      client.onNewMessage(group, (m) => (inTopic(m, SMART_LP.topic) ? saveSmart(m) : undefined));
+      // By id, like the bot: GramJS turns each chat filter into a string, so an entity object became
+      // "[object Object]" and new topic posts were never matched (only the catch-up on start saw them).
+      client.onNewMessage(group.id, (m) => (inTopic(m, SMART_LP.topic) ? saveSmart(m) : undefined));
       smart = { ...smart, state: 'connected' };
       log(`Ting reader: watching the Smart LP topic of ${SMART_LP.chat} (read-only)`);
     } catch (e) {

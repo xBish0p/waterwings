@@ -90,7 +90,9 @@ function fakeClient(state) {
             { id: 1, date: 1_800_000_000, message: 'older', out: false },
           ],
     onNewMessage: (chat, h) => {
-      const id = typeof chat === 'object' ? chat.id : chat;
+      // GramJS stringifies chat filters, so an entity object can never match: only ids are accepted.
+      if (typeof chat === 'object') throw new Error('Cannot find any entity corresponding to "[object Object]"');
+      const id = chat;
       if (state.chatId === undefined) state.chatId = id;
       handlers.set(id, h);
       state.push = (m) => handlers.get(42)(m);
