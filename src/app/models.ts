@@ -170,7 +170,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   hawkfiFeePct: 8,
   personalStopPct: 8,
   personalStopHours: 2,
-  giveBackMinPct: 20,
+  giveBackMinPct: 10,
   giveBackSharePct: 50,
   skipHeldAlerts: 1,
   alertRecheckMin: 15,

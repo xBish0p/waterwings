@@ -45,6 +45,18 @@ function stopDefault(t: Thresholds): Thresholds {
   return t.personalStopPct === 5 ? { ...t, personalStopPct: 8 } : t;
 }
 
+/** The give-back alarm's minimum peak moved from 20% to 10% (1 Nov 2026): an untouched 20 moves once. */
+function giveBackDefault(t: Thresholds): Thresholds {
+  const flag = 'lp-close-advisor-giveback-v2';
+  try {
+    if (localStorage.getItem(flag)) return t;
+    localStorage.setItem(flag, '1');
+  } catch {
+    return t;
+  }
+  return t.giveBackMinPct === 20 ? { ...t, giveBackMinPct: 10 } : t;
+}
+
 /** Everything is kept in this browser only. Nothing is sent anywhere except the data APIs. */
 @Injectable({ providedIn: 'root' })
 export class SettingsService {
@@ -53,7 +65,7 @@ export class SettingsService {
   readonly wallets = signal<TrackedWallet[]>(this.stored.wallets ?? []);
   readonly watched = signal<WatchedWallet[]>(this.stored.watched ?? []);
   readonly keys = signal<ApiKeys>({ jupiter: '', solanaTracker: '', solanaRpc: '', gmgn: '', ...this.stored.keys });
-  readonly thresholds = signal<Thresholds>(stopDefault({ ...DEFAULT_THRESHOLDS, ...this.stored.thresholds }));
+  readonly thresholds = signal<Thresholds>(giveBackDefault(stopDefault({ ...DEFAULT_THRESHOLDS, ...this.stored.thresholds })));
   readonly outOfRangeSince = signal<Record<string, number>>(this.stored.outOfRangeSince ?? {});
 
   constructor() {

@@ -600,6 +600,9 @@ export class App {
   /** Adds an alert, merging repeats for the same position or token into one row with a count. */
   private pushAlert(key: string, t: number, kind: AlertKind, title: string, body: string, source?: AlertSource): void {
     this.alerts.update((list) => addAlert(list, ++this.alertSeq, key, { t, kind, title, body, source }));
+    // Logged for the closed-position view: the pool (never the wallet), what and when.
+    const pool = key.includes(':') ? key.split(':').pop() : undefined;
+    void postJson(`${location.origin}/api/journal/alerts-log`, { id: `${t}:${this.alertSeq}`, t, kind, source, title, body, pool }).catch(() => undefined);
   }
 
 
@@ -2761,6 +2764,7 @@ export class App {
           this.notify(id, 'close', `Give-back: ${pair}`, `Peak +${s.peak.toFixed(0)}%, now ${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%: ${pct <= 0 ? 'all of the peak given back' : Math.round((1 - pct / s.peak) * 100) + '% of the peak given back'} (fees in).`);
         }
         next.set(id, { ...s, seenAt: now });
+        this.logPosition(a, id, pct, s, now);
       }
       this.peaks.set(next);
       try {
@@ -2786,6 +2790,36 @@ export class App {
     const rr = this.runResult(a);
     if (!rr) return undefined;
     return { sol: rr.sol, pct: rr.pct, ...range, title: `HawkFi run after HawkFi's ${this.settings.thresholds().hawkfiFeePct}% fee cut, fees in, on ${rr.freshSol.toFixed(3)} SOL of your own deposits (re-ranges and compounding inside the run aren’t deposits). Before the cut: ${rr.grossSol >= 0 ? '+' : ''}${rr.grossSol.toFixed(3)} SOL (${rr.grossPct >= 0 ? '+' : ''}${rr.grossPct.toFixed(1)}%).` };
+  }
+
+  /** Last logged snapshot per position: log again on a change or every 5 minutes. */
+  private readonly loggedAt = new Map<string, { t: number; sig: string }>();
+  private logPosition(a: Assessment, id: string, pct: number, s: PeakState, now: number): void {
+    const pn = this.cardPnl(a);
+    const live = this.liveByRow().get(id)?.level;
+    const tp = this.tpByRow().get(id)?.tp?.tpGainPct;
+    const sig = [Math.round(pct * 2) / 2, a.verdict, live].join('|');
+    const prev = this.loggedAt.get(id);
+    if (prev && prev.sig === sig && now - prev.t < 5 * 60_000) return;
+    this.loggedAt.set(id, { t: now, sig });
+    const h = a.holding;
+    const row = {
+      id: `${h.poolAddress}:${now}`,
+      t: now,
+      pool: h.poolAddress,
+      symbol: `${h.tokenX}-${h.tokenY}`,
+      hawkfi: h.wallet.hawkfi || undefined,
+      pnlSol: pn ? Math.round(pn.sol * 1e4) / 1e4 : undefined,
+      pnlPct: Math.round(pct * 100) / 100,
+      valueUsd: Math.round(h.balancesUsd * 100) / 100,
+      verdict: a.verdict,
+      live,
+      tpPct: tp !== undefined ? Math.round(tp * 100) / 100 : undefined,
+      low: s.low !== undefined ? Math.round(s.low * 100) / 100 : undefined,
+      peak: Math.round(s.peak * 100) / 100,
+      since: s.since || undefined,
+    };
+    void postJson(`${location.origin}/api/journal/position-log`, row).catch(() => undefined);
   }
 
   /** The card's peak line: shown once a position has been up 5% or more. */

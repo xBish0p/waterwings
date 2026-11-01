@@ -30,6 +30,10 @@ const FILES = {
   'live-alerts': join(DATA, 'live-alerts.jsonl'),
   // Held positions' peaks (fees in) and give-back alarms, to tune the give-back levels later.
   peaks: join(DATA, 'peaks.jsonl'),
+  // Held positions each refresh (PnL after fee, verdict, live call, TP, low/peak) and every alert fired:
+  // so closed positions can show what you'd have made at each signal.
+  'position-log': join(DATA, 'position-log.jsonl'),
+  'alerts-log': join(DATA, 'alerts-log.jsonl'),
 };
 const MODEL = join(DATA, 'model.json');
 // Solana Tracker credits used this billing period (no key, just counts).
