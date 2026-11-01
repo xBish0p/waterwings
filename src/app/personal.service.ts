@@ -4,7 +4,7 @@ import { RateGate } from './rate-gate';
 import { SettingsService } from './settings.service';
 import { SolanaService } from './solana.service';
 import { TrackedWallet } from './models';
-import { ClosedPosition, DammClosed, DammSummary, dammNet, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
+import { ClosedPosition, DammClosed, DammSummary, PositionEvent, RunAccount, dammNet, runAccount, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
 
 const D = 'https://dlmm.datapi.meteora.ag';
 /** Meteora DAMM v2: closed positions per wallet, for the wallet's fee totals only. */
@@ -133,6 +133,7 @@ export class PersonalService {
         const owner = w.owner ?? (await this.solana.resolve(w.address)).owner;
         const pair = s.pools.find((p) => p.pool === pool)?.pair ?? '';
         const fresh = await this.poolPositions(owner, pool, pair);
+        if (w.hawkfi) await this.refreshRun(w, owner, pool).catch(() => undefined);
         s.positions = [...s.positions.filter((x) => x.pool !== pool), ...fresh];
         await this.save(w, s);
         this.show(w, s, this.state().get(w.address)?.status ?? 'idle');
@@ -142,6 +143,41 @@ export class PersonalService {
     }
   }
   private readonly heldAt = new Map<string, number>();
+
+  /** Each held HawkFi run's own money (fresh capital, what left, claims), from its positions' events. */
+  readonly runs = signal<Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number }>>(new Map());
+  /** Events of closed positions don't change: read once. */
+  private readonly closedEvents = new Map<string, PositionEvent[]>();
+
+  /** Reads the current run in a pool (the open position and the ones it replaced within 15 minutes). */
+  private async refreshRun(w: TrackedWallet, owner: string, pool: string): Promise<void> {
+    const r = await this.get<any>(`${D}/positions/${pool}/pnl?user=${owner}&page=1&page_size=100`);
+    const solUsd = num(r.solPrice);
+    const ps = [...(r.positions ?? [])].sort((a: any, b: any) => num(a.createdAt) - num(b.createdAt));
+    const open = ps.filter((p: any) => !p.isClosed);
+    if (!open.length || !solUsd) return;
+    const run = [...open];
+    let start = Math.min(...open.map((p: any) => num(p.createdAt)));
+    for (const p of ps.filter((p: any) => p.isClosed).sort((a: any, b: any) => num(b.closedAt) - num(a.closedAt))) {
+      if (start - num(p.closedAt) > 900) break;
+      run.push(p);
+      start = Math.min(start, num(p.createdAt));
+    }
+    const events: PositionEvent[] = [];
+    for (const p of run) {
+      const addr = String(p.positionAddress);
+      let evs = p.isClosed ? this.closedEvents.get(addr) : undefined;
+      if (!evs) {
+        const h = await this.get<any>(`${D}/positions/${addr}/historical?order_direction=asc`);
+        evs = (h.events ?? []).map((e: any) => ({ type: String(e.eventType), t: num(e.blockTime), x: num(e.amountX), y: num(e.amountY), xUsd: num(e.amountXUsd) }));
+        if (p.isClosed) this.closedEvents.set(addr, evs!);
+      }
+      events.push(...evs!);
+    }
+    const last = [...events].reverse().find((e) => e.x > 0 && e.xUsd > 0);
+    const acct = runAccount(events, solUsd);
+    this.runs.update((m) => new Map(m).set(`${w.address}:${pool}`, { ...acct, tokenPriceSol: last ? last.xUsd / solUsd / last.x : 0, positions: run.length, at: Date.now() }));
+  }
 
   private async poolPositions(owner: string, pool: string, pair: string): Promise<ClosedPosition[]> {
     const fresh: ClosedPosition[] = [];

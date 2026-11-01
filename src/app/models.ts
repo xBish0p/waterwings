@@ -88,6 +88,8 @@ export interface Thresholds {
   giveBackMinPct: number;
   /** ...and has given back this share of its peak, % (0 = off). */
   giveBackSharePct: number;
+  /** Show the HawkFi run result (fees in, on your own deposits) on cards (1 = on): off until checked against HawkFi. */
+  hawkfiRunPnl: number;
   /** Alerts (Ting, Smart LP) about a pool or token you hold don't start a Pool check (1 = on). */
   skipHeldAlerts: number;
   /** A pool checked this recently isn't checked again for a new alert; the alert shares that result. */
@@ -172,6 +174,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   personalStopHours: 2,
   giveBackMinPct: 20,
   giveBackSharePct: 50,
+  hawkfiRunPnl: 0,
   skipHeldAlerts: 1,
   alertRecheckMin: 15,
   stRenewDay: 1,

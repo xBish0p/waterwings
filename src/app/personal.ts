@@ -395,3 +395,56 @@ export function dammSummary(all: DammClosed[]): DammSummary {
     byMonth: [...m.values()].sort((a, b) => b.period.localeCompare(a.period)),
   };
 }
+
+/** One Meteora position event (add, remove, claim_fee), with token amounts and USD values. */
+export interface PositionEvent {
+  type: string;
+  /** Epoch ms. */
+  t: number;
+  /** Token amount (token X) and SOL (token Y), as Meteora reports them. */
+  x: number;
+  y: number;
+  xUsd: number;
+}
+
+/** A run's own money, from its positions' events (in-run moves netted out). */
+export interface RunAccount {
+  /** SOL (and tokens, valued when they went in) that came in from the wallet: the base for %. */
+  freshSol: number;
+  /** SOL and tokens that left the run and weren't put back (to the wallet, or HawkFi's cut). */
+  leftSol: number;
+  leftTokens: number;
+  /** Fees claimed over the run, SOL. */
+  claimsSol: number;
+}
+
+/**
+ * HawkFi re-ranges by removing and adding inside a position, moves between positions, and compounds
+ * by claiming fees and adding them back. Meteora's all-time deposits count every one of those adds,
+ * so they overstate the capital (tipr: 10.25 SOL for a 0.9 SOL run). Here removes and claims fill a
+ * cash buffer, adds draw from it first, and only the rest of an add is fresh capital. Events oldest
+ * first; adds at the same time as a remove or claim come after them. SOL is token Y.
+ */
+export function runAccount(events: PositionEvent[], solUsd: number): RunAccount {
+  const evs = [...events].sort((a, b) => a.t - b.t || Number(a.type === 'add') - Number(b.type === 'add'));
+  let bufSol = 0;
+  let bufTok = 0;
+  let freshSol = 0;
+  let claimsSol = 0;
+  for (const e of evs) {
+    const tokSol = e.x > 0 && solUsd > 0 ? e.xUsd / solUsd : 0;
+    if (e.type === 'remove' || e.type === 'claim_fee') {
+      bufSol += e.y;
+      bufTok += e.x;
+      if (e.type === 'claim_fee') claimsSol += e.y + tokSol;
+    } else if (e.type === 'add') {
+      const s = Math.min(bufSol, e.y);
+      bufSol -= s;
+      freshSol += e.y - s;
+      const k = Math.min(bufTok, e.x);
+      bufTok -= k;
+      if (e.x - k > 1e-12) freshSol += ((e.x - k) / e.x) * tokSol;
+    }
+  }
+  return { freshSol, leftSol: bufSol, leftTokens: bufTok, claimsSol };
+}

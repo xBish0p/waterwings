@@ -748,6 +748,7 @@ export class App {
     { key: 'personalStopHours', label: 'Your time stop (shown on cards only): still losing after', unit: 'hours (0 = off)' },
     { key: 'giveBackMinPct', label: 'Give-back alarm: once a position has been this far up (fees in)…', unit: '% (0 = off)' },
     { key: 'giveBackSharePct', label: '…alarm when it has given back this share of its peak', unit: '% of the peak (0 = off)' },
+    { key: 'hawkfiRunPnl', label: 'Show the HawkFi run result on cards (fees in, on your own deposits; check it against HawkFi first)', unit: '1 = on, 0 = off' },
     { key: 'hawkfiFeePct', label: 'HawkFi fee on collected fees (estimate, for the wallet figures)', unit: '%' },
     { key: 'skipHeldAlerts', label: 'Alerts about a pool I hold don\u2019t start a Pool check (shown on the position card instead); the first alert about another pool of a token I hold still does', unit: '1 = on, 0 = check anyway' },
     { key: 'alertRecheckMin', label: 'A pool checked this recently isn\u2019t checked again for a new alert (it shares that check)', unit: 'minutes' },
@@ -788,7 +789,7 @@ export class App {
   /** Settings sections; anything not listed lands under Advanced. */
   protected readonly thresholdGroups = (() => {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
-      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertRecheckMin', 'hawkfiFeePct'], open: true },
+      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertRecheckMin', 'hawkfiFeePct', 'hawkfiRunPnl'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct', 'feeRealized'] },
       { title: 'Exit: SL and sell-offs', keys: ['personalStopPct', 'personalStopHours', 'giveBackMinPct', 'giveBackSharePct', 'slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
@@ -2798,13 +2799,23 @@ export class App {
   protected heldPct(a: Assessment): number | undefined {
     const h = a.holding;
     if (h.pnlReliable && !h.wallet.hawkfi) return h.totalDepositUsd > 0 ? h.pnlPct : undefined;
+    return this.runResult(a)?.pct;
+  }
+
+  /**
+   * A HawkFi run's result: the position's value now plus what left the run, minus the fresh SOL that
+   * came in (personal.ts runAccount). Undefined until the run's events are read (then the card says
+   * "see HawkFi" as before).
+   */
+  protected runResult(a: Assessment): { sol: number; pct: number; afterPct: number; freshSol: number } | undefined {
+    const h = a.holding;
+    const r = this.personal.runs().get(`${h.wallet.address}:${h.poolAddress}`);
     const sol = this.solUsdNow();
-    const since = h.runStart ?? h.openedAt;
-    const run = since ? this.personal.run(h.wallet.address, h.poolAddress, since) : undefined;
-    if (!sol || h.totalDepositUsd <= 0) return undefined;
-    const curNet = h.pnlUsd / sol;
-    const cap = Math.max(run?.capitalSol ?? 0, h.totalDepositUsd / sol);
-    return ((curNet + (run?.netSol ?? 0)) / cap) * 100;
+    if (!r || !sol || !(r.freshSol > 0)) return undefined;
+    const value = (h.balancesUsd + h.unclaimedFeesUsd) / sol;
+    const res = value + r.leftSol + r.leftTokens * r.tokenPriceSol - r.freshSol;
+    const fee = (r.claimsSol * this.settings.thresholds().hawkfiFeePct) / 100;
+    return { sol: res, pct: (res / r.freshSol) * 100, afterPct: ((res - fee) / r.freshSol) * 100, freshSol: r.freshSol };
   }
 
   /** Card lines: your stop, your time stop, and your record once a position is 3% down. */

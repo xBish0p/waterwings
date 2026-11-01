@@ -1,4 +1,4 @@
-import { ClosedPosition, afterDip, dammNet, dammSummary, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, stopTest, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
+import { ClosedPosition, afterDip, runAccount, dammNet, dammSummary, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, stopTest, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
 
 const H = 3600;
 const pos = (pool: string, created: number, closed: number, dep: number, wd: number, fee = 0): ClosedPosition => ({ pool, pair: pool + '-SOL', created, closed, depositSol: dep, withdrawSol: wd, feesSol: fee });
@@ -124,5 +124,24 @@ describe('DAMM v2 rows that cannot be valued', () => {
     expect(s.netSol).toBe(0.5);
     expect(s.flagged).toBe(1);
     expect(s.flaggedNetSol).toBe(-1500);
+  });
+});
+
+describe('a HawkFi run account', () => {
+  const ev = (type: string, t: number, y: number, x = 0, xUsd = 0) => ({ type, t, x, y, xUsd });
+  it('counts only fresh money as capital: re-ranges, moves and compounding are in-run', () => {
+    const a = runAccount([
+      ev('add', 0, 0.87), ev('add', 0, 0.01), // fresh 0.88
+      ev('claim_fee', 10, 0.01), ev('add', 10, 0.0092), // compounding: 92% back, 8% leaves (HawkFi)
+      ev('remove', 20, 0.9), ev('add', 20, 0.45), ev('add', 20, 0.45), // move to the next position
+      ev('remove', 30, 0.3, 1000, 30), ev('add', 30, 0.3, 1000, 30), // re-range inside a position
+    ], 100);
+    expect(a.freshSol).toBeCloseTo(0.88, 9);
+    expect(a.claimsSol).toBeCloseTo(0.01, 9);
+    expect(a.leftSol).toBeCloseTo(0.0008, 9);
+    expect(a.leftTokens).toBe(0);
+  });
+  it('a fresh token deposit is valued at the price then', () => {
+    expect(runAccount([ev('add', 0, 0.5, 1000, 50)], 100).freshSol).toBeCloseTo(1.0, 9);
   });
 });

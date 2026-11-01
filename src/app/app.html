@@ -666,6 +666,7 @@
         <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Value</span>
         <span class="font-mono text-base tabular-nums">{{ usd(a.holding.balancesUsd) }}</span>
         @if (a.holding.pnlReliable) { <span class="font-mono text-xs" [class.text-close]="a.holding.pnlUsd < 0" [class.text-hold]="a.holding.pnlUsd > 0">{{ usd(a.holding.pnlUsd) }} ({{ a.holding.pnlPct | number: '1.1-1' }}%)</span> }
+        @else if (settings.thresholds().hawkfiRunPnl && runResult(a); as rr) { <span class="font-mono text-xs" [class.text-close]="rr.sol < 0" [class.text-hold]="rr.sol > 0" [title]="'HawkFi run, fees in, on ' + rr.freshSol.toFixed(3) + ' SOL of your own deposits (re-ranges and compounding inside the run don’t count as deposits). After the estimated HawkFi fee: ' + (rr.afterPct >= 0 ? '+' : '') + rr.afterPct.toFixed(1) + '%.'">{{ rr.sol >= 0 ? '+' : '' }}{{ sol(rr.sol) }} ({{ rr.pct >= 0 ? '+' : '' }}{{ rr.pct | number: '1.1-1' }}%)</span> }
       </span>
     </ng-template>
 
