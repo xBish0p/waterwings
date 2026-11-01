@@ -798,6 +798,12 @@
           <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ rr.reasons[0] }}</span>
         </span>
       }
+      @if (idleNote(a); as idle) {
+        <span class="flex items-center gap-2 text-xs" [title]="idle">
+          <span hlmBadge variant="outline">Idle</span>
+          <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ idle.replace('Idle: ', '') }}</span>
+        </span>
+      }
       @if (peakLine(a); as pk) {
         <span class="flex items-center gap-2 text-xs" [title]="pk.title">
           <span hlmBadge [variant]="pk.tone">Peak</span>

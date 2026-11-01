@@ -126,13 +126,23 @@ function confirmsDecline(o: RecoveryOutlook | undefined): string | undefined {
   return why.length ? why.join(', ') : undefined;
 }
 
+const SOL_MINT = 'So11111111111111111111111111111111111111112';
+/** Minutes idle above the range before the note suggests re-ranging. */
+const IDLE_NUDGE_MIN = 30;
+
 function rangeReasons(h: PoolHolding, t: Thresholds, since: number | undefined, now: number, o?: RecoveryOutlook): Reason[] {
   const out = h.positionsOutOfRange.length;
   if (out === 0) return [];
   const all = out === h.positions.length;
   const hours = since === undefined ? 0 : (now - since) / 3_600_000;
   const which = all ? 'All positions are' : `${out} of ${h.positions.length} positions are`;
-  const age = since === undefined ? '' : ` (first seen ${hours.toFixed(1)}h ago)`;
+  const ago = hours < 1 ? `${Math.max(1, Math.round(hours * 60))}m` : `${hours.toFixed(1)}h`;
+  const age = since === undefined ? '' : ` (first seen ${ago} ago)`;
+  // Price above a TOKEN-SOL range: the position is all SOL, nothing at risk, just no fees. Not a Watch.
+  if (all && h.rangeSide === 'above' && h.tokenYMint === SOL_MINT) {
+    const nudge = hours * 60 >= IDLE_NUDGE_MIN ? ` Idle ${ago}: consider re-ranging.` : '';
+    return [{ level: 'Hold', criterion: 'Range', text: `Idle: price above your range, all SOL, earning no fees${h.wallet.hawkfi ? '; HawkFi should rebalance' : ''}.${nudge}` }];
+  }
   const side = h.rangeSide === 'below' ? ', price below the range' : h.rangeSide === 'above' ? ', price above the range' : '';
   if (all && hours >= t.outOfRangeHours) {
     if (h.rangeSide === 'below' && o?.label === 'Likely') {

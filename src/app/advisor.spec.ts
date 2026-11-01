@@ -192,3 +192,20 @@ describe('card volume on the sliding horizon', () => {
     expect(a.reasons.find((r) => r.criterion === 'Volume')!.text).not.toContain('normal for this pool');
   });
 });
+
+describe('idle above the range', () => {
+  const SOL = 'So11111111111111111111111111111111111111112';
+  const now = Date.UTC(2026, 10, 1, 8);
+  it('a TOKEN-SOL position above its range is Hold (all SOL), with a nudge after 30 minutes', () => {
+    const h = holding({ tokenYMint: SOL, positions: ['P'], positionsOutOfRange: ['P'], rangeSide: 'above' });
+    const fresh = assess(h, undefined, [], DEFAULT_THRESHOLDS, now - 5 * 60_000, now);
+    expect(fresh.verdict).not.toBe('Watch');
+    expect(fresh.reasons.find((r) => r.criterion === 'Range')?.text).toContain('Idle: price above your range, all SOL');
+    const long = assess(h, undefined, [], DEFAULT_THRESHOLDS, now - 45 * 60_000, now);
+    expect(long.reasons.find((r) => r.criterion === 'Range')?.text).toContain('consider re-ranging');
+    // Below the range (holding the token) stays a Watch, with the age in minutes.
+    const below = assess(holding({ tokenYMint: SOL, positions: ['P'], positionsOutOfRange: ['P'], rangeSide: 'below' }), undefined, [], DEFAULT_THRESHOLDS, now - 5 * 60_000, now);
+    expect(below.reasons.find((r) => r.criterion === 'Range')?.level).toBe('Watch');
+    expect(below.reasons.find((r) => r.criterion === 'Range')?.text).toContain('first seen 5m ago');
+  });
+});

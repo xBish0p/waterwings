@@ -2768,6 +2768,11 @@ export class App {
       } catch {}
     });
   });
+  /** Price above a TOKEN-SOL range: all SOL, no fees (advisor.ts), as a neutral line on the card. */
+  protected idleNote(a: Assessment): string | undefined {
+    return a.reasons.find((r) => r.criterion === 'Range' && r.text.startsWith('Idle'))?.text;
+  }
+
   /** The card's peak line: shown once a position has been up 5% or more. */
   protected peakLine(a: Assessment): { tone: 'close' | 'watch' | 'hold'; text: string; title: string } | undefined {
     const s = this.peaks().get(this.rowId(a));
