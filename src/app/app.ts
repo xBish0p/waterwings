@@ -748,7 +748,6 @@ export class App {
     { key: 'personalStopHours', label: 'Your time stop (shown on cards only): still losing after', unit: 'hours (0 = off)' },
     { key: 'giveBackMinPct', label: 'Give-back alarm: once a position has been this far up (fees in)…', unit: '% (0 = off)' },
     { key: 'giveBackSharePct', label: '…alarm when it has given back this share of its peak', unit: '% of the peak (0 = off)' },
-    { key: 'hawkfiRunPnl', label: 'Show the HawkFi run result on cards (fees in, on your own deposits; check it against HawkFi first)', unit: '1 = on, 0 = off' },
     { key: 'hawkfiFeePct', label: 'HawkFi fee on collected fees (estimate, for the wallet figures)', unit: '%' },
     { key: 'skipHeldAlerts', label: 'Alerts about a pool I hold don\u2019t start a Pool check (shown on the position card instead); the first alert about another pool of a token I hold still does', unit: '1 = on, 0 = check anyway' },
     { key: 'alertRecheckMin', label: 'A pool checked this recently isn\u2019t checked again for a new alert (it shares that check)', unit: 'minutes' },
@@ -789,7 +788,7 @@ export class App {
   /** Settings sections; anything not listed lands under Advanced. */
   protected readonly thresholdGroups = (() => {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
-      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertRecheckMin', 'hawkfiFeePct', 'hawkfiRunPnl'], open: true },
+      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertRecheckMin', 'hawkfiFeePct'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct', 'feeRealized'] },
       { title: 'Exit: SL and sell-offs', keys: ['personalStopPct', 'personalStopHours', 'giveBackMinPct', 'giveBackSharePct', 'slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
@@ -2774,6 +2773,21 @@ export class App {
     return a.reasons.find((r) => r.criterion === 'Range' && r.text.startsWith('Idle'))?.text;
   }
 
+  /** The card's main figure: PnL now in SOL and %, fees in (HawkFi: the run on your own deposits), and its low and peak. */
+  protected cardPnl(a: Assessment): { sol: number; pct: number; low?: number; peak?: number; title: string } | undefined {
+    const h = a.holding;
+    const s = this.peaks().get(this.rowId(a));
+    const range = s ? { low: s.low, peak: s.peak } : {};
+    if (h.pnlReliable && !h.wallet.hawkfi) {
+      const sol = this.solUsdNow();
+      if (!sol || h.totalDepositUsd <= 0) return undefined;
+      return { sol: h.pnlUsd / sol, pct: h.pnlPct, ...range, title: "Meteora's PnL for this position, fees in." };
+    }
+    const rr = this.runResult(a);
+    if (!rr) return undefined;
+    return { sol: rr.sol, pct: rr.pct, ...range, title: `HawkFi run, fees in, on ${rr.freshSol.toFixed(3)} SOL of your own deposits (re-ranges and compounding inside the run aren’t deposits). After the estimated HawkFi fee: ${rr.afterPct >= 0 ? '+' : ''}${rr.afterPct.toFixed(1)}%.` };
+  }
+
   /** The card's peak line: shown once a position has been up 5% or more. */
   protected peakLine(a: Assessment): { tone: 'close' | 'watch' | 'hold'; text: string; title: string } | undefined {
     const s = this.peaks().get(this.rowId(a));
@@ -2878,7 +2892,7 @@ export class App {
    */
   private async updateRuns(holdings: Assessment['holding'][], resolved: ResolvedAddress[], wallets: TrackedWallet[]): Promise<void> {
     // Keep the realised part of HawkFi runs current for the "your stop" line.
-    void this.personal.refreshHeld(holdings.filter((h) => h.wallet.hawkfi || !h.pnlReliable).map((h) => ({ wallet: h.wallet, pool: h.poolAddress })));
+    void this.personal.refreshHeld(holdings.filter((h) => h.wallet.hawkfi || !h.pnlReliable).map((h) => ({ wallet: h.wallet, pool: h.poolAddress, positions: h.positions })));
     let changed = false;
     for (const h of holdings) {
       if (!(h.wallet.hawkfi || !h.pnlReliable) || !h.positions.length) continue;

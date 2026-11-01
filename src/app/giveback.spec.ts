@@ -26,4 +26,12 @@ describe('give-back', () => {
     expect(updatePeak(s, 1, 32, 6).alarmedAt).toBe(5);
     expect(updatePeak(s, 1, 40, 6).alarmedAt).toBeUndefined();
   });
+
+  it('keeps the low as well', () => {
+    let s = updatePeak(undefined, 1, 2, 0);
+    s = updatePeak(s, 1, -3, 1);
+    s = updatePeak(s, 1, 44, 2);
+    expect(s.low).toBe(-3);
+    expect(s.peak).toBe(44);
+  });
 });

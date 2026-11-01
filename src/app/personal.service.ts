@@ -121,11 +121,15 @@ export class PersonalService {
    * Re-reads closed positions for pools you hold right now (at most every 5 minutes per pool), so a
    * HawkFi run's realised result is current. One call per held pool.
    */
-  async refreshHeld(held: { wallet: TrackedWallet; pool: string }[]): Promise<void> {
-    for (const { wallet: w, pool } of held) {
+  async refreshHeld(held: { wallet: TrackedWallet; pool: string; positions?: string[] }[]): Promise<void> {
+    for (const { wallet: w, pool, positions } of held) {
       if (!this.enabled(w) || this.running.has(w.address)) continue;
       const key = `${w.address}:${pool}`;
-      if (Date.now() - (this.heldAt.get(key) ?? 0) < 5 * 60_000) continue;
+      // Every 5 minutes, or at once when the open positions changed (a HawkFi rebalance).
+      const sig = (positions ?? []).slice().sort().join(',');
+      const moved = sig !== (this.heldSig.get(key) ?? sig);
+      this.heldSig.set(key, sig);
+      if (!moved && Date.now() - (this.heldAt.get(key) ?? 0) < 5 * 60_000) continue;
       this.heldAt.set(key, Date.now());
       const s = await this.load(w);
       if (!s) continue;
@@ -143,6 +147,7 @@ export class PersonalService {
     }
   }
   private readonly heldAt = new Map<string, number>();
+  private readonly heldSig = new Map<string, string>();
 
   /** Each held HawkFi run's own money (fresh capital, what left, claims), from its positions' events. */
   readonly runs = signal<Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number }>>(new Map());

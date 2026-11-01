@@ -9,6 +9,8 @@ export interface PeakState {
   /** Best result so far, % of the money in it (fees in). */
   peak: number;
   peakAt: number;
+  /** Lowest result so far, % (fees in). */
+  low?: number;
   /** When the give-back alarm went off for this peak. */
   alarmedAt?: number;
   /** Last refresh that saw the position (epoch ms). */
@@ -16,13 +18,14 @@ export interface PeakState {
 }
 
 export function updatePeak(prev: PeakState | undefined, since: number, pct: number, now: number): PeakState {
-  if (!prev) return { since, peak: Math.max(0, pct), peakAt: now };
+  if (!prev) return { since, peak: Math.max(0, pct), peakAt: now, low: Math.min(0, pct) };
   // A start that moved but is still before the peak is the same run, its start found later (HawkFi
   // runs are traced back after the first refresh); a start after it is a new run.
   if (prev.since !== since) {
-    if (since > prev.peakAt) return { since, peak: Math.max(0, pct), peakAt: now };
+    if (since > prev.peakAt) return { since, peak: Math.max(0, pct), peakAt: now, low: Math.min(0, pct) };
     prev = { ...prev, since };
   }
+  if (pct < (prev.low ?? 0)) prev = { ...prev, low: pct };
   if (pct > prev.peak) return { ...prev, peak: pct, peakAt: now, alarmedAt: prev.alarmedAt && pct > prev.peak * 1.2 ? undefined : prev.alarmedAt };
   return prev;
 }
