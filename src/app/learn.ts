@@ -282,6 +282,8 @@ export interface Prediction {
   snapshot?: import('./check-log').SavedResult;
   /** Pool checks: whether GMGN data was in it (ok / missing / skipped / off). */
   gmgn?: 'ok' | 'missing' | 'skipped' | 'off';
+  /** Fee rate rule: 'base-floor' = never below the pool's base fee (Pool checks from 1 Nov 2026; earlier ones could use less). */
+  feeRule?: 'base-floor';
   features: Features;
   price?: number;
   verdict: string;

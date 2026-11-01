@@ -1,4 +1,4 @@
-import { binsValue, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, sidedValue, suggestedSl } from './sided';
+import { bestWidth, binsValue, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, sidedValue, suggestedSl, widthSweep } from './sided';
 
 const base = {
   depositSol: 1,
@@ -177,5 +177,23 @@ describe('headline numbers', () => {
     const calm = sidedPlan({ ...base, slSigmaPerMin: 0.005, slNoiseWindow: "the median hour's (last 6h)" })!;
     expect(calm.slPriceRatio).toBeGreaterThan(spiky.slPriceRatio);
     expect(calm.slBasis).toContain('range bottom');
+  });
+});
+
+describe('range widths compared', () => {
+  const { bins: _b, binLiquiditySol: _l, ...rest } = base as any;
+  const liquidity = new Array(300).fill(1);
+  it('compares widths on the same paths, marks yours and picks the best expected net', () => {
+    const rows = widthSweep({ ...rest, paths: 200 }, liquidity, (b) => shapeWeights('Spot', b), [10, 50, 100], 33);
+    expect(rows.map((r) => r.bins)).toEqual([10, 33, 50, 100]);
+    expect(rows.filter((r) => r.mine).map((r) => r.bins)).toEqual([33]);
+    const best = bestWidth(rows)!;
+    expect(rows.every((r) => r.expectedSol <= best.expectedSol)).toBeTrue();
+    // Your width matches a plain simulation of it on the same seed.
+    const one = sidedPlan({ ...rest, paths: 200, bins: 33, binLiquiditySol: liquidity.slice(0, 33), weights: shapeWeights('Spot', 33) })!;
+    expect(rows[1].expectedSol).toBeCloseTo(one.expectedPnlSol, 9);
+  });
+  it('skips widths wider than the liquidity read', () => {
+    expect(widthSweep({ ...rest, paths: 50 }, liquidity.slice(0, 60), (b) => shapeWeights('Spot', b), [10, 100], 60).map((r) => r.bins)).toEqual([10, 60]);
   });
 });

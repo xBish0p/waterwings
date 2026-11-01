@@ -227,12 +227,13 @@ export function realizedFeePct(p: any): number | undefined {
 export const MAX_FEE_PCT = 10;
 
 /**
- * The fee rate fee estimates use, before the protocol's cut (%). Off (the old way): Meteora's
- * "current fee" field, else the base fee. On: the higher of the base fee and the realised rate
- * (at most 10%); the "current fee" field is ignored, as it's often below the base fee it includes.
+ * The fee rate fee estimates use, before the protocol's cut (%). Never below the base fee: a DLMM
+ * swap pays the base fee plus the variable fee, and Meteora's "current fee" field often reads under
+ * the base it includes. Off: the higher of the base fee and that field. On: the higher of the base
+ * fee and the realised rate (fees ÷ volume), at most 10%.
  */
 export function effectiveFeePct(p: any, realized: boolean): number {
   const base = num(p?.pool_config?.base_fee_pct);
-  if (!realized) return num(p?.dynamic_fee_pct || base);
+  if (!realized) return Math.max(base, num(p?.dynamic_fee_pct));
   return Math.min(MAX_FEE_PCT, Math.max(base, realizedFeePct(p) ?? 0)) || num(p?.dynamic_fee_pct);
 }

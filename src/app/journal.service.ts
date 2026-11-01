@@ -158,6 +158,8 @@ export interface CheckRecordInput {
   snapshot?: import('./check-log').SavedResult;
   /** Whether GMGN data was in the check: ok, missing, skipped (already Skip) or off (no key). */
   gmgn?: 'ok' | 'missing' | 'skipped' | 'off';
+  /** How the fee rate was set: 'base-floor' = never below the pool's base fee (from 1 Nov 2026). */
+  feeRule?: 'base-floor';
 }
 
 /**
@@ -319,6 +321,7 @@ export class JournalService {
         reasons: check?.reasons,
         snapshot: check?.snapshot,
         gmgn: check?.gmgn,
+        feeRule: check?.feeRule,
         pos: check ? check.pos : models?.get(key),
       });
     }

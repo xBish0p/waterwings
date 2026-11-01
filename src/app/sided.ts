@@ -435,3 +435,37 @@ export function sidedBins(depositSol: number, bins: number, binStep: number, bin
     return { ratio: Math.pow(step, -(k + 1)), liquiditySol: per, share: per / (per + Math.max(0, binLiquiditySol[k] ?? 0)) };
   });
 }
+
+/** One range width on a given horizon: what the simulation expects (fees in). */
+export interface WidthRow {
+  bins: number;
+  /** How far price can fall before leaving the bottom of the range, %. */
+  dropPct: number;
+  expectedSol: number;
+  expectedPct: number;
+  feesSol: number;
+  pProfit: number;
+  minutesInRange: number;
+  /** Your planned width. */
+  mine: boolean;
+}
+
+/**
+ * Several widths on the same horizon and the same price paths (same seed), so they compare fairly:
+ * the best expected net is the width to suggest. `liquidity` covers the widest width (index 0 = the
+ * bin just below the price); `weightsFor` gives the shape's weights for a width.
+ */
+export function widthSweep(base: Omit<SidedInputs, 'bins' | 'binLiquiditySol' | 'weights'>, liquidity: number[], weightsFor: (bins: number) => number[], widths: number[], mine: number): WidthRow[] {
+  const rows: WidthRow[] = [];
+  for (const bins of [...new Set([...widths, mine])].filter((b) => b >= 1 && b <= liquidity.length).sort((a, b) => a - b)) {
+    const p = sidedPlan({ ...base, bins, binLiquiditySol: liquidity.slice(0, bins), weights: weightsFor(bins), seed: base.seed ?? 42 });
+    if (!p) continue;
+    rows.push({ bins, dropPct: p.rangeDropPct, expectedSol: p.expectedPnlSol, expectedPct: (p.expectedPnlSol / p.depositSol) * 100, feesSol: p.feesSol, pProfit: p.pProfit, minutesInRange: p.minutesInRange, mine: bins === mine });
+  }
+  return rows;
+}
+
+/** The width with the best expected net (ties: the narrower). */
+export function bestWidth(rows: WidthRow[]): WidthRow | undefined {
+  return rows.reduce<WidthRow | undefined>((b, r) => (!b || r.expectedSol > b.expectedSol + 1e-9 ? r : b), undefined);
+}

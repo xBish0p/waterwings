@@ -65,7 +65,11 @@ import { HoldersService } from './holders.service';
 import { SolPrice } from './sol-price';
 import { GROUP_LABEL } from './exitwatch';
 import { busyHourAhead, sessionName, withNormal } from './rhythm';
-import { PeakTp, PositionBin, Shape, SidedPlan, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, suggestedSl, binsValue, winBackHours } from './sided';
+import { PeakTp, PositionBin, Shape, SidedPlan, WidthRow, bestWidth, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, suggestedSl, binsValue, widthSweep, winBackHours } from './sided';
+
+/** Range widths the Pool check compares (bins), plus your own. */
+const WIDTHS = [10, 20, 35, 50, 70, 100, 150, 200, 300];
+const MAX_WIDTH = 300;
 import { trendPctPerHour } from './recovery';
 import { calmVolatilityPerMin, fitDecay, volatilityPerMin } from './tp';
 
@@ -143,6 +147,7 @@ export class App {
     return span >= 60 ? `${n}` : `${Math.round((n * 60) / span)}`;
   }
   /** No real fee edge at this size and range: the plan's expected result is ≤ 0, or its TP is under 0.5%. */
+  protected readonly bestWidth = bestWidth;
   protected noFeeEdge(sd: SidedPlan, pt?: PeakTp): boolean {
     return sd.expectedPnlSol <= 0 || (pt !== undefined && pt.tpGainPct < 0.5);
   }
@@ -743,7 +748,7 @@ export class App {
     { key: 'hawkfiFeePct', label: 'HawkFi fee on collected fees (estimate, for the wallet figures)', unit: '%' },
     { key: 'skipHeldAlerts', label: 'Alerts about a pool I hold don\u2019t start a Pool check (shown on the position card instead); the first alert about another pool of a token I hold still does', unit: '1 = on, 0 = check anyway' },
     { key: 'alertRecheckMin', label: 'A pool checked this recently isn\u2019t checked again for a new alert (it shares that check)', unit: 'minutes' },
-    { key: 'feeRealized', label: 'Fee estimates use what the pool actually earned (fees ÷ volume, last hour), never below its base fee', unit: '1 = on, 0 = Meteora current-fee field' },
+    { key: 'feeRealized', label: 'Fee estimates use what the pool actually earned (fees ÷ volume, last hour), never below its base fee', unit: '1 = on, 0 = the higher of the base fee and Meteora current-fee field' },
     { key: 'horizonAlerts', label: 'Judge volume on a sliding horizon: live alerts and card verdicts (candles grow with time held, vs each pool’s own normal)', unit: '1 = on, 0 = old fixed windows' },
     { key: 'volumeFadeClosePct', label: 'Close when recent volume pace is below the 4h pace by', unit: '%' },
     { key: 'volumeFadeWatchPct', label: 'Watch when it is below by', unit: '%' },
@@ -1335,6 +1340,7 @@ export class App {
     let peak: PeakTp | undefined;
     let planShares: number[] | undefined;
     let planWeights: number[] | undefined;
+    let widths: CheckResult['widths'];
     if (p.tokenYMint !== SOL) sidedNote = 'The SOL-sided plan needs a TOKEN-SOL pool.';
     else if (!pace || !pool) sidedNote = 'No candle data, so the SOL-sided plan can\'t be estimated.';
     else if (historyMinutes(pace) < MIN_HISTORY_MIN) {
@@ -1344,12 +1350,13 @@ export class App {
         const bins = Math.max(1, Math.min(300, Math.round(this.checkBins || 60)));
         const liq = await liqP;
         const step = 1 + p.binStep / 10000;
-        // Existing liquidity in the bins you'd use, valued in SOL at each bin's price.
-        const binLiquiditySol = Array.from({ length: bins }, (_, k) => {
+        // Existing liquidity in the bins below the price (up to the widest width compared), valued in SOL at each bin's price.
+        const liquidity = Array.from({ length: Math.max(bins, MAX_WIDTH) }, (_, k) => {
           const id = liq.activeId - 1 - k;
           const b = liq.bins.get(id);
           return b ? (Number(b.y) + Number(b.x) * Math.pow(step, id)) / 1e9 : 0;
         });
+        const binLiquiditySol = liquidity.slice(0, bins);
         const lastHour = pace.candles.filter((c) => c.t > pace.candles[pace.candles.length - 1].t - 3600);
         const fit = fitDecay(pace.candles, pace.resolutionSec, pace.windows?.decayMin ?? 60);
         const weights = shapeWeights(this.checkShape, bins);
@@ -1358,13 +1365,10 @@ export class App {
         // Volume trend: a rising pace stretches the hold and the volume used for the TP, a fading one shortens them.
         const paceRatio = momentum(pool, pace)?.ratio;
         const paceBoost = Math.sqrt(Math.min(2, Math.max(0.5, paceRatio ?? 1)));
-        sided = sidedPlan({
-          weights,
+        const simIn = {
           fadeMin: fadeMinutes(fit?.halfLifeMin, paceRatio),
           depositSol,
-          bins,
           binStep: p.binStep,
-          binLiquiditySol,
           volumeSolPerMin: (fit?.nowPerMin ?? pace.recentPerMin) / solUsd,
           halfLifeMin: fit?.halfLifeMin,
           lpFeePct: pool.lpFeePct,
@@ -1376,7 +1380,17 @@ export class App {
           slExit: this.settings.thresholds().assumeSl > 0,
           // SL support: the nearer of the chart's swing-low support and the nearest Fib/ATH level below.
           ...nearerSupport(levels, a.outlook?.refs?.below),
-        });
+        };
+        sided = sidedPlan({ ...simIn, weights, bins, binLiquiditySol });
+        // Widths compared on the same paths: the Hold horizon and the Quick 20 minutes (display only).
+        if (sided) {
+          const weightsFor = (b: number) => shapeWeights(this.checkShape, b);
+          widths = {
+            holdMin: simIn.horizonMin,
+            hold: widthSweep(simIn, liquidity, weightsFor, WIDTHS, bins),
+            quick: widthSweep({ ...simIn, horizonMin: 20 }, liquidity, weightsFor, WIDTHS, bins),
+          };
+        }
         if (!sided) sidedNote = "Price hasn't moved in the recent candles, so volatility, time in range, TP and SL can't be estimated.";
         const t = this.settings.thresholds();
         peak = peakTp({
@@ -1464,7 +1478,7 @@ export class App {
     let rug = rugRisk(risks[0]);
     let linked: { wallets: number; pct: number; how: string[]; impact?: { dropPct: number; exhausted: boolean } } | undefined;
     const resultOf = (gmgn: CheckResult['gmgn'], filling?: CheckResult['filling'], updatedFrom?: string): CheckResult => ({
-      a, v: calls.best, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, smart: opts.smart, drops, gmgn, gmgnRetry: opts.gmgnRetry, ranges, filling, updatedFrom, rug, linked, sanity,
+      a, v: calls.best, calls, shapes: checkShapes, name: `${p.tokenX}-${p.tokenY}`, plan, levels, sided, sidedNote, solUsd, peak, mcap, source: opts.source, ting: opts.ting, smart: opts.smart, drops, gmgn, gmgnRetry: opts.gmgnRetry, ranges, widths, filling, updatedFrom, rug, linked, sanity,
     });
     // Progressive: show this first verdict now, then fill in holders, Solana Tracker and GMGN.
     const callText = () => `${calls.quick.call} / ${calls.hold.call}`;
@@ -1571,7 +1585,7 @@ export class App {
           )
         : undefined;
     this.journal
-      .recordPredictions([a], now, { call: v.call, calls: { quick: calls.quick.call, hold: calls.hold.call }, reasons: [...calls.quick.reasons, ...calls.hold.reasons].filter((r, i, all) => all.indexOf(r) === i), plan: checkPlan, pos: checkPos, snapshot: compactResult(result), gmgn: gmgn.state })
+      .recordPredictions([a], now, { call: v.call, calls: { quick: calls.quick.call, hold: calls.hold.call }, reasons: [...calls.quick.reasons, ...calls.hold.reasons].filter((r, i, all) => all.indexOf(r) === i), plan: checkPlan, pos: checkPos, snapshot: compactResult(result), gmgn: gmgn.state, feeRule: 'base-floor' })
       .catch(() => undefined);
     return v;
   }
@@ -3071,7 +3085,7 @@ type CheckResult = {
   /** Pool sanity: SOL side, TVL and price gap vs the market (pool-sanity.ts). */
   sanity?: PoolSanity;
   linked?: { wallets: number; pct: number; how: string[]; impact?: { dropPct: number; exhausted: boolean } };
-  a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; heldTokenNewPool?: boolean; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean; ranges?: { quick?: RangeSuggestion; hold?: RangeSuggestion; planStay?: number; holdMin: number } };
+  a: Assessment; v: EntryVerdict; calls?: { quick: HorizonCall; hold: HorizonCall }; shapes?: ShapeReport; name: string; plan?: EntryPlan; levels?: ChartLevels; sided?: SidedPlan; sidedNote?: string; solUsd: number; peak?: PeakTp; mcap?: number; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; heldTokenNewPool?: boolean; drops?: { count: number; worstPct: number; text: string }; gmgn?: { state: 'ok' | 'missing' | 'skipped' | 'off'; message?: string }; gmgnRetry?: boolean; ranges?: { quick?: RangeSuggestion; hold?: RangeSuggestion; planStay?: number; holdMin: number }; widths?: { holdMin: number; hold: WidthRow[]; quick: WidthRow[] } };
 
 interface CheckPrefs {
   pinned: string[];

@@ -59,8 +59,10 @@ describe('fee rate for estimates', () => {
   // A pool whose "current fee" field (0.3%) is below its 1% base fee, earning about 1.1% of volume.
   const p = { dynamic_fee_pct: 0.3, pool_config: { base_fee_pct: 1 }, fees: { '1h': 286, '4h': 2715 }, volume: { '1h': 26940, '4h': 140000 } };
 
-  it('off: the current-fee field, as before', () => {
-    expect(effectiveFeePct(p, false)).toBe(0.3);
+  it('off: the current-fee field, never below the base fee', () => {
+    expect(effectiveFeePct(p, false)).toBe(1);
+    expect(effectiveFeePct({ ...p, dynamic_fee_pct: 1.4 }, false)).toBe(1.4);
+    expect(effectiveFeePct({ pool_config: { base_fee_pct: 5 } }, false)).toBe(5);
   });
 
   it('on: the higher of the base fee and what the pool earned in the last hour (else 4h), at most 10%', () => {
