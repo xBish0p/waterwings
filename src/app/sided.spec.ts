@@ -1,4 +1,4 @@
-import { bestWidth, binsValue, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, sidedValue, suggestedSl, widthSweep } from './sided';
+import { bestWidth, binsStopRatio, binsValue, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, sidedValue, suggestedSl, widthSweep } from './sided';
 
 const base = {
   depositSol: 1,
@@ -207,5 +207,14 @@ describe('your stop in the simulation', () => {
     expect(p.noiseSwingPct).toBeGreaterThan(0);
     const v = sidedPlan({ ...base, paths: 200 })!;
     expect(v.stopPct).toBeUndefined();
+  });
+});
+
+describe('your stop on a held position', () => {
+  it('finds the price where the bins are your stop down', () => {
+    const bins = sidedBins(1, 40, 100, new Array(40).fill(0));
+    const r = binsStopRatio(8, bins);
+    expect(binsValue(r, bins) / binsValue(1, bins)).toBeCloseTo(0.92, 3);
+    expect(r).toBeLessThan(1);
   });
 });

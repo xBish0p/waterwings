@@ -125,6 +125,21 @@ export interface SidedPlan {
   horizonMin: number;
 }
 
+/** For a held position's bins: the price (ratio to today's) where its value, before fees, is `stopPct`% down. */
+export function binsStopRatio(stopPct: number, bins: PositionBin[]): number {
+  const v0 = binsValue(1, bins);
+  const target = v0 * (1 - stopPct / 100);
+  let lo = 1e-6;
+  let hi = 1;
+  if (!(v0 > 0) || binsValue(lo, bins) >= target) return lo;
+  for (let it = 0; it < 60; it++) {
+    const mid = Math.sqrt(lo * hi);
+    if (binsValue(mid, bins) >= target) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
 /** The price (ratio to today's) where the position, before fees, is `stopPct`% down. */
 export function stopPriceRatio(stopPct: number, perBin: number[], binRatio: (k: number) => number, bins: number, depositSol: number): number {
   const target = depositSol * (1 - stopPct / 100);

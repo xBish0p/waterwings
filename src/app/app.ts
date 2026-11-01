@@ -66,7 +66,7 @@ import { HoldersService } from './holders.service';
 import { SolPrice } from './sol-price';
 import { GROUP_LABEL } from './exitwatch';
 import { busyHourAhead, sessionName, withNormal } from './rhythm';
-import { PeakTp, PositionBin, Shape, SidedPlan, WidthRow, bestWidth, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, suggestedSl, binsValue, widthSweep, winBackHours } from './sided';
+import { PeakTp, PositionBin, Shape, SidedPlan, WidthRow, bestWidth, binsStopRatio, describeShape, peakTp, shapeWeights, sidedBins, sidedPlan, suggestedSl, binsValue, widthSweep, winBackHours } from './sided';
 
 /** Range widths the Pool check compares (bins), plus your own. */
 const WIDTHS = [10, 20, 35, 50, 70, 100, 150, 200, 300];
@@ -1106,6 +1106,8 @@ export class App {
           const bottom = Math.min(...bins.map((b) => b.ratio)) / Math.sqrt(step);
           const slSug = suggestedSl(Math.min(1, bottom), calm?.sigma ?? sigma, t.slBufferPct, calm ? `the median hour's (last ${calm.hours}h)` : "an hour's");
           const v0 = binsValue(1, bins);
+          // The simulations exit at your stop (Settings → Exit) when it's set, else at the volatility SL.
+          const exitRatio = t.personalStopPct > 0 ? binsStopRatio(t.personalStopPct, bins) : slSug.ratio;
           const mcap = [h.tokenXMint, h.tokenYMint].map((m) => this.raw?.risks.get(m)?.mcapUsd).find((x) => x !== undefined);
           const positionPct = v0 > 0 ? ((binsValue(slSug.ratio, bins) - v0) / v0) * 100 : 0;
           // Fee rate now, as % of value per hour: this pool's fees at the current volume over its TVL.
@@ -1135,7 +1137,7 @@ export class App {
             sigmaPerMin: sigma,
             trendPerMin: trendPerMin(pace),
             horizonMin: 240,
-            slRatio: t.assumeSl > 0 ? slSug.ratio : undefined,
+            slRatio: t.assumeSl > 0 ? exitRatio : undefined,
             follow: follows ? { triggerBins: HAWKFI_RESHAPE_BINS, costPct: HAWKFI_REBALANCE_COST_PCT } : undefined,
           };
           const compared = assumedSpot ? undefined : compareShapes(shapeIn);
@@ -1144,7 +1146,7 @@ export class App {
             : undefined;
           if (shapeReport) this.logShape(h.poolAddress, `${h.tokenX}-${h.tokenY}`, shapeReport, { ratios: shapeIn.ratios, othersSol: shapeIn.othersSol, valueSol: v0, binStep: h.binStep, lpFeePct: pool.lpFeePct, solUsd }, Date.now());
           const tp = peakTp({
-            slRatio: t.assumeSl > 0 ? slSug.ratio : undefined,
+            slRatio: t.assumeSl > 0 ? exitRatio : undefined,
             bins,
             binStep: h.binStep,
             volumeSolPerMin: (fit?.nowPerMin ?? pace.recentPerMin) / solUsd,
@@ -1169,7 +1171,7 @@ export class App {
               return raw ? binValueSol(liq.activeId + offset, raw) : 0;
             };
             const move = moveBins(bins, h.binStep, follows ? HAWKFI_REBALANCE_COST_PCT : t.shapeSwitchCostPct, othersSol);
-            const slRatio = t.assumeSl > 0 ? slSug.ratio : undefined;
+            const slRatio = t.assumeSl > 0 ? exitRatio : undefined;
             const res = rerangeCompare({ stay: bins, move, binStep: h.binStep, volumeSolPerMin: (fit?.nowPerMin ?? pace.recentPerMin) / solUsd, halfLifeMin: fit?.halfLifeMin, lpFeePct: pool.lpFeePct, sigmaPerMin: sigma, trendPerMin: trendPerMin(pace), slRatio, paths: 1500 });
             if (res) {
               const calls = res.at.map((a) => ({ horizonMin: a.horizonMin, call: rerangeCall(a, res.valueSol, t.rerangeMarginPct) }));
