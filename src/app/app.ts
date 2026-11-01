@@ -43,7 +43,7 @@ import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './li
 import { SOUNDS, play, soundFor } from './sounds';
 import { GMGN_HELD, GMGN_OPEN, GMGN_REST } from './gmgn';
 import { GmgnService } from './gmgn.service';
-import { FastDrop, entryDrops, fastDrop, plannedWidth, widthOf } from './fastdrop';
+import { FastDrop, entryDrops, fastDrop, plannedWidth, widthOf, tokenPriceCandles } from './fastdrop';
 import { checkLog, compactResult, isOpenCall, outcomesOf, recentRows, savedResult, tingFor } from './check-log';
 import { BACKTEST, RerangeCall, RerangeResult, firmAllowed, moveBins, rerangeCall, rerangeCompare } from './rerange';
 import { RerangeService } from './rerange.service';
@@ -2919,6 +2919,8 @@ export class App {
   protected readonly liveByRow = signal<Map<string, LiveCall & { at: number }>>(new Map());
   /** Speed of the latest price drop vs each position's range (fastdrop.ts), from the same candles. */
   protected readonly liveDrop = signal<Map<string, FastDrop>>(new Map());
+  /** Fast-drop alerts sent, with the price each drop started from (to say when it's been won back). */
+  private readonly dropAlerts = new Map<string, { fromPrice: number; t: number }>();
   private liveBusy = false;
   private readonly lastAlert = new Map<string, number>();
   protected readonly secondsAgo = (at: number) => Math.max(0, Math.round((Date.now() - at) / 1000));
@@ -2955,7 +2957,14 @@ export class App {
         next.set(id, { ...call, at: Date.now() });
         this.liveByRow.set(new Map(next));
         // Fast drop vs the range: shown and alerted (Close / Close soon), not part of the verdict yet.
-        const fd = pace ? fastDrop(pace.candles, widthOf(this.tpByRow().get(id)?.range)) : undefined;
+        const solIsX = a.holding.tokenXMint === 'So11111111111111111111111111111111111111112';
+        const fd = pace && !pace.fromCacheAt ? fastDrop(tokenPriceCandles(pace.candles, solIsX), widthOf(this.tpByRow().get(id)?.range), Date.now() / 1000) : undefined;
+        // An earlier fast-drop alert: once price is back above where that drop started, say so.
+        const alerted = this.dropAlerts.get(id);
+        if (alerted && fd?.nowPrice !== undefined && fd.nowPrice >= alerted.fromPrice) {
+          this.dropAlerts.delete(id);
+          this.pushAlert(id, Date.now(), 'returning', `Price recovered: ${a.holding.tokenX}-${a.holding.tokenY}`, `Back above where the fast drop ${this.age(alerted.t)} ago started; that warning no longer applies.`);
+        } else if (alerted && Date.now() - alerted.t > 60 * 60_000) this.dropAlerts.delete(id);
         this.liveDrop.update((m) => {
           const n = new Map(m);
           if (fd && fd.level !== 'none') n.set(id, fd);
@@ -2963,6 +2972,7 @@ export class App {
           return n;
         });
         if (fd && (fd.level === 'close' || fd.level === 'close-soon')) {
+          if (fd.fromPrice) this.dropAlerts.set(id, { fromPrice: fd.fromPrice, t: Date.now() });
           this.notify(`${id}|fastdrop`, fd.level, `Fast drop: ${a.holding.tokenX}-${a.holding.tokenY}`, `${fd.text}.`);
           this.stEvent(a);
         }

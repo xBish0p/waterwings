@@ -22,7 +22,20 @@ export interface FastDrop {
   /** The drop as a share of the range width (1 = the whole range). */
   ofRange: number;
   text: string;
+  /** The price the drop fell from, and the latest close (to tell when it has been won back). */
+  fromPrice?: number;
+  nowPrice?: number;
 }
+
+/** For a pool with SOL as token X the candles are SOL per token turned around (tokens per SOL): flip them to the token's price. */
+export function tokenPriceCandles<T extends DropCandle>(cs: T[], solIsX: boolean): T[] {
+  if (!solIsX) return cs;
+  const inv = (v: number | undefined) => (v && v > 0 ? 1 / v : v);
+  return cs.map((c) => ({ ...c, close: inv(c.close), high: inv(c.low), low: inv(c.high) }));
+}
+
+/** Candles older than this at the latest close are too stale to call a fast drop on (seconds). */
+export const DROP_STALE_SEC = 180;
 
 /** Thresholds as shares of the range width (set up front, not tuned on the replay). */
 export const FAST_CLOSE = 0.5;
@@ -37,10 +50,12 @@ const pct = (x: number) => (x * 100 >= 10 ? (x * 100).toFixed(0) : (x * 100).toF
  * over the last 15 minutes unless half of it has been won back. `widthFrac` is the range width as a
  * fraction of the price (0.3 = a 30% range).
  */
-export function fastDrop(candles: DropCandle[], widthFrac: number | undefined): FastDrop | undefined {
+export function fastDrop(candles: DropCandle[], widthFrac: number | undefined, nowSec?: number): FastDrop | undefined {
   const cs = priced(candles);
   if (cs.length < 2 || !widthFrac || widthFrac <= 0) return undefined;
   const last = cs[cs.length - 1];
+  // Stale candles (e.g. cached while rate limited) can't say what price is doing now.
+  if (nowSec !== undefined && nowSec - last.t > DROP_STALE_SEC) return undefined;
   const now = last.close!;
   const highOf = (c: DropCandle) => c.high ?? c.close!;
   const lowOf = (c: DropCandle) => c.low ?? c.close!;
@@ -54,7 +69,7 @@ export function fastDrop(candles: DropCandle[], widthFrac: number | undefined): 
   const minutes = Math.max(1, Math.round((last.t - fast[0].t) / 60) + 1);
   if (share >= FAST_CLOSE_SOON) {
     const level: DropLevel = share >= FAST_CLOSE ? 'close' : 'close-soon';
-    return { level, dropPct: dropFast * 100, minutes, ofRange: share, text: `Price fell ${pct(dropFast)}% in ${minutes} min, ${pct(share)}% of your range width` };
+    return { level, dropPct: dropFast * 100, minutes, ofRange: share, text: `Price fell ${pct(dropFast)}% in ${minutes} min, ${pct(share)}% of your range width`, fromPrice: peakFast, nowPrice: now };
   }
 
   // Slow: the last 15 minutes, from the high to the low after it, unless half has been won back.
@@ -69,9 +84,9 @@ export function fastDrop(candles: DropCandle[], widthFrac: number | undefined): 
   const slowShare = dropSlow / widthFrac;
   if (slowShare >= SLOW_WATCH && won < 0.5) {
     const m = Math.max(1, Math.round((last.t - slow[peakIdx].t) / 60));
-    return { level: 'watch', dropPct: dropSlow * 100, minutes: m, ofRange: slowShare, text: `Price fell ${pct(dropSlow)}% over ${m} min (${pct(slowShare)}% of your range width), not won back yet` };
+    return { level: 'watch', dropPct: dropSlow * 100, minutes: m, ofRange: slowShare, text: `Price fell ${pct(dropSlow)}% over ${m} min (${pct(slowShare)}% of your range width), not won back yet`, fromPrice: peak, nowPrice: now };
   }
-  return { level: 'none', dropPct: dropFast * 100, minutes, ofRange: share, text: '' };
+  return { level: 'none', dropPct: dropFast * 100, minutes, ofRange: share, text: '', nowPrice: now };
 }
 
 /**
