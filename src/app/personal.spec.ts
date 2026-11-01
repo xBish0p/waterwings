@@ -1,4 +1,4 @@
-import { ClosedPosition, afterDip, dammSummary, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, stopTest, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
+import { ClosedPosition, afterDip, dammNet, dammSummary, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, stopTest, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
 
 const H = 3600;
 const pos = (pool: string, created: number, closed: number, dep: number, wd: number, fee = 0): ClosedPosition => ({ pool, pair: pool + '-SOL', created, closed, depositSol: dep, withdrawSol: wd, feesSol: fee });
@@ -97,5 +97,26 @@ describe('DAMM v2 totals', () => {
     expect(s.netSol).toBe(-0.5);
     expect(s.byMonth.map((r) => r.period)).toEqual(['2026-10', '2026-09']);
     expect(s.earliest).toBe(Date.UTC(2026, 8, 2) / 1000);
+  });
+});
+
+describe('DAMM v2 rows that cannot be valued', () => {
+  const z = { sol: 0, usd: 0 };
+  it('nets from the amounts and flags impossible values', () => {
+    // A normal row: 2 SOL in at $150, 1.8 out, 0.3 fees.
+    expect(dammNet({ deposits: { sol: 2, usd: 300 }, withdraws: { sol: 1.8, usd: 270 }, splitIn: z, splitOut: z, fees: { sol: 0.3, usd: 45 }, pnlSol: 0.1 })).toEqual({ netSol: jasmine.any(Number) as any });
+    // A token valued wrongly: 1,600 "SOL" deposited for $300.
+    expect(dammNet({ deposits: { sol: 1600, usd: 300 }, withdraws: { sol: 60, usd: 290 }, splitIn: z, splitOut: z, fees: z, pnlSol: -1540 }).flag).toContain('implies SOL');
+    // A loss bigger than the deposit.
+    expect(dammNet({ deposits: { sol: 2, usd: 300 }, withdraws: z, splitIn: z, splitOut: z, fees: z, pnlSol: -474 }).flag).toContain('loss');
+  });
+  it('leaves flagged rows out of the totals', () => {
+    const s = dammSummary([
+      { pool: 'P', name: 'A-SOL', created: 0, closed: 100, feesSol: 1, feesUsd: 0, netSol: 0.5 },
+      { pool: 'Q', name: 'B-SOL', created: 0, closed: 100, feesSol: 0, feesUsd: 0, netSol: -1500, flag: 'x' },
+    ]);
+    expect(s.netSol).toBe(0.5);
+    expect(s.flagged).toBe(1);
+    expect(s.flaggedNetSol).toBe(-1500);
   });
 });

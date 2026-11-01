@@ -4,7 +4,7 @@ import { RateGate } from './rate-gate';
 import { SettingsService } from './settings.service';
 import { SolanaService } from './solana.service';
 import { TrackedWallet } from './models';
-import { ClosedPosition, DammClosed, DammSummary, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
+import { ClosedPosition, DammClosed, DammSummary, dammNet, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
 
 const D = 'https://dlmm.datapi.meteora.ag';
 /** Meteora DAMM v2: closed positions per wallet, for the wallet's fee totals only. */
@@ -32,7 +32,8 @@ interface Stored {
   positionsKnown?: number;
   lastSync?: number;
   /** DAMM v2 closed positions, kept apart from the DLMM history: wallet totals only (no learning, no advice). */
-  damm?: { positions: DammClosed[]; lastClosed: number };
+  /** v: 2 = net from the amounts with unvaluable rows flagged (v1 rows are read again). */
+  damm?: { v?: number; positions: DammClosed[]; lastClosed: number };
 }
 
 export interface WalletHistory {
@@ -241,9 +242,10 @@ export class PersonalService {
 
   /** Closed DAMM v2 positions since the last one read (all of them the first time), 100 a call. */
   private async syncDamm(owner: string, s: Stored): Promise<void> {
-    const damm = s.damm ?? { positions: [], lastClosed: 0 };
+    const damm = s.damm?.v === 2 ? s.damm : { v: 2, positions: [] as DammClosed[], lastClosed: 0 };
     const seen = new Set(damm.positions.map((p) => `${p.pool}:${p.created}:${p.closed}`));
     const sum = (a: any) => num(a?.amount_x_sol) + num(a?.amount_y_sol);
+    const both = (a: any) => ({ sol: sum(a), usd: num(a?.amount_x_usd) + num(a?.amount_y_usd) });
     let cursor: string | undefined;
     for (let page = 0; page < 200; page++) {
       const q = `limit=100&start_time=${damm.lastClosed ? damm.lastClosed - 60 : DAMM_START}&end_time=${Math.floor(Date.now() / 1000)}${cursor ? `&next_cursor=${encodeURIComponent(cursor)}` : ''}`;
@@ -256,8 +258,11 @@ export class PersonalService {
           closed: num(x.closed_at),
           feesSol: sum(x.total_claimed_fees),
           feesUsd: num(x.total_claimed_fees?.amount_x_usd) + num(x.total_claimed_fees?.amount_y_usd),
-          netSol: num(x.pnl_sol),
+          netSol: 0,
         };
+        const v = dammNet({ deposits: both(x.total_deposits), withdraws: both(x.total_withdraws), splitIn: both(x.total_split_in), splitOut: both(x.total_split_out), fees: both(x.total_claimed_fees), pnlSol: num(x.pnl_sol) });
+        p.netSol = v.netSol;
+        if (v.flag) p.flag = v.flag;
         if (p.closed > 1e12) p.closed /= 1000;
         if (p.created > 1e12) p.created /= 1000;
         const k = `${p.pool}:${p.created}:${p.closed}`;

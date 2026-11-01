@@ -1583,6 +1583,10 @@
                       <span>{{ dm.positions }} closed positions@if (dm.earliest) { since {{ dayText(dm.earliest) }} } · fees <b class="font-mono">{{ dm.feesSol | number: '1.2-2' }} SOL</b>@if (dm.feesUsd) { <span class="text-muted-foreground"> (≈ {{ usd(dm.feesUsd) }})</span> } · net <b class="font-mono" [class.text-hold]="dm.netSol > 0" [class.text-close]="dm.netSol < 0">{{ dm.netSol >= 0 ? '+' : '' }}{{ dm.netSol | number: '1.2-2' }} SOL</b></span>
                       <span>Total fees, DLMM + DAMM v2 <b class="font-mono">{{ (sm?.feesSol ?? 0) + dm.feesSol | number: '1.2-2' }} SOL</b></span>
                       <span>Total net, DLMM {{ (sm?.netSol ?? 0) >= 0 ? '+' : '' }}{{ (sm?.netSol ?? 0) | number: '1.2-2' }} + DAMM v2 {{ dm.netSol >= 0 ? '+' : '' }}{{ dm.netSol | number: '1.2-2' }} = <b class="font-mono" [class.text-hold]="net > 0" [class.text-close]="net < 0">{{ net >= 0 ? '+' : '' }}{{ net | number: '1.2-2' }} SOL</b></span>
+                      @if (dm.flagged) {
+                        <span class="text-watch" [title]="dm.flaggedRows.map(r => r.name + ' (' + dayText(r.closed) + '): ' + r.flag).join('
+')">{{ dm.flagged }} position{{ dm.flagged === 1 ? '' : 's' }} ignored: can't be valued in SOL (hover for which and why).</span>
+                      }
                       <span class="text-muted-foreground">Shown for the wallet's totals only: DAMM v2 isn't in the holdings, the stop table or any advice.</span>
                     }
                   </div>

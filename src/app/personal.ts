@@ -294,10 +294,42 @@ export interface DammClosed {
   feesSol: number;
   feesUsd: number;
   netSol: number;
+  /** Why the row can't be valued in SOL (left out of the totals), when it can't. */
+  flag?: string;
+}
+
+/** The amounts of one DAMM v2 position as the API gives them (SOL and USD per side). */
+export interface DammRaw {
+  deposits: { sol: number; usd: number };
+  withdraws: { sol: number; usd: number };
+  splitIn: { sol: number; usd: number };
+  splitOut: { sol: number; usd: number };
+  fees: { sol: number; usd: number };
+  /** The API's own PnL in SOL. */
+  pnlSol: number;
+}
+
+/**
+ * Net in SOL (Meteora's PnL), flagged when the row can't be valued in SOL: a loss bigger than what
+ * went in, or SOL values that imply an impossible SOL price (a mispriced token). Flagged rows are left
+ * out of the totals.
+ */
+export function dammNet(r: DammRaw): { netSol: number; flag?: string } {
+  const inSol = r.deposits.sol + r.splitIn.sol;
+  const inUsd = r.deposits.usd + r.splitIn.usd;
+  const netSol = r.pnlSol;
+  const price = inSol > 0 ? inUsd / inSol : undefined;
+  if (price !== undefined && inUsd > 1 && (price < 20 || price > 2000)) return { netSol, flag: `mispriced: its SOL value implies SOL at $${price.toFixed(0)}` };
+  if (netSol < -inSol * 1.01 - 0.01) return { netSol, flag: `a ${(-netSol).toFixed(1)} SOL loss on ${inSol.toFixed(1)} SOL deposited` };
+  return { netSol };
 }
 
 export interface DammSummary {
   positions: number;
+  /** Rows left out because they can't be valued in SOL. */
+  flagged: number;
+  flaggedNetSol: number;
+  flaggedRows: { name: string; closed: number; netSol: number; flag: string }[];
   feesSol: number;
   feesUsd: number;
   netSol: number;
@@ -306,7 +338,9 @@ export interface DammSummary {
   byMonth: { period: string; feesSol: number; netSol: number; positions: number }[];
 }
 
-export function dammSummary(xs: DammClosed[]): DammSummary {
+export function dammSummary(all: DammClosed[]): DammSummary {
+  const bad = all.filter((x) => x.flag);
+  const xs = all.filter((x) => !x.flag);
   const m = new Map<string, { period: string; feesSol: number; netSol: number; positions: number }>();
   for (const x of xs) {
     const k = periodKeys(x.closed).month;
@@ -317,6 +351,9 @@ export function dammSummary(xs: DammClosed[]): DammSummary {
   }
   return {
     positions: xs.length,
+    flagged: bad.length,
+    flaggedNetSol: bad.reduce((s, x) => s + x.netSol, 0),
+    flaggedRows: bad.map((x) => ({ name: x.name, closed: x.closed, netSol: x.netSol, flag: x.flag! })),
     feesSol: xs.reduce((s, x) => s + x.feesSol, 0),
     feesUsd: xs.reduce((s, x) => s + x.feesUsd, 0),
     netSol: xs.reduce((s, x) => s + x.netSol, 0),
