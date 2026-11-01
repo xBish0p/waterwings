@@ -2785,7 +2785,7 @@ export class App {
     }
     const rr = this.runResult(a);
     if (!rr) return undefined;
-    return { sol: rr.sol, pct: rr.pct, ...range, title: `HawkFi run, fees in, on ${rr.freshSol.toFixed(3)} SOL of your own deposits (re-ranges and compounding inside the run aren’t deposits). After the estimated HawkFi fee: ${rr.afterPct >= 0 ? '+' : ''}${rr.afterPct.toFixed(1)}%.` };
+    return { sol: rr.sol, pct: rr.pct, ...range, title: `HawkFi run after HawkFi's ${this.settings.thresholds().hawkfiFeePct}% fee cut, fees in, on ${rr.freshSol.toFixed(3)} SOL of your own deposits (re-ranges and compounding inside the run aren’t deposits). Before the cut: ${rr.grossSol >= 0 ? '+' : ''}${rr.grossSol.toFixed(3)} SOL (${rr.grossPct >= 0 ? '+' : ''}${rr.grossPct.toFixed(1)}%).` };
   }
 
   /** The card's peak line: shown once a position has been up 5% or more. */
@@ -2821,15 +2821,17 @@ export class App {
    * came in (personal.ts runAccount). Undefined until the run's events are read (then the card says
    * "see HawkFi" as before).
    */
-  protected runResult(a: Assessment): { sol: number; pct: number; afterPct: number; freshSol: number } | undefined {
+  protected runResult(a: Assessment): { sol: number; pct: number; grossSol: number; grossPct: number; freshSol: number } | undefined {
     const h = a.holding;
     const r = this.personal.runs().get(`${h.wallet.address}:${h.poolAddress}`);
     const sol = this.solUsdNow();
     if (!r || !sol || !(r.freshSol > 0)) return undefined;
     const value = (h.balancesUsd + h.unclaimedFeesUsd) / sol;
-    const res = value + r.leftSol + r.leftTokens * r.tokenPriceSol - r.freshSol;
+    // What left the run includes HawkFi's cut of each claim (it isn't yours): take it off once.
+    const gross = value + r.leftSol + r.leftTokens * r.tokenPriceSol - r.freshSol;
     const fee = (r.claimsSol * this.settings.thresholds().hawkfiFeePct) / 100;
-    return { sol: res, pct: (res / r.freshSol) * 100, afterPct: ((res - fee) / r.freshSol) * 100, freshSol: r.freshSol };
+    const res = gross - fee;
+    return { sol: res, pct: (res / r.freshSol) * 100, grossSol: gross, grossPct: (gross / r.freshSol) * 100, freshSol: r.freshSol };
   }
 
   /** Card lines: your stop, your time stop, and your record once a position is 3% down. */
