@@ -283,3 +283,44 @@ export function stopTest(hs: Holding[], pcts: number[]): StopTestRow[] {
     return row;
   });
 }
+
+/** A closed Meteora DAMM v2 position: only for the wallet's fee and net totals, never for learning or advice. */
+export interface DammClosed {
+  pool: string;
+  name: string;
+  /** Epoch seconds. */
+  created: number;
+  closed: number;
+  feesSol: number;
+  feesUsd: number;
+  netSol: number;
+}
+
+export interface DammSummary {
+  positions: number;
+  feesSol: number;
+  feesUsd: number;
+  netSol: number;
+  /** Oldest close read (epoch s). */
+  earliest?: number;
+  byMonth: { period: string; feesSol: number; netSol: number; positions: number }[];
+}
+
+export function dammSummary(xs: DammClosed[]): DammSummary {
+  const m = new Map<string, { period: string; feesSol: number; netSol: number; positions: number }>();
+  for (const x of xs) {
+    const k = periodKeys(x.closed).month;
+    const r = m.get(k) ?? m.set(k, { period: k, feesSol: 0, netSol: 0, positions: 0 }).get(k)!;
+    r.feesSol += x.feesSol;
+    r.netSol += x.netSol;
+    r.positions++;
+  }
+  return {
+    positions: xs.length,
+    feesSol: xs.reduce((s, x) => s + x.feesSol, 0),
+    feesUsd: xs.reduce((s, x) => s + x.feesUsd, 0),
+    netSol: xs.reduce((s, x) => s + x.netSol, 0),
+    earliest: xs.length ? Math.min(...xs.map((x) => x.closed)) : undefined,
+    byMonth: [...m.values()].sort((a, b) => b.period.localeCompare(a.period)),
+  };
+}

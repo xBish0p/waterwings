@@ -1,4 +1,4 @@
-import { ClosedPosition, afterDip, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, stopTest, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
+import { ClosedPosition, afterDip, dammSummary, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, stopTest, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
 
 const H = 3600;
 const pos = (pool: string, created: number, closed: number, dep: number, wd: number, fee = 0): ClosedPosition => ({ pool, pair: pool + '-SOL', created, closed, depositSol: dep, withdrawSol: wd, feesSol: fee });
@@ -83,5 +83,19 @@ describe('personal history', () => {
     expect(r5.savedSol).toBeCloseTo(-0.5, 6);
     expect(r5.firstHalfSol + r5.secondHalfSol).toBeCloseTo(r5.savedSol, 9);
     expect(r20.fired).toBe(0);
+  });
+});
+
+describe('DAMM v2 totals', () => {
+  it('sums fees and net, by month, apart from the DLMM history', () => {
+    const s = dammSummary([
+      { pool: 'P', name: 'A-SOL', created: Date.UTC(2026, 8, 1) / 1000, closed: Date.UTC(2026, 8, 2) / 1000, feesSol: 1, feesUsd: 150, netSol: 0.5 },
+      { pool: 'Q', name: 'B-SOL', created: Date.UTC(2026, 9, 1) / 1000, closed: Date.UTC(2026, 9, 3) / 1000, feesSol: 2, feesUsd: 300, netSol: -1 },
+    ]);
+    expect(s.positions).toBe(2);
+    expect(s.feesSol).toBe(3);
+    expect(s.netSol).toBe(-0.5);
+    expect(s.byMonth.map((r) => r.period)).toEqual(['2026-10', '2026-09']);
+    expect(s.earliest).toBe(Date.UTC(2026, 8, 2) / 1000);
   });
 });

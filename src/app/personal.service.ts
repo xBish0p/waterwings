@@ -4,9 +4,13 @@ import { RateGate } from './rate-gate';
 import { SettingsService } from './settings.service';
 import { SolanaService } from './solana.service';
 import { TrackedWallet } from './models';
-import { ClosedPosition, Holding, HistoryProgress, WalletSummary, cumulative, holdings, realisedRun, summary } from './personal';
+import { ClosedPosition, DammClosed, DammSummary, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
 
 const D = 'https://dlmm.datapi.meteora.ag';
+/** Meteora DAMM v2: closed positions per wallet, for the wallet's fee totals only. */
+const DAMM = 'https://damm-v2.datapi.meteora.ag';
+/** DAMM v2 launched in 2025; its API refuses a start time of 0, so the first read starts here (1 Jan 2024). */
+const DAMM_START = 1704067200;
 /** Background history reads: one at a time, spaced, well under Meteora's limits. */
 const historyGate = new RateGate('Meteora history', { perMinute: 60, concurrent: 1, minGapMs: 500, pauseMs: 30_000, maxPauseMs: 300_000 });
 
@@ -27,6 +31,8 @@ interface Stored {
   positions: ClosedPosition[];
   positionsKnown?: number;
   lastSync?: number;
+  /** DAMM v2 closed positions, kept apart from the DLMM history: wallet totals only (no learning, no advice). */
+  damm?: { positions: DammClosed[]; lastClosed: number };
 }
 
 export interface WalletHistory {
@@ -40,6 +46,8 @@ export interface WalletHistory {
   holdings?: Holding[];
   positions?: ClosedPosition[];
   poolCreated?: Map<string, number>;
+  /** DAMM v2 fees and net (wallet totals only). */
+  damm?: DammSummary;
 }
 
 const num = (v: unknown) => {
@@ -216,6 +224,8 @@ export class PersonalService {
           if (c) p.created = c > 1e12 ? c / 1000 : c;
         }
       }
+      // DAMM v2 fees for the wallet totals (its own store; a failure leaves the DLMM history alone).
+      if (!this.stopping.has(w.address)) await this.syncDamm(owner, s).catch(() => undefined);
       s.lastSync = Date.now();
       await this.save(w, s);
       const stopped = this.stopping.has(w.address);
@@ -227,6 +237,39 @@ export class PersonalService {
       this.running.delete(w.address);
       this.stopping.delete(w.address);
     }
+  }
+
+  /** Closed DAMM v2 positions since the last one read (all of them the first time), 100 a call. */
+  private async syncDamm(owner: string, s: Stored): Promise<void> {
+    const damm = s.damm ?? { positions: [], lastClosed: 0 };
+    const seen = new Set(damm.positions.map((p) => `${p.pool}:${p.created}:${p.closed}`));
+    const sum = (a: any) => num(a?.amount_x_sol) + num(a?.amount_y_sol);
+    let cursor: string | undefined;
+    for (let page = 0; page < 200; page++) {
+      const q = `limit=100&start_time=${damm.lastClosed ? damm.lastClosed - 60 : DAMM_START}&end_time=${Math.floor(Date.now() / 1000)}${cursor ? `&next_cursor=${encodeURIComponent(cursor)}` : ''}`;
+      const r = await this.get<any>(`${DAMM}/wallets/${owner}/closed_positions?${q}`);
+      for (const x of r.data ?? []) {
+        const p: DammClosed = {
+          pool: String(x.pool_address ?? ''),
+          name: String(x.pool_name ?? ''),
+          created: num(x.created_at),
+          closed: num(x.closed_at),
+          feesSol: sum(x.total_claimed_fees),
+          feesUsd: num(x.total_claimed_fees?.amount_x_usd) + num(x.total_claimed_fees?.amount_y_usd),
+          netSol: num(x.pnl_sol),
+        };
+        if (p.closed > 1e12) p.closed /= 1000;
+        if (p.created > 1e12) p.created /= 1000;
+        const k = `${p.pool}:${p.created}:${p.closed}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        damm.positions.push(p);
+      }
+      cursor = r.next_cursor || undefined;
+      if (!cursor || !(r.data ?? []).length) break;
+    }
+    damm.lastClosed = Math.max(damm.lastClosed, ...damm.positions.map((p) => p.closed));
+    s.damm = damm;
   }
 
   private get<T>(url: string): Promise<T> {
@@ -255,6 +298,7 @@ export class PersonalService {
       holdings: hs,
       positions: s.positions,
       poolCreated: new Map(s.pools.filter((p) => p.created).map((p) => [p.pool, p.created!] as const)),
+      damm: s.damm?.positions.length ? dammSummary(s.damm.positions) : undefined,
     });
   }
 
