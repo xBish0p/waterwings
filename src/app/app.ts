@@ -37,6 +37,7 @@ import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fie
 import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './smart-lp';
 import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
+import { PeakState, gaveBack, updatePeak } from './giveback';
 import { Bucket, afterDip, hawkfiFee, hourBucket, losingAfter, poolAgeBucket, progressPct, sparkPoints, sparkZero, stopTest } from './personal';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { SOUNDS, play, soundFor } from './sounds';
@@ -745,6 +746,8 @@ export class App {
     { key: 'quietToHour', label: '...to', unit: 'hour 0-23' },
     { key: 'personalStopPct', label: 'Your stop: a position this far down, fees in (shown on cards; the Pool check plans and simulates with it)', unit: '% (0 = off: the volatility SL)' },
     { key: 'personalStopHours', label: 'Your time stop (shown on cards only): still losing after', unit: 'hours (0 = off)' },
+    { key: 'giveBackMinPct', label: 'Give-back alarm: once a position has been this far up (fees in)…', unit: '% (0 = off)' },
+    { key: 'giveBackSharePct', label: '…alarm when it has given back this share of its peak', unit: '% of the peak (0 = off)' },
     { key: 'hawkfiFeePct', label: 'HawkFi fee on collected fees (estimate, for the wallet figures)', unit: '%' },
     { key: 'skipHeldAlerts', label: 'Alerts about a pool I hold don\u2019t start a Pool check (shown on the position card instead); the first alert about another pool of a token I hold still does', unit: '1 = on, 0 = check anyway' },
     { key: 'alertRecheckMin', label: 'A pool checked this recently isn\u2019t checked again for a new alert (it shares that check)', unit: 'minutes' },
@@ -787,7 +790,7 @@ export class App {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
       { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertRecheckMin', 'hawkfiFeePct'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct', 'feeRealized'] },
-      { title: 'Exit: SL and sell-offs', keys: ['personalStopPct', 'personalStopHours', 'slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
+      { title: 'Exit: SL and sell-offs', keys: ['personalStopPct', 'personalStopHours', 'giveBackMinPct', 'giveBackSharePct', 'slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
     ];
     const listed = new Set(groups.flatMap((g) => g.keys));
@@ -2719,6 +2722,60 @@ export class App {
   // ---- Your record (from your own closed positions; display only) ---------------------------
 
   private readonly solUsdNow = signal(0);
+
+  /** Each held position's best result so far (fees in), kept across reloads (giveback.ts). */
+  protected readonly peaks = signal<Map<string, PeakState>>(this.loadPeaks());
+  private loadPeaks(): Map<string, PeakState> {
+    try {
+      return new Map(JSON.parse(localStorage.getItem('lp-close-advisor-peaks') ?? '[]'));
+    } catch {
+      return new Map();
+    }
+  }
+  /** On every refresh: new peaks, and the give-back alarm once a peak has been given back. */
+  private readonly peakWatch = effect(() => {
+    const as = this.assessments();
+    const t = this.settings.thresholds();
+    const now = Date.now();
+    untracked(() => {
+      const prev = this.peaks();
+      // Positions not in this refresh keep their peak (the list is empty while the app starts); a position
+      // not seen for 3 days is dropped.
+      const next = new Map<string, PeakState>([...prev].filter(([, s]) => now - (s.seenAt ?? s.peakAt) < 3 * 86_400_000));
+      for (const a of as) {
+        const id = this.rowId(a);
+        const pct = this.heldPct(a);
+        if (pct === undefined) continue;
+        const since = a.holding.runStart ?? a.holding.openedAt ?? 0;
+        const old = prev.get(id);
+        let s = updatePeak(old, since, pct, now);
+        const pair = `${a.holding.tokenX}-${a.holding.tokenY}`;
+        const log = (kind: 'peak' | 'giveback') => void postJson(`${location.origin}/api/journal/peaks`, { id: `${a.holding.poolAddress}:${now}:${kind}`, t: now, kind, pool: a.holding.poolAddress, symbol: pair, peak: s.peak, pct, since, hawkfi: a.holding.wallet.hawkfi || undefined }).catch(() => undefined);
+        // A new high of at least 5 points over the last one logged.
+        if (s.peak >= 5 && s.peak >= (old && old.since === since ? old.peak : 0) + 5) log('peak');
+        if (!s.alarmedAt && gaveBack(s, pct, t.giveBackMinPct, t.giveBackSharePct)) {
+          s = { ...s, alarmedAt: now };
+          log('giveback');
+          this.notify(id, 'close', `Give-back: ${pair}`, `Peak +${s.peak.toFixed(0)}%, now ${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%: ${pct <= 0 ? 'all of the peak given back' : Math.round((1 - pct / s.peak) * 100) + '% of the peak given back'} (fees in).`);
+        }
+        next.set(id, { ...s, seenAt: now });
+      }
+      this.peaks.set(next);
+      try {
+        localStorage.setItem('lp-close-advisor-peaks', JSON.stringify([...next]));
+      } catch {}
+    });
+  });
+  /** The card's peak line: shown once a position has been up 5% or more. */
+  protected peakLine(a: Assessment): { tone: 'close' | 'watch' | 'hold'; text: string; title: string } | undefined {
+    const s = this.peaks().get(this.rowId(a));
+    const pct = this.heldPct(a);
+    if (!s || pct === undefined || s.peak < 5) return undefined;
+    const t = this.settings.thresholds();
+    const back = s.peak > 0 ? Math.max(0, (1 - pct / s.peak) * 100) : 0;
+    const tone = gaveBack(s, pct, t.giveBackMinPct, t.giveBackSharePct) ? 'close' : back >= 25 ? 'watch' : 'hold';
+    return { tone, text: `peak +${s.peak.toFixed(1)}% ${this.age(s.peakAt)} ago, now ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%${back >= 100 ? ' (all of it given back)' : back >= 1 ? ` (${back.toFixed(0)}% given back)` : ''}`, title: `Best result of this position so far, fees in${a.holding.wallet.hawkfi ? ' (HawkFi: the run’s closed positions plus the open one)' : ''}. The give-back alarm goes off once it has been +${t.giveBackMinPct}% and gives back ${t.giveBackSharePct}% (Settings → Exit).` };
+  }
   /** Stops replayed on your closed holdings, to tune "Your stop" (Settings → Exit) as history grows. */
   protected readonly stopRows = computed(() => {
     const hs = this.personal.all().holdings;

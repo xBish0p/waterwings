@@ -84,6 +84,10 @@ export interface Thresholds {
   personalStopPct: number;
   /** Your own time stop (display only): still losing after this many hours (0 = off). */
   personalStopHours: number;
+  /** Give-back alarm: a held position that has been at least this far up (fees in), % (0 = off). */
+  giveBackMinPct: number;
+  /** ...and has given back this share of its peak, % (0 = off). */
+  giveBackSharePct: number;
   /** Alerts (Ting, Smart LP) about a pool or token you hold don't start a Pool check (1 = on). */
   skipHeldAlerts: number;
   /** A pool checked this recently isn't checked again for a new alert; the alert shares that result. */
@@ -166,6 +170,8 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   hawkfiFeePct: 8,
   personalStopPct: 8,
   personalStopHours: 2,
+  giveBackMinPct: 20,
+  giveBackSharePct: 50,
   skipHeldAlerts: 1,
   alertRecheckMin: 15,
   stRenewDay: 1,

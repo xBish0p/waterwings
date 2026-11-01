@@ -28,6 +28,8 @@ const FILES = {
   'rerange-outcomes': join(DATA, 'rerange-outcomes.jsonl'),
   // Live volume calls, both ways (fixed ratios and the sliding horizon), each time either changes.
   'live-alerts': join(DATA, 'live-alerts.jsonl'),
+  // Held positions' peaks (fees in) and give-back alarms, to tune the give-back levels later.
+  peaks: join(DATA, 'peaks.jsonl'),
 };
 const MODEL = join(DATA, 'model.json');
 // Solana Tracker credits used this billing period (no key, just counts).

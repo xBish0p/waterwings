@@ -798,6 +798,12 @@
           <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ rr.reasons[0] }}</span>
         </span>
       }
+      @if (peakLine(a); as pk) {
+        <span class="flex items-center gap-2 text-xs" [title]="pk.title">
+          <span hlmBadge [variant]="pk.tone">Peak</span>
+          <span class="min-w-0 flex-1 truncate">{{ pk.text }}</span>
+        </span>
+      }
       @for (pl of personalLines(a); track pl.badge) {
         <span class="flex items-center gap-2 text-xs" [title]="pl.title">
           <span hlmBadge [variant]="pl.tone">{{ pl.badge }}</span>
@@ -1491,6 +1497,7 @@
             @let hy = historyOf(w);
             @let sm = hy?.summary;
             @let dm = hy?.damm;
+            @let net = (sm?.netSol ?? 0) + (dm?.netSol ?? 0);
             @let pg = hy?.progress;
             @let hf = hawkfiFeeOf(w);
             @let open = walletOpen().has(w.address);
@@ -1530,10 +1537,10 @@
                   <span class="flex w-16 shrink-0 justify-center">@if (w.hawkfi) { <span hlmBadge variant="secondary" title="HawkFi wallet (change it with the pencil)">HawkFi</span> }</span>
                 }
                 @if (editingLabel() !== w.address) {
-                <span class="w-16 shrink-0 text-right font-mono text-xs" [class.text-hold]="(sm?.netSol ?? 0) > 0" [class.text-close]="(sm?.netSol ?? 0) < 0" title="Net result of closed holdings (withdrawn + fees − deposited)">@if (sm) { {{ sm.netSol >= 0 ? '+' : '' }}{{ sm.netSol | number: '1.1-1' }} } @else { – }</span>
+                <span class="w-16 shrink-0 text-right font-mono text-xs" [class.text-hold]="net > 0" [class.text-close]="net < 0" [title]="'Net result of closed positions (withdrawn + fees − deposited): DLMM ' + ((sm?.netSol ?? 0) | number: '1.2-2') + (dm ? ' + DAMM v2 ' + (dm.netSol | number: '1.2-2') : '') + ' SOL'">@if (sm || dm) { {{ net >= 0 ? '+' : '' }}{{ net | number: '1.1-1' }} } @else { – }</span>
                 <span class="w-14 shrink-0 text-right font-mono text-xs text-muted-foreground @max-[30rem]/wallets:hidden" [title]="'Fees collected, gross: DLMM ' + ((sm?.feesSol ?? 0) | number: '1.2-2') + (dm ? ' + DAMM v2 ' + (dm.feesSol | number: '1.2-2') : '') + ' SOL'">@if (sm || dm) { {{ (sm?.feesSol ?? 0) + (dm?.feesSol ?? 0) | number: '1.1-1' }} } @else { – }</span>
                 <span class="w-12 shrink-0 text-right font-mono text-xs text-muted-foreground @max-[30rem]/wallets:hidden" [title]="w.hawkfi ? 'Estimated HawkFi fee: ' + settings.thresholds().hawkfiFeePct + '% of fees collected' : 'Direct wallet: no HawkFi fee'">@if (sm) { {{ hf | number: '1.1-1' }} } @else { – }</span>
-                <svg class="h-5 w-16 shrink-0 @max-[24rem]/wallets:hidden" viewBox="0 0 64 20" preserveAspectRatio="none" role="img" [attr.aria-label]="sm ? 'Cumulative result ' + (sm.netSol | number: '1.2-2') + ' SOL over ' + sm.holdings + ' holdings' : 'No history yet'">
+                <svg class="h-5 w-16 shrink-0 @max-[24rem]/wallets:hidden" viewBox="0 0 64 20" preserveAspectRatio="none" role="img" [attr.aria-label]="sm ? 'DLMM cumulative result ' + (sm.netSol | number: '1.2-2') + ' SOL over ' + sm.holdings + ' holdings' : 'No DLMM history yet'"><title>{{ sm ? 'DLMM only: cumulative net ' + (sm.netSol | number: '1.2-2') + ' SOL over ' + sm.holdings + ' holdings' : 'No DLMM history yet' }}</title>
                   @if (hy && hy.series.length > 1) {
                     <line x1="0" x2="64" [attr.y1]="sparkZero(hy.series, 20)" [attr.y2]="sparkZero(hy.series, 20)" class="stroke-muted-foreground/40" stroke-dasharray="2 2" stroke-width="1" />
                     <polyline [attr.points]="sparkPoints(hy.series, 64, 20)" fill="none" stroke-width="1.5" [class.stroke-hold]="hy.series[hy.series.length - 1][1] >= 0" [class.stroke-close]="hy.series[hy.series.length - 1][1] < 0" />
@@ -1575,6 +1582,7 @@
                       <span class="mt-1 font-semibold uppercase tracking-wider text-muted-foreground">DAMM v2</span>
                       <span>{{ dm.positions }} closed positions@if (dm.earliest) { since {{ dayText(dm.earliest) }} } · fees <b class="font-mono">{{ dm.feesSol | number: '1.2-2' }} SOL</b>@if (dm.feesUsd) { <span class="text-muted-foreground"> (≈ {{ usd(dm.feesUsd) }})</span> } · net <b class="font-mono" [class.text-hold]="dm.netSol > 0" [class.text-close]="dm.netSol < 0">{{ dm.netSol >= 0 ? '+' : '' }}{{ dm.netSol | number: '1.2-2' }} SOL</b></span>
                       <span>Total fees, DLMM + DAMM v2 <b class="font-mono">{{ (sm?.feesSol ?? 0) + dm.feesSol | number: '1.2-2' }} SOL</b></span>
+                      <span>Total net, DLMM {{ (sm?.netSol ?? 0) >= 0 ? '+' : '' }}{{ (sm?.netSol ?? 0) | number: '1.2-2' }} + DAMM v2 {{ dm.netSol >= 0 ? '+' : '' }}{{ dm.netSol | number: '1.2-2' }} = <b class="font-mono" [class.text-hold]="net > 0" [class.text-close]="net < 0">{{ net >= 0 ? '+' : '' }}{{ net | number: '1.2-2' }} SOL</b></span>
                       <span class="text-muted-foreground">Shown for the wallet's totals only: DAMM v2 isn't in the holdings, the stop table or any advice.</span>
                     }
                   </div>
