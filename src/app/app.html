@@ -408,10 +408,10 @@
               @if (facts(a); as f) { <span class="truncate text-xs text-muted-foreground" [title]="f">{{ f }}</span> }
             </span>
 
-            <span class="grid grid-cols-3 gap-x-4 gap-y-3 @[560px]/card:grid-cols-5">
+            <!-- Value, TP, Volume, Shape. No SL here: the stop is set up in the Pool check (your stop, Settings → Exit). -->
+            <span class="grid grid-cols-2 gap-x-4 gap-y-3 @[440px]/card:grid-cols-4">
               <ng-container [ngTemplateOutlet]="statValue" [ngTemplateOutletContext]="{ $implicit: a }" />
               <ng-container [ngTemplateOutlet]="statTp" [ngTemplateOutletContext]="{ $implicit: a, row }" />
-              <ng-container [ngTemplateOutlet]="statSlMerged" [ngTemplateOutletContext]="{ $implicit: a, row }" />
               <ng-container [ngTemplateOutlet]="statVolume" [ngTemplateOutletContext]="{ $implicit: a, m }" />
               <ng-container [ngTemplateOutlet]="statShape" [ngTemplateOutletContext]="{ $implicit: a, row }" />
             </span>
@@ -485,13 +485,6 @@
                       <span class="text-muted-foreground">{{ row.note }}</span>
                     }
                   </div>
-                  @if (row.sl; as sl) {
-                    <div class="flex flex-col gap-1 rounded-md bg-muted/50 p-3" [title]="sl.basis">
-                      <span class="text-xs uppercase tracking-wider text-muted-foreground">SL · pool price</span>
-                      <span class="font-mono text-lg">{{ sl.pricePct | number: '1.0-0' }}%@if (sl.mcap !== undefined) { <span class="text-xs text-muted-foreground"> MC {{ usdShort(sl.mcap) }}</span> }</span>
-                      <span class="text-xs text-muted-foreground">position {{ sl.positionPct | number: '1.0-0' }}% there, before fees</span>
-                    </div>
-                  }
                   @if (row.shapeReport; as sr) {
                     <div class="flex flex-col gap-1 rounded-md bg-muted/50 p-3">
                       <span class="text-xs uppercase tracking-wider text-muted-foreground">Shape</span>
@@ -502,11 +495,6 @@
                 </div>
               }
 
-              <!-- The SL's rule, MC and win-back (merged into one number on the face). -->
-              <div class="col-span-full grid grid-cols-2 gap-x-4 gap-y-3">
-                <ng-container [ngTemplateOutlet]="statSl" [ngTemplateOutletContext]="{ $implicit: a, row: tpByRow().get(rowId(a)) }" />
-                <ng-container [ngTemplateOutlet]="statSlPosition" [ngTemplateOutletContext]="{ $implicit: a, row: tpByRow().get(rowId(a)) }" />
-              </div>
               <!-- Pool: its age, fee, MC and volume (from the old header line and stats). -->
               <div class="flex flex-col gap-2">
                 <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Pool</h3>
@@ -739,7 +727,7 @@
       </span>
       @if (row?.range; as rg) {
         @let inRange = rg.lowPct <= 0 && rg.highPct >= 0;
-        @let bar = rangeBar(rg, row?.sl?.pricePct);
+        @let bar = rangeBar(rg, undefined);
         <!-- The bar fits the range and the price; an SL far below gets an arrow at the left edge instead of squeezing the range. -->
         <span class="relative my-1 h-1.5 rounded-full bg-muted" [title]="'Range ' + (rg.lowPct | number: '1.0-0') + '% to +' + (rg.highPct | number: '1.0-0') + '% from the price'">
           <i class="absolute top-0 block h-1.5 rounded-full opacity-60" [class.bg-hold]="inRange" [class.bg-close]="!inRange" [style.left.%]="bar.lo" [style.width.%]="bar.hi - bar.lo"></i>
@@ -753,48 +741,12 @@
             <span class="absolute whitespace-nowrap" [class.-translate-x-1/2]="l.align === 'center'" [class.-translate-x-full]="l.align === 'right'" [class.text-close]="l.kind === 'sl' || !inRange" [style.left.%]="l.at" [title]="l.title">{{ l.text }}</span>
           }
         </span>
-        @if (row?.sl; as sl) {
-          @if (!bar.slLabeled) { <span class="font-mono text-xs text-close" [title]="sl.basis">SL {{ sl.pricePct | number: '1.0-0' }}%@if (bar.slOff) { (below this scale) }</span> }
-        }
       } @else if (!row) {
         <!-- Same height as the bar and its labels. -->
         <span class="flex h-[30px] items-center gap-1.5 text-muted-foreground"><hlm-spinner aria-label="Reading the range" /><span hlmSkeleton class="h-1.5 flex-1 rounded-full bg-muted"></span></span>
       } @else {
         <span class="flex h-[30px] items-center text-xs text-muted-foreground">–</span>
       }
-    </ng-template>
-    <ng-template #statSl let-raw let-row="row">
-      <span class="flex flex-col" [title]="row?.sl?.basis ?? ''">
-        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">SL (price)</span>
-        @if (row?.sl; as sl) {
-          <span class="font-mono text-sm tabular-nums">{{ sl.pricePct | number: '1.0-0' }}%</span>
-          <span class="text-xs text-muted-foreground" [title]="'Range rule ' + (sl.bufferPct | number: '1.0-0') + '%, noise rule ' + (sl.noisePct | number: '1.0-0') + '%: the wider wins. ' + sl.basis">{{ sl.rule === 'noise' ? 'noise' : 'range' }} rule · other {{ (sl.rule === 'noise' ? sl.bufferPct : sl.noisePct) | number: '1.0-0' }}%</span>
-          @if (sl.mcap !== undefined) { <span class="font-mono text-xs text-muted-foreground">MC {{ usdShort(sl.mcap) }}</span> }
-        } @else if (!row) { <ng-container [ngTemplateOutlet]="loadingCell" [ngTemplateOutletContext]="{ lines: 2 }" /> } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
-      </span>
-    </ng-template>
-    <ng-template #statSlPosition let-raw let-row="row">
-      <span class="flex flex-col" title="Your position's value change if the SL is hit, before fees">
-        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">At SL</span>
-        @if (row?.sl; as sl) {
-          <span class="font-mono text-sm tabular-nums">{{ sl.positionPct | number: '1.0-0' }}%</span>
-          @if (sl.winBackH !== undefined) { <span class="text-xs" [class.text-watch]="sl.tooVolatile" [class.text-muted-foreground]="!sl.tooVolatile" title="Hours of fees to win back that loss, at the pool's current fee rate over its TVL">fees win back ~{{ hoursText(sl.winBackH) }}</span> }
-          @else { <span class="text-xs text-watch" title="No fee rate to win it back with">no fees to win back</span> }
-          @if (sl.tooVolatile) { <span class="text-xs text-watch" [title]="'If this SL is hit, fees would not win the loss back within your planned hold of ' + settings.thresholds().plannedHoldHours + 'h. Swings inside your range are fine; this is about the stop.'">SL loss outlasts your {{ settings.thresholds().plannedHoldHours }}h hold</span> }
-        } @else if (!row) { <ng-container [ngTemplateOutlet]="loadingCell" [ngTemplateOutletContext]="{ lines: 2 }" /> } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
-      </span>
-    </ng-template>
-    <!-- SL: the price move, then the position's loss there, with one warning line (details when opened). -->
-    <ng-template #statSlMerged let-raw let-row="row">
-      <span class="flex flex-col" [title]="row?.sl ? row.sl.basis + ' · position ' + (row.sl.positionPct | number: '1.0-0') + '% at the SL, before fees' : ''">
-        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">SL</span>
-        @if (row?.sl; as sl) {
-          <span class="font-mono text-base tabular-nums">{{ sl.pricePct | number: '1.0-0' }}% <span class="text-xs text-muted-foreground">→ {{ sl.positionPct | number: '1.0-0' }}%</span></span>
-          @if (sl.tooVolatile) { <span class="text-xs text-watch">loss outlasts your {{ settings.thresholds().plannedHoldHours }}h hold</span> }
-          @else if (sl.winBackH !== undefined) { <span class="text-xs text-muted-foreground">win back ~{{ hoursText(sl.winBackH) }}</span> }
-          @else { <span class="text-xs text-watch">no fees to win back</span> }
-        } @else if (!row) { <ng-container [ngTemplateOutlet]="loadingCell" [ngTemplateOutletContext]="{ lines: 1 }" /> } @else { <span class="font-mono text-base text-muted-foreground">–</span> }
-      </span>
     </ng-template>
     <!-- Volume: pace against normal with its spark, and the token's volume across every DEX. -->
     <ng-template #statVolume let-raw let-m="m">
@@ -1275,7 +1227,10 @@
                     </table>
                   </div>
                 }
-                <p><span class="text-muted-foreground">For HawkFi:</span> {{ sol(sd.depositSol) }} over {{ sd.bins }} bins below price, {{ checkShape }} · SL {{ sd.slPct | number: '1.1-1' }}% (≈ {{ sol((sd.depositSol * sd.slPct) / 100) }}) over {{ mins(sd.horizonMin) }}@if (cr.peak; as pt) { · TP +{{ pt.tpGainPct | number: '1.1-1' }}% within ~{{ pt.windowMin }} min (≈ +{{ sol(pt.tpGainSol) }})}.</p>
+                <p><span class="text-muted-foreground">For HawkFi:</span> {{ sol(sd.depositSol) }} over {{ sd.bins }} bins below price, {{ checkShape }} · SL {{ sd.slPct | number: '1.0-0' }}% (≈ {{ sol((sd.depositSol * sd.slPct) / 100) }})@if (sd.stopPct) {&nbsp;<span class="text-muted-foreground" [title]="sd.slBasis">your stop, price −{{ (1 - sd.slPriceRatio) * 100 | number: '1.0-0' }}%</span> } over {{ mins(sd.horizonMin) }}@if (cr.peak; as pt) { · TP +{{ pt.tpGainPct | number: '1.1-1' }}% within ~{{ pt.windowMin }} min (≈ +{{ sol(pt.tpGainSol) }})}.</p>
+                @if (sd.stopPct && sd.noiseSwingPct > (1 - sd.slPriceRatio) * 100) {
+                  <p class="text-xs text-watch" title="Two standard deviations of an hour's price noise (median hour of the last few)">Normal swings here are about {{ sd.noiseSwingPct | number: '1.0-0' }}% in an hour: a −{{ sd.stopPct }}% stop may hit on noise.</p>
+                }
                 <details>
                   <summary class="cursor-pointer select-none text-xs text-muted-foreground">How this is worked out</summary>
                   <div class="mt-1 flex flex-col gap-1.5 text-xs text-muted-foreground">
@@ -1654,6 +1609,28 @@
             <li class="px-2 text-sm text-muted-foreground">No wallets yet.</li>
           }
         </ul>
+        @if (stopRows(); as st) {
+          <!-- Your stop, replayed on your closed holdings: refreshed as new ones close. -->
+          <div class="flex flex-col gap-1 px-4">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Your stop, tested on your history</h3>
+            <div hlmTableContainer>
+              <table hlmTable class="text-xs">
+                <thead hlmTHead><tr hlmTr><th hlmTh>Stop</th><th hlmTh class="text-right" title="SOL the stop would have saved (+) or cost (−) against what you did">Saved</th><th hlmTh class="text-right" title="Holdings where it fired, and how many would have ended better without it (too early)">Fired/early</th><th hlmTh class="text-right" title="Saved in the first and second half of the period (by open time): similar signs mean it's stable">Halves</th></tr></thead>
+                <tbody hlmTBody>
+                  @for (r of st.rows; track r.pct) {
+                    <tr hlmTr [class.font-semibold]="r.pct === settings.thresholds().personalStopPct">
+                      <td hlmTd class="font-mono" [title]="r.pct === settings.thresholds().personalStopPct ? 'Your stop' : ''">−{{ r.pct }}%@if (r.pct === settings.thresholds().personalStopPct) { ← }</td>
+                      <td hlmTd class="text-right font-mono" [class.text-hold]="r.savedSol > 0" [class.text-close]="r.savedSol < 0">{{ r.savedSol >= 0 ? '+' : '' }}{{ r.savedSol | number: '1.1-1' }}</td>
+                      <td hlmTd class="text-right font-mono">{{ r.fired }}/{{ r.firedBeforeRecovery }}</td>
+                      <td hlmTd class="text-right font-mono">{{ r.firstHalfSol >= 0 ? '+' : '' }}{{ r.firstHalfSol | number: '1.1-1' }} {{ r.secondHalfSol >= 0 ? '+' : '' }}{{ r.secondHalfSol | number: '1.1-1' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="text-xs text-muted-foreground">{{ st.holdings }} closed holdings from the wallets learning their history, fees in (before HawkFi's fee). Bold ← is yours (Settings → Exit). Replayed at each close: a loss inside one position shows only when it closes, so live a stop fires sooner. Halves: saved in the first and second half of the period.</p>
+          </div>
+        }
       </section>
 
       <section hlmCard class="gap-3 py-4">

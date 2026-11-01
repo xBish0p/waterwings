@@ -33,6 +33,18 @@ export function parseAddresses(text: string): { valid: string[]; invalid: string
   return { valid, invalid: parts.filter((p) => !isSolanaAddress(p)) };
 }
 
+/** "Your stop" started at 5%; its default moved to 8% (1 Nov 2026). A 5% still at the old default moves once; a value you set stays. */
+function stopDefault(t: Thresholds): Thresholds {
+  const flag = 'lp-close-advisor-stop-v2';
+  try {
+    if (localStorage.getItem(flag)) return t;
+    localStorage.setItem(flag, '1');
+  } catch {
+    return t;
+  }
+  return t.personalStopPct === 5 ? { ...t, personalStopPct: 8 } : t;
+}
+
 /** Everything is kept in this browser only. Nothing is sent anywhere except the data APIs. */
 @Injectable({ providedIn: 'root' })
 export class SettingsService {
@@ -41,7 +53,7 @@ export class SettingsService {
   readonly wallets = signal<TrackedWallet[]>(this.stored.wallets ?? []);
   readonly watched = signal<WatchedWallet[]>(this.stored.watched ?? []);
   readonly keys = signal<ApiKeys>({ jupiter: '', solanaTracker: '', solanaRpc: '', gmgn: '', ...this.stored.keys });
-  readonly thresholds = signal<Thresholds>({ ...DEFAULT_THRESHOLDS, ...this.stored.thresholds });
+  readonly thresholds = signal<Thresholds>(stopDefault({ ...DEFAULT_THRESHOLDS, ...this.stored.thresholds }));
   readonly outOfRangeSince = signal<Record<string, number>>(this.stored.outOfRangeSince ?? {});
 
   constructor() {

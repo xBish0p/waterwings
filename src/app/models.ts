@@ -164,7 +164,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   horizonAlerts: 1,
   feeRealized: 0,
   hawkfiFeePct: 8,
-  personalStopPct: 5,
+  personalStopPct: 8,
   personalStopHours: 2,
   skipHeldAlerts: 1,
   alertRecheckMin: 15,

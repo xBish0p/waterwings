@@ -37,7 +37,7 @@ import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fie
 import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './smart-lp';
 import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
-import { Bucket, afterDip, hawkfiFee, hourBucket, losingAfter, poolAgeBucket, progressPct, sparkPoints, sparkZero } from './personal';
+import { Bucket, afterDip, hawkfiFee, hourBucket, losingAfter, poolAgeBucket, progressPct, sparkPoints, sparkZero, stopTest } from './personal';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { SOUNDS, play, soundFor } from './sounds';
 import { GMGN_HELD, GMGN_OPEN, GMGN_REST } from './gmgn';
@@ -743,7 +743,7 @@ export class App {
     { key: 'closeAlarm', label: 'Close alarm: siren every 30 s until acknowledged, sticky notification, flashing tab', unit: '1 = on, 0 = off' },
     { key: 'quietFromHour', label: 'Quiet hours for the Close alarm sound: from', unit: 'hour 0-23 (-1 = off)' },
     { key: 'quietToHour', label: '...to', unit: 'hour 0-23' },
-    { key: 'personalStopPct', label: 'Your stop (shown on cards only): a position this far down, fees in', unit: '% (0 = off)' },
+    { key: 'personalStopPct', label: 'Your stop: a position this far down, fees in (shown on cards; the Pool check plans and simulates with it)', unit: '% (0 = off: the volatility SL)' },
     { key: 'personalStopHours', label: 'Your time stop (shown on cards only): still losing after', unit: 'hours (0 = off)' },
     { key: 'hawkfiFeePct', label: 'HawkFi fee on collected fees (estimate, for the wallet figures)', unit: '%' },
     { key: 'skipHeldAlerts', label: 'Alerts about a pool I hold don\u2019t start a Pool check (shown on the position card instead); the first alert about another pool of a token I hold still does', unit: '1 = on, 0 = check anyway' },
@@ -1378,6 +1378,7 @@ export class App {
           // The SL's noise floor: the median hour of the last 6, gaps scaled (as on the cards).
           ...(calm ? { slSigmaPerMin: calm.sigma, slNoiseWindow: `the median hour's (last ${calm.hours}h)` } : {}),
           slExit: this.settings.thresholds().assumeSl > 0,
+          stopPct: this.settings.thresholds().personalStopPct,
           // SL support: the nearer of the chart's swing-low support and the nearest Fib/ATH level below.
           ...nearerSupport(levels, a.outlook?.refs?.below),
         };
@@ -2718,6 +2719,11 @@ export class App {
   // ---- Your record (from your own closed positions; display only) ---------------------------
 
   private readonly solUsdNow = signal(0);
+  /** Stops replayed on your closed holdings, to tune "Your stop" (Settings → Exit) as history grows. */
+  protected readonly stopRows = computed(() => {
+    const hs = this.personal.all().holdings;
+    return hs.length ? { holdings: hs.length, rows: stopTest(hs, [3, 5, 8, 10, 15]) } : undefined;
+  });
   /** Fewer holdings than this in a group and the line isn't shown. */
   private readonly recordMin = 10;
 

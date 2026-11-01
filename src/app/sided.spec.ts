@@ -197,3 +197,15 @@ describe('range widths compared', () => {
     expect(widthSweep({ ...rest, paths: 50 }, liquidity.slice(0, 60), (b) => shapeWeights('Spot', b), [10, 100], 60).map((r) => r.bins)).toEqual([10, 60]);
   });
 });
+
+describe('your stop in the simulation', () => {
+  it('puts the SL where the position is your stop down, and keeps the noise as a note', () => {
+    const p = sidedPlan({ ...base, paths: 200, stopPct: 8 })!;
+    expect(p.slPct).toBeCloseTo(-8, 1);
+    expect(p.stopPct).toBe(8);
+    expect(p.slBasis).toContain('your stop');
+    expect(p.noiseSwingPct).toBeGreaterThan(0);
+    const v = sidedPlan({ ...base, paths: 200 })!;
+    expect(v.stopPct).toBeUndefined();
+  });
+});

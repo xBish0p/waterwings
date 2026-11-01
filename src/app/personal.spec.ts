@@ -1,4 +1,4 @@
-import { ClosedPosition, afterDip, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
+import { ClosedPosition, afterDip, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, stopTest, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
 
 const H = 3600;
 const pos = (pool: string, created: number, closed: number, dep: number, wd: number, fee = 0): ClosedPosition => ({ pool, pair: pool + '-SOL', created, closed, depositSol: dep, withdrawSol: wd, feesSol: fee });
@@ -72,5 +72,16 @@ describe('personal history', () => {
     expect(r.positions).toBe(4);
     expect(realisedRun(hawk, 'A', 10 * H)!.positions).toBe(1);
     expect(realisedRun(hawk, 'B', 0)).toBeUndefined();
+  });
+
+  it('replays stops on the realised path: saved SOL, fired, and fired before a recovery', () => {
+    const hs = holdings(hawk, true);
+    // The run: −3%, −9%, then ends −4% on 10 SOL. A −5% stop closes at −9% (−0.9 SOL) vs −0.4: it fired before a recovery.
+    const [r5, r20] = stopTest(hs, [5, 20]);
+    expect(r5.fired).toBe(1);
+    expect(r5.firedBeforeRecovery).toBe(1);
+    expect(r5.savedSol).toBeCloseTo(-0.5, 6);
+    expect(r5.firstHalfSol + r5.secondHalfSol).toBeCloseTo(r5.savedSol, 9);
+    expect(r20.fired).toBe(0);
   });
 });

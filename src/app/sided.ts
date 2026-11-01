@@ -45,6 +45,8 @@ export interface SidedInputs {
   slNoiseWindow?: string;
   /** The SL is set in HawkFi: paths that reach it close there (default true). */
   slExit?: boolean;
+  /** Your stop: close when the position is this far down, % of the deposit (before fees). Replaces the volatility SL when set. */
+  stopPct?: number;
 }
 
 /**
@@ -116,7 +118,25 @@ export interface SidedPlan {
   /** Price (ratio to today's) where the SL sits. */
   slPriceRatio: number;
   slBasis: string;
+  /** Normal price swings: two standard deviations of an hour's noise, % below today. */
+  noiseSwingPct: number;
+  /** The stop used, when it's yours (Settings) rather than the volatility SL. */
+  stopPct?: number;
   horizonMin: number;
+}
+
+/** The price (ratio to today's) where the position, before fees, is `stopPct`% down. */
+export function stopPriceRatio(stopPct: number, perBin: number[], binRatio: (k: number) => number, bins: number, depositSol: number): number {
+  const target = depositSol * (1 - stopPct / 100);
+  let lo = 1e-6;
+  let hi = 1;
+  if (sidedValue(lo, perBin, binRatio, bins) >= target) return lo;
+  for (let it = 0; it < 60; it++) {
+    const mid = Math.sqrt(lo * hi);
+    if (sidedValue(mid, perBin, binRatio, bins) >= target) hi = mid;
+    else lo = mid;
+  }
+  return hi;
 }
 
 /** Small deterministic RNG (mulberry32) so results are stable between refreshes and in tests. */
@@ -192,7 +212,14 @@ export function sidedPlan(i: SidedInputs): SidedPlan | undefined {
   const maxPnl: number[] = [];
   const holds: number[] = [];
   const lnBottom = Math.log(bottom);
-  const sl = suggestedSl(bottom, i.slSigmaPerMin ?? i.sigmaPerMin, i.slBufferPct ?? 5, i.slNoiseWindow);
+  const volSl = suggestedSl(bottom, i.slSigmaPerMin ?? i.sigmaPerMin, i.slBufferPct ?? 5, i.slNoiseWindow);
+  const stop = i.stopPct && i.stopPct > 0 ? i.stopPct : undefined;
+  const sl = stop
+    ? (() => {
+        const r = stopPriceRatio(stop, perBin, binRatio, N, i.depositSol);
+        return { ratio: r, basis: `your stop: −${stop}% of the position (Settings → Exit), at a price ${((1 - r) * 100).toFixed(0)}% below today` };
+      })()
+    : volSl;
   const lnSl = Math.log(sl.ratio);
   const slExit = i.slExit ?? true;
   for (let p = 0; p < paths; p++) {
@@ -262,6 +289,8 @@ export function sidedPlan(i: SidedInputs): SidedPlan | undefined {
     slPct,
     slPriceRatio: slRatio,
     slBasis,
+    noiseSwingPct: (1 - volSl.noiseRatio) * 100,
+    stopPct: stop,
     horizonMin: i.horizonMin,
   };
 }

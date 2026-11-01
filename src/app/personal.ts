@@ -245,3 +245,41 @@ export function realisedRun(positions: ClosedPosition[], pool: string, sinceS: n
   const h = toHolding([...xs].sort((a, b) => a.created - b.created));
   return h ? { netSol: h.netSol, capitalSol: h.capitalSol, positions: xs.length } : undefined;
 }
+
+/** One stop level replayed on your closed holdings (realised path). */
+export interface StopTestRow {
+  pct: number;
+  /** SOL the stop would have saved (+) or cost (−) against what you did. */
+  savedSol: number;
+  /** Holdings where it fired. */
+  fired: number;
+  /** Of those, how many would have ended better without it (it fired before a recovery). */
+  firedBeforeRecovery: number;
+  /** Saved in the first and second half of the period (by open time), to see if it's stable. */
+  firstHalfSol: number;
+  secondHalfSol: number;
+}
+
+/**
+ * Replays stops on the realised paths: a stop at −X% closes the holding at the first close at or
+ * below −X% (exact at those points; a loss inside one position shows only when it closes).
+ */
+export function stopTest(hs: Holding[], pcts: number[]): StopTestRow[] {
+  const opens = hs.map((h) => h.open).sort((a, b) => a - b);
+  const mid = opens.length ? opens[Math.floor(opens.length / 2)] : 0;
+  return pcts.map((pct) => {
+    const row: StopTestRow = { pct, savedSol: 0, fired: 0, firedBeforeRecovery: 0, firstHalfSol: 0, secondHalfSol: 0 };
+    for (const h of hs) {
+      const hit = h.path.find(([, v]) => v <= -pct);
+      if (!hit) continue;
+      row.fired++;
+      const atStop = (hit[1] / 100) * h.capitalSol;
+      const d = atStop - h.netSol;
+      if (d < 0) row.firedBeforeRecovery++;
+      row.savedSol += d;
+      if (h.open < mid) row.firstHalfSol += d;
+      else row.secondHalfSol += d;
+    }
+    return row;
+  });
+}
