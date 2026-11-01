@@ -32,7 +32,7 @@ interface Stored {
   positionsKnown?: number;
   lastSync?: number;
   /** DAMM v2 closed positions, kept apart from the DLMM history: wallet totals only (no learning, no advice). */
-  /** v: 2 = net from the amounts with unvaluable rows flagged (v1 rows are read again). */
+  /** v: 3 = net valued 50/50 from the SOL side (older rows are read again). */
   damm?: { v?: number; positions: DammClosed[]; lastClosed: number };
 }
 
@@ -242,10 +242,10 @@ export class PersonalService {
 
   /** Closed DAMM v2 positions since the last one read (all of them the first time), 100 a call. */
   private async syncDamm(owner: string, s: Stored): Promise<void> {
-    const damm = s.damm?.v === 2 ? s.damm : { v: 2, positions: [] as DammClosed[], lastClosed: 0 };
+    const damm = s.damm?.v === 3 ? s.damm : { v: 3, positions: [] as DammClosed[], lastClosed: 0 };
     const seen = new Set(damm.positions.map((p) => `${p.pool}:${p.created}:${p.closed}`));
     const sum = (a: any) => num(a?.amount_x_sol) + num(a?.amount_y_sol);
-    const both = (a: any) => ({ sol: sum(a), usd: num(a?.amount_x_usd) + num(a?.amount_y_usd) });
+    const SOL = 'So11111111111111111111111111111111111111112';
     let cursor: string | undefined;
     for (let page = 0; page < 200; page++) {
       const q = `limit=100&start_time=${damm.lastClosed ? damm.lastClosed - 60 : DAMM_START}&end_time=${Math.floor(Date.now() / 1000)}${cursor ? `&next_cursor=${encodeURIComponent(cursor)}` : ''}`;
@@ -260,9 +260,19 @@ export class PersonalService {
           feesUsd: num(x.total_claimed_fees?.amount_x_usd) + num(x.total_claimed_fees?.amount_y_usd),
           netSol: 0,
         };
-        const v = dammNet({ deposits: both(x.total_deposits), withdraws: both(x.total_withdraws), splitIn: both(x.total_split_in), splitOut: both(x.total_split_out), fees: both(x.total_claimed_fees), pnlSol: num(x.pnl_sol) });
+        // Which side is SOL (DAMM v2 positions open 50/50; the other side is valued at entry).
+        const solX = x.token_x?.address === SOL;
+        const solY = x.token_y?.address === SOL;
+        const side = (a: any) => ({
+          sol: solX ? num(a?.amount_x) : solY ? num(a?.amount_y) : 0,
+          tokens: solX ? num(a?.amount_y) : solY ? num(a?.amount_x) : 0,
+          tokensSol: solX ? num(a?.amount_y_sol) : solY ? num(a?.amount_x_sol) : sum(a),
+          usd: num(a?.amount_x_usd) + num(a?.amount_y_usd),
+        });
+        const v = dammNet({ solSide: solX || solY, deposits: side(x.total_deposits), withdraws: side(x.total_withdraws), splitIn: side(x.total_split_in), splitOut: side(x.total_split_out), fees: side(x.total_claimed_fees), pnlSol: num(x.pnl_sol) });
         p.netSol = v.netSol;
         if (v.flag) p.flag = v.flag;
+        if (v.note) p.note = v.note;
         if (p.closed > 1e12) p.closed /= 1000;
         if (p.created > 1e12) p.created /= 1000;
         const k = `${p.pool}:${p.created}:${p.closed}`;

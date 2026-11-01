@@ -1587,6 +1587,10 @@
                         <span class="text-watch" [title]="dm.flaggedRows.map(r => r.name + ' (' + dayText(r.closed) + '): ' + r.flag).join('
 ')">{{ dm.flagged }} position{{ dm.flagged === 1 ? '' : 's' }} ignored: can't be valued in SOL (hover for which and why).</span>
                       }
+                      @if (dm.revalued.length) {
+                        <span class="text-muted-foreground" [title]="dm.revalued.map(r => r.name + ' (' + dayText(r.closed) + '): ' + r.netSol.toFixed(2) + ' SOL; ' + r.note).join('
+')">{{ dm.revalued.length }} re-valued from the SOL side (Meteora's price looked broken; hover for which).</span>
+                      }
                       <span class="text-muted-foreground">Shown for the wallet's totals only: DAMM v2 isn't in the holdings, the stop table or any advice.</span>
                     }
                   </div>

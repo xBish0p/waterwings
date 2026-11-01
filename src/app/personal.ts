@@ -296,32 +296,63 @@ export interface DammClosed {
   netSol: number;
   /** Why the row can't be valued in SOL (left out of the totals), when it can't. */
   flag?: string;
+  /** Re-valued: how far Meteora's PnL was from this net. */
+  note?: string;
 }
 
-/** The amounts of one DAMM v2 position as the API gives them (SOL and USD per side). */
+/** One amount of a DAMM v2 position, split into its SOL side and its token side. */
+export interface DammAmount {
+  /** SOL on the SOL side. */
+  sol: number;
+  /** Tokens on the other side, and Meteora's SOL value for them (from its price, which can be broken). */
+  tokens: number;
+  tokensSol: number;
+  usd: number;
+}
+
+/** A DAMM v2 position's amounts. `solSide` false: neither side is SOL (e.g. a USDC pool). */
 export interface DammRaw {
-  deposits: { sol: number; usd: number };
-  withdraws: { sol: number; usd: number };
-  splitIn: { sol: number; usd: number };
-  splitOut: { sol: number; usd: number };
-  fees: { sol: number; usd: number };
-  /** The API's own PnL in SOL. */
+  solSide: boolean;
+  deposits: DammAmount;
+  withdraws: DammAmount;
+  splitIn: DammAmount;
+  splitOut: DammAmount;
+  fees: DammAmount;
+  /** Meteora's own PnL in SOL. */
   pnlSol: number;
 }
 
 /**
- * Net in SOL (Meteora's PnL), flagged when the row can't be valued in SOL: a loss bigger than what
- * went in, or SOL values that imply an impossible SOL price (a mispriced token). Flagged rows are left
- * out of the totals.
+ * Net in SOL for a DAMM v2 position. DAMM v2 opens 50/50, so a deposit is worth about twice its SOL
+ * side (the token side valued at entry), whatever a broken price says later. Withdrawals and fees count
+ * the SOL side plus the token side at Meteora's value, unless that value is far above the entry price
+ * (a broken price), then the token side counts 0 (as in a rug). A loss is never more than the deposit.
+ * No SOL side: Meteora's PnL, ignored only when it's impossible (a loss bigger than the deposit, or
+ * SOL values implying an impossible SOL price).
  */
-export function dammNet(r: DammRaw): { netSol: number; flag?: string } {
-  const inSol = r.deposits.sol + r.splitIn.sol;
-  const inUsd = r.deposits.usd + r.splitIn.usd;
-  const netSol = r.pnlSol;
-  const price = inSol > 0 ? inUsd / inSol : undefined;
-  if (price !== undefined && inUsd > 1 && (price < 20 || price > 2000)) return { netSol, flag: `mispriced: its SOL value implies SOL at $${price.toFixed(0)}` };
-  if (netSol < -inSol * 1.01 - 0.01) return { netSol, flag: `a ${(-netSol).toFixed(1)} SOL loss on ${inSol.toFixed(1)} SOL deposited` };
-  return { netSol };
+export function dammNet(r: DammRaw): { netSol: number; flag?: string; note?: string } {
+  if (!r.solSide) {
+    const inSol = r.deposits.sol + r.deposits.tokensSol + r.splitIn.sol + r.splitIn.tokensSol;
+    const inUsd = r.deposits.usd + r.splitIn.usd;
+    const price = inSol > 0 ? inUsd / inSol : undefined;
+    if (price !== undefined && inUsd > 1 && (price < 20 || price > 2000)) return { netSol: r.pnlSol, flag: `no SOL side and mispriced (SOL at $${price.toFixed(0)})` };
+    if (r.pnlSol < -inSol * 1.01 - 0.01) return { netSol: r.pnlSol, flag: `no SOL side and a ${(-r.pnlSol).toFixed(1)} SOL loss on ${inSol.toFixed(1)} SOL deposited` };
+    return { netSol: r.pnlSol };
+  }
+  const tokensIn = r.deposits.tokens + r.splitIn.tokens;
+  const solIn = r.deposits.sol + r.splitIn.sol;
+  // Entry price (SOL per token) from the 50/50 deposit; none when it went in single-sided.
+  const entry = tokensIn > 0 && solIn > 0 ? solIn / tokensIn : undefined;
+  const depositSol = tokensIn > 0 ? 2 * solIn : solIn + r.deposits.tokensSol + r.splitIn.tokensSol;
+  const tokenValue = (a: DammAmount) => {
+    if (!(a.tokens > 0)) return 0;
+    const px = a.tokensSol / a.tokens;
+    return entry !== undefined && px > entry * 50 ? 0 : a.tokensSol;
+  };
+  const out = r.withdraws.sol + tokenValue(r.withdraws) + r.splitOut.sol + tokenValue(r.splitOut) + r.fees.sol + tokenValue(r.fees);
+  const netSol = Math.max(-depositSol, out - depositSol);
+  const off = Math.abs(netSol - r.pnlSol) > Math.max(0.5, 0.25 * depositSol);
+  return off ? { netSol, note: `Meteora said ${r.pnlSol.toFixed(2)} SOL` } : { netSol };
 }
 
 export interface DammSummary {
@@ -330,6 +361,8 @@ export interface DammSummary {
   flagged: number;
   flaggedNetSol: number;
   flaggedRows: { name: string; closed: number; netSol: number; flag: string }[];
+  /** Rows whose net differs from Meteora's PnL (re-valued 50/50), with what Meteora said. */
+  revalued: { name: string; closed: number; netSol: number; note: string }[];
   feesSol: number;
   feesUsd: number;
   netSol: number;
@@ -354,6 +387,7 @@ export function dammSummary(all: DammClosed[]): DammSummary {
     flagged: bad.length,
     flaggedNetSol: bad.reduce((s, x) => s + x.netSol, 0),
     flaggedRows: bad.map((x) => ({ name: x.name, closed: x.closed, netSol: x.netSol, flag: x.flag! })),
+    revalued: xs.filter((x) => x.note).map((x) => ({ name: x.name, closed: x.closed, netSol: x.netSol, note: x.note! })),
     feesSol: xs.reduce((s, x) => s + x.feesSol, 0),
     feesUsd: xs.reduce((s, x) => s + x.feesUsd, 0),
     netSol: xs.reduce((s, x) => s + x.netSol, 0),

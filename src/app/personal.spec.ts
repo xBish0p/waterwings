@@ -101,14 +101,20 @@ describe('DAMM v2 totals', () => {
 });
 
 describe('DAMM v2 rows that cannot be valued', () => {
-  const z = { sol: 0, usd: 0 };
-  it('nets from the amounts and flags impossible values', () => {
-    // A normal row: 2 SOL in at $150, 1.8 out, 0.3 fees.
-    expect(dammNet({ deposits: { sol: 2, usd: 300 }, withdraws: { sol: 1.8, usd: 270 }, splitIn: z, splitOut: z, fees: { sol: 0.3, usd: 45 }, pnlSol: 0.1 })).toEqual({ netSol: jasmine.any(Number) as any });
-    // A token valued wrongly: 1,600 "SOL" deposited for $300.
-    expect(dammNet({ deposits: { sol: 1600, usd: 300 }, withdraws: { sol: 60, usd: 290 }, splitIn: z, splitOut: z, fees: z, pnlSol: -1540 }).flag).toContain('implies SOL');
-    // A loss bigger than the deposit.
-    expect(dammNet({ deposits: { sol: 2, usd: 300 }, withdraws: z, splitIn: z, splitOut: z, fees: z, pnlSol: -474 }).flag).toContain('loss');
+  const amt = (sol: number, tokens = 0, tokensSol = 0, usd = 0) => ({ sol, tokens, tokensSol, usd });
+  const z = amt(0);
+  it('values a 50/50 deposit at twice its SOL side and ignores a broken token price', () => {
+    // 1 SOL + 1,000 tokens in (entry 0.001 SOL each); out 0.4 SOL + 1,500 tokens Meteora prices at 1 SOL each.
+    const r = dammNet({ solSide: true, deposits: amt(1, 1000, 1000), withdraws: amt(0.4, 1500, 1500), splitIn: z, splitOut: z, fees: amt(0.05), pnlSol: -1536 });
+    expect(r.netSol).toBeCloseTo(0.45 - 2, 9);
+    expect(r.note).toContain('Meteora said');
+    // A sane token price counts.
+    expect(dammNet({ solSide: true, deposits: amt(1, 1000, 1), withdraws: amt(0.9, 1200, 1.3), splitIn: z, splitOut: z, fees: amt(0.1, 50, 0.05), pnlSol: 0.35 }).netSol).toBeCloseTo(0.9 + 1.3 + 0.15 - 2, 9);
+  });
+  it('never loses more than the deposit; no SOL side keeps Meteora’s PnL unless impossible', () => {
+    expect(dammNet({ solSide: true, deposits: amt(1, 1000, 1), withdraws: z, splitIn: z, splitOut: z, fees: z, pnlSol: -474 }).netSol).toBe(-2);
+    expect(dammNet({ solSide: false, deposits: amt(0, 0, 2, 300), withdraws: z, splitIn: z, splitOut: z, fees: z, pnlSol: 0.3 })).toEqual({ netSol: 0.3 });
+    expect(dammNet({ solSide: false, deposits: amt(0, 0, 2, 300), withdraws: z, splitIn: z, splitOut: z, fees: z, pnlSol: -50 }).flag).toContain('no SOL side');
   });
   it('leaves flagged rows out of the totals', () => {
     const s = dammSummary([
