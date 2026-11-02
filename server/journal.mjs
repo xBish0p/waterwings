@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { feeTags, parseFields } from './ting-parse.mjs';
 import { parseSmartLp } from './smartlp-parse.mjs';
 import { GtProxy, allowedPath } from './gt-proxy.mjs';
+import { backupData, backupDir } from './backup.mjs';
 
 const PORT = Number(process.env.JOURNAL_PORT ?? 4310);
 const DATA = process.env.JOURNAL_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -101,6 +102,14 @@ createServer(async (req, res) => {
     const kind = path.slice(1);
     // Your own trading history per wallet (personal.service.ts), one file each under data/personal/,
     // named by a hash of the wallet (no address in the name). Local only; data/ is git-ignored.
+    // Wallet list and settings from the browser (no API keys), so the daily backup can restore them.
+    if (kind === 'settings-export' && req.method === 'POST') {
+      const v = JSON.parse((await body(req, MAX_BODY)) || '{}');
+      if (!Array.isArray(v.wallets)) return send(res, 400, { error: 'wallets missing' });
+      const clean = { at: Date.now(), wallets: v.wallets, watched: Array.isArray(v.watched) ? v.watched : [], thresholds: v.thresholds ?? {} };
+      await writeFile(join(DATA, 'settings-export.json'), JSON.stringify(clean, null, 2));
+      return send(res, 200, { ok: true });
+    }
     if (kind.startsWith('personal/')) {
       const id = kind.slice('personal/'.length);
       if (!/^[a-f0-9]{16}$/.test(id)) return send(res, 400, { error: 'bad id' });
@@ -218,3 +227,17 @@ createServer(async (req, res) => {
     process.exit(1);
   })
   .listen(PORT, '127.0.0.1', () => console.log(`Prediction journal on http://127.0.0.1:${PORT}, writing to ${DATA}`));
+
+// Daily backup of data/ to the folder in data/backup.json (a minute after start, then checked every 3 hours).
+async function backupTick() {
+  const dir = await backupDir(DATA);
+  if (!dir) return;
+  try {
+    const r = await backupData({ dataDir: DATA, destDir: dir });
+    if (!r.skipped) console.log(`Backup: ${(r.bytes / 1e6).toFixed(1)} MB written (newest ${r.kept} kept).`);
+  } catch (e) {
+    console.error('Backup failed:', e?.message ?? e);
+  }
+}
+setTimeout(backupTick, 60_000);
+setInterval(backupTick, 3 * 3600_000);

@@ -423,6 +423,18 @@ export class App {
   protected readonly assessments = signal<Assessment[]>([]);
   protected readonly walletErrors = signal<WalletError[]>([]);
 
+  /** The wallet list and settings (never API keys) go to data/ for the daily backup, a few seconds after a change. */
+  private readonly settingsExport = effect(() => {
+    const payload = {
+      wallets: this.settings.wallets().map((w) => ({ address: w.address, label: w.label, hawkfi: w.hawkfi, learn: w.learn })),
+      watched: this.settings.watched(),
+      thresholds: this.settings.thresholds(),
+    };
+    clearTimeout(this.exportTimer);
+    this.exportTimer = setTimeout(() => void postJson(`${location.origin}/api/journal/settings-export`, payload).catch(() => undefined), 5000);
+  });
+  private exportTimer?: ReturnType<typeof setTimeout>;
+
   /** Whether the journal server answers (undefined until the first check). */
   protected readonly journalUp = signal<boolean | undefined>(undefined);
   private async pingJournal(): Promise<void> {
