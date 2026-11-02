@@ -664,16 +664,15 @@
       @let a = asAssessment(raw);
       @let pn = cardPnl(a);
       <!-- PnL now (SOL and %, fees in; HawkFi: the run on your own deposits), its low and peak, and the value. -->
-      <span class="flex flex-col" [title]="pn?.title ?? ''">
+      <span class="flex flex-col" [title]="(pn?.title ?? '') + ' Value ' + usd(a.holding.balancesUsd) + '.'">
         <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">PnL</span>
         @if (pn) {
-          <span class="whitespace-nowrap font-mono text-base tabular-nums" [class.text-close]="pn.sol < 0" [class.text-hold]="pn.sol > 0">{{ pn.sol >= 0 ? '+' : '' }}{{ pn.sol | number: '1.3-3' }}<span class="text-xs"> SOL</span></span>
-          <span class="whitespace-nowrap font-mono text-xs" [class.text-close]="pn.pct < 0" [class.text-hold]="pn.pct > 0">{{ pn.pct >= 0 ? '+' : '' }}{{ pn.pct | number: '1.1-1' }}%</span>
+          <span class="whitespace-nowrap font-mono text-base tabular-nums" [class.text-close]="pn.pct < 0" [class.text-hold]="pn.pct > 0">{{ pn.pct >= 0 ? '+' : '' }}{{ pn.pct | number: '1.1-1' }}%</span>
+          <span class="whitespace-nowrap font-mono text-xs" [class.text-close]="pn.sol < 0" [class.text-hold]="pn.sol > 0">{{ pn.sol >= 0 ? '+' : '' }}{{ pn.sol | number: '1.3-3' }} SOL</span>
           @if (pn.peak !== undefined) { <span class="whitespace-nowrap font-mono text-[11px] text-muted-foreground" title="Lowest and highest so far, since the app saw this position">{{ (pn.low ?? 0) | number: '1.0-0' }}% → {{ pn.peak | number: '1.0-0' }}%</span> }
         } @else {
           <span class="font-mono text-base text-muted-foreground" [title]="a.holding.wallet.hawkfi ? 'The run isn’t read yet, or can’t be reconciled: see HawkFi' : 'No PnL from Meteora'">@if (a.holding.wallet.hawkfi) { see HawkFi } @else { – }</span>
         }
-        <span class="font-mono text-xs text-muted-foreground">{{ usd(a.holding.balancesUsd) }}</span>
       </span>
     </ng-template>
 
