@@ -448,3 +448,91 @@ export function runAccount(events: PositionEvent[], solUsd: number): RunAccount 
   }
   return { freshSol, leftSol: bufSol, leftTokens: bufTok, claimsSol };
 }
+
+/** A closed run rebuilt from its positions' events: fresh capital, and its result at each moment all of it was out (after HawkFi's cut). */
+export interface RunPath {
+  /** First position's address: the run's key. */
+  key: string;
+  freshSol: number;
+  /** [epoch s, % of fresh capital] at each point the whole run was out of positions (a rebalance or the close). */
+  path: [number, number][];
+}
+
+/**
+ * Value-based (USD at each event), so SOL↔token swaps inside the run are internal. Removes and claims
+ * fill a buffer that adds draw from; the rest of an add is fresh. A point is taken at a position's
+ * last remove when no other position of the run was open before it.
+ */
+export function runPath(key: string, events: (PositionEvent & { pos: string; yUsd: number })[], solIsX: boolean, feePct: number): RunPath | undefined {
+  const evs = [...events].sort((a, b) => a.t - b.t || Number(a.type === 'add') - Number(b.type === 'add'));
+  const lastRemove = new Map<string, number>();
+  const firstAdd = new Map<string, number>();
+  for (const e of evs) {
+    if (e.type === 'remove') lastRemove.set(e.pos, e.t);
+    if (e.type === 'add' && !firstAdd.has(e.pos)) firstAdd.set(e.pos, e.t);
+  }
+  let buf = 0;
+  let freshUsd = 0;
+  let claimsUsd = 0;
+  let solPx = 0;
+  let freshSol = 0;
+  const path: [number, number][] = [];
+  for (const e of evs) {
+    const solAmt = solIsX ? e.x : e.y;
+    const solUsd = solIsX ? e.xUsd : e.yUsd;
+    if (solAmt > 0 && solUsd > 0) solPx = solUsd / solAmt;
+    const v = e.xUsd + e.yUsd;
+    if (e.type === 'remove' || e.type === 'claim_fee') {
+      buf += v;
+      if (e.type === 'claim_fee') claimsUsd += v;
+    } else if (e.type === 'add') {
+      const u = Math.min(buf, v);
+      buf -= u;
+      freshUsd += v - u;
+      if (solPx > 0) freshSol += (v - u) / solPx;
+    }
+    if (e.type === 'remove' && lastRemove.get(e.pos) === e.t && freshUsd > 0) {
+      const open = [...firstAdd].some(([pos, t]) => t < e.t && (lastRemove.get(pos) ?? Infinity) > e.t);
+      if (!open) path.push([e.t / 1000, ((buf - freshUsd - (claimsUsd * feePct) / 100) / freshUsd) * 100]);
+    }
+  }
+  return freshSol > 0.05 && path.length ? { key, freshSol, path } : undefined;
+}
+
+export interface TpAdvice {
+  /** Runs that reached the current level (or all runs, from the open). */
+  runs: number;
+  /** The suggested TP (% of your deposits) and how often runs from here reached it. */
+  tp: number;
+  pReach: number;
+  /** Chances of the next levels from here. */
+  ladder: { tp: number; p: number }[];
+  /** SOL your runs would have made at the suggested TP vs what they did. */
+  solAtTp: number;
+  solActual: number;
+}
+
+/**
+ * The walk-away TP from your own runs: of the runs that reached `nowPct` (all runs below +5%), how
+ * often each higher level was reached afterwards, and which TP, at least 5 points above, would have
+ * made the most SOL (exiting at the first point at or above it, else at the close), never below
+ * `floorPct`. Levels within
+ * `noiseSol` of the best count as a tie and the lowest wins.
+ */
+export function tpAdvice(runs: RunPath[], nowPct: number, noiseSol = 1, floorPct = 10): TpAdvice | undefined {
+  const from = nowPct >= 5 ? nowPct : 0;
+  const xs = runs.filter((r) => from === 0 || r.path.some(([, v]) => v >= from));
+  if (xs.length < 15) return undefined;
+  const after = (r: RunPath) => (from === 0 ? r.path : r.path.slice(r.path.findIndex(([, v]) => v >= from)));
+  const final = (r: RunPath) => r.path[r.path.length - 1][1];
+  const reach = (y: number) => xs.filter((r) => after(r).some(([, v]) => v >= y)).length / xs.length;
+  const sol = (y: number) => xs.reduce((s, r) => s + ((after(r).find(([, v]) => v >= y)?.[1] ?? final(r)) / 100) * r.freshSol, 0);
+  // Never below your minimum gain (10%: you don't open for less).
+  const lo = Math.max(Math.ceil(from + 5), floorPct);
+  const scored = Array.from({ length: Math.max(0, 61 - lo) }, (_, i) => lo + i).map((y) => ({ y, s: sol(y) }));
+  if (!scored.length) return undefined;
+  const best = Math.max(...scored.map((x) => x.s));
+  const pick = scored.find((x) => x.s >= best - noiseSol)!;
+  const ladder = [10, 15, 25, 40, 60, 100].filter((y) => y > from + 2).slice(0, 3).map((y) => ({ tp: y, p: reach(y) }));
+  return { runs: xs.length, tp: pick.y, pReach: reach(pick.y), ladder, solAtTp: pick.s, solActual: xs.reduce((s, r) => s + (final(r) / 100) * r.freshSol, 0) };
+}

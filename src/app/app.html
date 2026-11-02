@@ -684,16 +684,18 @@
       @if ((lines ?? 0) >= 2) { <span hlmSkeleton class="my-0.5 h-3 w-12 rounded bg-muted"></span> }
     </ng-template>
     <ng-template #statTp let-raw let-row="row">
-      <span class="flex flex-col" [title]="row?.tp ? 'Best reasonable gain in the next ' + settings.thresholds().tpWindowMin + ' minutes (fees plus value change)' : (row?.note ?? 'Working out the TP…')">
-        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">TP ({{ settings.thresholds().tpWindowMin }}m)</span>
-        @if (row?.tp; as pt) {
-          <span class="font-mono text-base tabular-nums">+{{ pt.tpGainPct | number: '1.1-1' }}%</span>
-          <span class="text-xs text-muted-foreground">@if (row?.stale && row?.at) { as of {{ age(row!.at) }} ago } @else { {{ pt.pReach * 100 | number: '1.0-0' }}% chance }</span>
-        } @else if (!row) {
-          <ng-container [ngTemplateOutlet]="loadingCell" [ngTemplateOutletContext]="{ lines: 2 }" />
+      @let a = asAssessment(raw);
+      @let wt = walkTp(a);
+      <!-- Walk-away TP from your own HawkFi runs: from where this position is now, which TP made the most SOL, and the next levels. -->
+      <span class="flex flex-col" [title]="tpTitle(a, wt, row)">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">TP</span>
+        @if (wt) {
+          <span class="whitespace-nowrap font-mono text-base tabular-nums">+{{ wt.tp }}%</span>
+          <span class="whitespace-nowrap text-xs text-muted-foreground">{{ wt.pReach * 100 | number: '1.0-0' }}% reach</span>
+          <span class="min-w-0 font-mono text-[11px] leading-tight text-muted-foreground">@for (l of wt.ladder; track l.tp) { @if (!$first) { · }<span class="whitespace-nowrap">{{ l.tp }}: {{ l.p * 100 | number: '1.0-0' }}%</span> }</span>
         } @else {
           <span class="font-mono text-base text-muted-foreground">–</span>
-          @if (row?.note) { <span class="truncate text-xs text-muted-foreground">{{ row!.note }}</span> }
+          <span class="text-xs text-muted-foreground">learning</span>
         }
       </span>
     </ng-template>
@@ -1246,7 +1248,7 @@
                     </table>
                   </div>
                 }
-                <p><span class="text-muted-foreground">For HawkFi:</span> {{ sol(sd.depositSol) }} over {{ sd.bins }} bins below price, {{ checkShape }} · SL {{ sd.slPct | number: '1.0-0' }}% (≈ {{ sol((sd.depositSol * sd.slPct) / 100) }})@if (sd.stopPct) {&nbsp;<span class="text-muted-foreground" [title]="sd.slBasis">your stop, price −{{ (1 - sd.slPriceRatio) * 100 | number: '1.0-0' }}%</span> } over {{ mins(sd.horizonMin) }}@if (cr.peak; as pt) { · TP +{{ pt.tpGainPct | number: '1.1-1' }}% within ~{{ pt.windowMin }} min (≈ +{{ sol(pt.tpGainSol) }})}.</p>
+                <p><span class="text-muted-foreground">For HawkFi:</span> {{ sol(sd.depositSol) }} over {{ sd.bins }} bins below price, {{ checkShape }} · SL {{ sd.slPct | number: '1.0-0' }}% (≈ {{ sol((sd.depositSol * sd.slPct) / 100) }})@if (sd.stopPct) {&nbsp;<span class="text-muted-foreground" [title]="sd.slBasis">your stop, price −{{ (1 - sd.slPriceRatio) * 100 | number: '1.0-0' }}%</span> } over {{ mins(sd.horizonMin) }}@if (openTp(); as ot) { · <span [title]="'Walk-away TP from the open, from your ' + ot.runs + ' HawkFi runs.' + (cr.peak ? ' Next ' + cr.peak.windowMin + ' min forecast: +' + cr.peak.tpGainPct.toFixed(1) + '%.' : '')">TP +{{ ot.tp }}% ({{ ot.pReach * 100 | number: '1.0-0' }}% of your runs reach it)</span> } @else if (cr.peak; as pt) { · TP +{{ pt.tpGainPct | number: '1.1-1' }}% within ~{{ pt.windowMin }} min (≈ +{{ sol(pt.tpGainSol) }})}.</p>
                 @if (sd.stopPct && sd.noiseSwingPct > (1 - sd.slPriceRatio) * 100) {
                   <p class="text-xs text-watch" title="Two standard deviations of an hour's price noise (median hour of the last few)">Normal swings here are about {{ sd.noiseSwingPct | number: '1.0-0' }}% in an hour: a −{{ sd.stopPct }}% stop may hit on noise.</p>
                 }

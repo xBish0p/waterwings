@@ -38,6 +38,7 @@ import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './sm
 import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
 import { PeakState, gaveBack, updatePeak } from './giveback';
+import { tpAdvice } from './personal';
 import { Bucket, afterDip, hawkfiFee, hourBucket, losingAfter, poolAgeBucket, progressPct, sparkPoints, sparkZero, stopTest } from './personal';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { SOUNDS, play, soundFor } from './sounds';
@@ -2821,6 +2822,20 @@ export class App {
     };
     void postJson(`${location.origin}/api/journal/position-log`, row).catch(() => undefined);
   }
+
+  /** Walk-away TP from your HawkFi runs, from where this position is now (from the open below +5%). */
+  protected walkTp(a: Assessment) {
+    return tpAdvice(this.personal.allRuns(), this.heldPct(a) ?? 0);
+  }
+  protected tpTitle(a: Assessment, wt: ReturnType<typeof tpAdvice>, row: TpRow | undefined): string {
+    const fc = row?.tp ? ` Next ${this.settings.thresholds().tpWindowMin} min forecast: +${row.tp.tpGainPct.toFixed(1)}%.` : '';
+    if (!wt) return 'Learning your HawkFi runs (needs 15 or more).' + fc;
+    const where = (this.heldPct(a) ?? 0) >= 5 ? 'that reached where this one is now' : 'from the open';
+    const direct = a.holding.wallet.hawkfi ? '' : ' This is a direct position: the figures come from your HawkFi history.';
+    return `From your ${wt.runs} HawkFi runs ${where}: a TP at +${wt.tp}% would have made ${wt.solAtTp.toFixed(1)} SOL vs ${wt.solActual.toFixed(1)} SOL without one (levels within 1 SOL count as a tie; the lowest is shown). Measured at rebalances, so real hit rates are a bit higher.${direct}${fc}`;
+  }
+  /** The same from the open, for the Pool check. */
+  protected readonly openTp = computed(() => tpAdvice(this.personal.allRuns(), 0));
 
   /** The card's peak line: shown once a position has been up 5% or more. */
   protected peakLine(a: Assessment): { tone: 'close' | 'watch' | 'hold'; text: string; title: string } | undefined {

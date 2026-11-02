@@ -4,7 +4,7 @@ import { RateGate } from './rate-gate';
 import { SettingsService } from './settings.service';
 import { SolanaService } from './solana.service';
 import { TrackedWallet } from './models';
-import { ClosedPosition, DammClosed, DammSummary, PositionEvent, RunAccount, dammNet, runAccount, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
+import { ClosedPosition, DammClosed, DammSummary, PositionEvent, RunAccount, RunPath, dammNet, runAccount, runPath, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
 
 const D = 'https://dlmm.datapi.meteora.ag';
 /** Meteora DAMM v2: closed positions per wallet, for the wallet's fee totals only. */
@@ -34,6 +34,8 @@ interface Stored {
   /** DAMM v2 closed positions, kept apart from the DLMM history: wallet totals only (no learning, no advice). */
   /** v: 3 = net valued 50/50 from the SOL side (older rows are read again). */
   damm?: { v?: number; positions: DammClosed[]; lastClosed: number };
+  /** HawkFi runs rebuilt from their positions' events (for the walk-away TP), and the runs already read. */
+  runPaths?: { v: 1; runs: RunPath[]; done: string[] };
 }
 
 export interface WalletHistory {
@@ -49,6 +51,8 @@ export interface WalletHistory {
   poolCreated?: Map<string, number>;
   /** DAMM v2 fees and net (wallet totals only). */
   damm?: DammSummary;
+  /** HawkFi runs rebuilt from events (walk-away TP). */
+  runPaths?: RunPath[];
 }
 
 const num = (v: unknown) => {
@@ -78,6 +82,11 @@ export class PersonalService {
       for (const [k, v] of h.poolCreated ?? []) created.set(k, v);
     }
     return { holdings: hs, poolCreated: created };
+  });
+  /** Every learning HawkFi wallet's rebuilt runs (the walk-away TP learns from these). */
+  readonly allRuns = computed(() => {
+    const on = new Set(this.settings.wallets().filter((w) => this.enabled(w)).map((w) => w.address));
+    return [...this.state()].filter(([a]) => on.has(a)).flatMap(([, h]) => h.runPaths ?? []);
   });
   private readonly stopping = new Set<string>();
   private readonly running = new Set<string>();
@@ -266,6 +275,8 @@ export class PersonalService {
           if (c) p.created = c > 1e12 ? c / 1000 : c;
         }
       }
+      // HawkFi runs from their events, for the walk-away TP (new closed runs only after the first read).
+      if (s.hawkfi && !this.stopping.has(w.address)) await this.syncRunPaths(w, owner, s).catch(() => undefined);
       // DAMM v2 fees for the wallet totals (its own store; a failure leaves the DLMM history alone).
       if (!this.stopping.has(w.address)) await this.syncDamm(owner, s).catch(() => undefined);
       s.lastSync = Date.now();
@@ -279,6 +290,51 @@ export class PersonalService {
       this.running.delete(w.address);
       this.stopping.delete(w.address);
     }
+  }
+
+  /** Rebuilds closed HawkFi runs from their positions' events: one call per pool, one per new position. */
+  private async syncRunPaths(w: TrackedWallet, owner: string, s: Stored): Promise<void> {
+    const rp = s.runPaths ?? { v: 1 as const, runs: [], done: [] };
+    const done = new Set(rp.done);
+    const fee = this.settings.thresholds().hawkfiFeePct;
+    let sinceSave = 0;
+    for (const p of s.pools) {
+      if (this.stopping.has(w.address)) break;
+      const ps: any[] = [];
+      for (let page = 1; page <= 10; page++) {
+        const r = await this.get<any>(`${D}/positions/${p.pool}/pnl?user=${owner}&page=${page}&page_size=100&status=closed`);
+        ps.push(...(r.positions ?? []));
+        if (!r.hasNext) break;
+      }
+      ps.sort((a, b) => num(a.createdAt) - num(b.createdAt));
+      const chains: any[][] = [];
+      for (const x of ps) {
+        const c = chains.at(-1);
+        if (c && num(x.createdAt) - Math.max(...c.map((q) => num(q.closedAt))) <= 900) c.push(x);
+        else chains.push([x]);
+      }
+      for (const c of chains) {
+        const key = String(c[0].positionAddress);
+        // A run that closed in the last 20 minutes may still be continuing: read it next time.
+        if (done.has(key) || Date.now() / 1000 - Math.max(...c.map((q) => num(q.closedAt))) < 1200) continue;
+        const events: (PositionEvent & { pos: string; yUsd: number })[] = [];
+        for (const x of c) {
+          const h = await this.get<any>(`${D}/positions/${x.positionAddress}/historical?order_direction=asc`);
+          for (const e of h.events ?? []) events.push({ pos: String(x.positionAddress), type: String(e.eventType), t: num(e.blockTime), x: num(e.amountX), y: num(e.amountY), xUsd: num(e.amountXUsd), yUsd: num(e.amountYUsd) });
+        }
+        const run = runPath(key, events, /^SOL-/.test(p.pair), fee);
+        if (run) rp.runs.push(run);
+        rp.done.push(key);
+        done.add(key);
+        if (++sinceSave >= 10) {
+          sinceSave = 0;
+          s.runPaths = rp;
+          await this.save(w, s);
+          this.show(w, s, 'running');
+        }
+      }
+    }
+    s.runPaths = rp;
   }
 
   /** Closed DAMM v2 positions since the last one read (all of them the first time), 100 a call. */
@@ -355,6 +411,7 @@ export class PersonalService {
       positions: s.positions,
       poolCreated: new Map(s.pools.filter((p) => p.created).map((p) => [p.pool, p.created!] as const)),
       damm: s.damm?.positions.length ? dammSummary(s.damm.positions) : undefined,
+      runPaths: s.runPaths?.runs,
     });
   }
 

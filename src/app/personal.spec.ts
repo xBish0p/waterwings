@@ -1,4 +1,4 @@
-import { ClosedPosition, afterDip, runAccount, dammNet, dammSummary, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, stopTest, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
+import { ClosedPosition, RunPath, afterDip, runAccount, runPath, tpAdvice, dammNet, dammSummary, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, stopTest, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
 
 const H = 3600;
 const pos = (pool: string, created: number, closed: number, dep: number, wd: number, fee = 0): ClosedPosition => ({ pool, pair: pool + '-SOL', created, closed, depositSol: dep, withdrawSol: wd, feesSol: fee });
@@ -143,5 +143,25 @@ describe('a HawkFi run account', () => {
   });
   it('a fresh token deposit is valued at the price then', () => {
     expect(runAccount([ev('add', 0, 0.5, 1000, 50)], 100).freshSol).toBeCloseTo(1.0, 9);
+  });
+});
+
+describe('walk-away TP', () => {
+  const run = (k: string, pts: number[]): RunPath => ({ key: k, freshSol: 1, path: pts.map((v, i) => [i, v] as [number, number]) });
+  it('rebuilds a run from events: fresh money, a point when all of it is out, after the fee', () => {
+    const e = (pos: string, type: string, t: number, y: number, x = 0) => ({ pos, type, t, x, y, xUsd: x, yUsd: y * 100 });
+    const r = runPath('A', [e('A', 'add', 0, 1), e('A', 'claim_fee', 1, 0.1), e('A', 'remove', 2, 1.1), e('B', 'add', 2, 1.1), e('B', 'remove', 3, 1.2)], false, 8)!;
+    expect(r.freshSol).toBeCloseTo(1, 9);
+    expect(r.path.length).toBe(2);
+    expect(r.path[1][1]).toBeCloseTo(((120 + 10 - 100 - 0.8) / 100) * 100, 6);
+  });
+  it('suggests the best TP at least 5 points above, lowest on a tie, with the next levels', () => {
+    const runs = Array.from({ length: 20 }, (_, i) => run('r' + i, i < 10 ? [0, 12, 16, -20] : [0, 12, 30, 5]));
+    const a = tpAdvice(runs, 12)!;
+    expect(a.runs).toBe(20);
+    expect(a.tp).toBe(17);
+    expect(a.ladder[0]).toEqual({ tp: 15, p: 1 });
+    expect(tpAdvice(runs.slice(0, 5), 12)).toBeUndefined();
+    expect(tpAdvice(runs, -3)!.ladder.map((l) => l.tp)).toEqual([10, 15, 25]);
   });
 });
