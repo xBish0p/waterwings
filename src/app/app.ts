@@ -53,6 +53,7 @@ import { MIN_EXAMPLES, Outcome, PosModel, Prediction, posModel, predict, weightR
 import { CheckPlan, HorizonCall, Mark, Replay, horizonCalls, markHold, markVerdict, replayCheck, replayLine } from './poolcheck';
 import { CALL_LABEL, ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
 import { getJson, postJson, rpcGate, rpcStats } from './http';
+import { RateGate } from './rate-gate';
 import { UsageRow, usage } from './usage';
 import { SCENARIOS, SCENARIO_LABEL, ShapeAdvice, ShapeName, ShapeResult, classifyShape, compareShapes, distancesOf, shapeAdvice, weightsByDistance, shapeNote } from './shapes';
 import { RhythmService } from './rhythm.service';
@@ -421,6 +422,30 @@ export class App {
   protected readonly lastRun = signal<Date | null>(null);
   protected readonly assessments = signal<Assessment[]>([]);
   protected readonly walletErrors = signal<WalletError[]>([]);
+
+  /** Whether the journal server answers (undefined until the first check). */
+  protected readonly journalUp = signal<boolean | undefined>(undefined);
+  private async pingJournal(): Promise<void> {
+    try {
+      // A route that answers 404 for an unknown id when the server is up; the dev proxy fails when it's down.
+      const r = await fetch('/api/journal/personal/0000000000000000');
+      this.journalUp.set(r.status === 200 || r.status === 404);
+    } catch {
+      this.journalUp.set(false);
+    }
+  }
+  /** What's down or paused right now, in words, for the strip under the header. */
+  protected readonly health = computed(() => {
+    const now = this.clock();
+    const lines: { tone: 'close' | 'watch'; text: string }[] = [];
+    if (this.journalUp() === false) lines.push({ tone: 'close', text: 'Journal server not running: start npm start. TP, history, logs and checks are paused.' });
+    const paused = new Map<string, number>();
+    for (const g of RateGate.all) if (g.pausedUntil > now) paused.set(g.host, Math.max(paused.get(g.host) ?? 0, g.pausedUntil));
+    for (const [host, until] of paused) lines.push({ tone: 'watch', text: `${host} is rate limiting the app: paused until ${new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${/Gecko/.test(host) ? ' (candles and live volume wait)' : /Meteora/.test(host) ? ' (history waits)' : ''}.` });
+    const ws = this.settings.wallets().length;
+    if (ws && this.walletErrors().length >= ws) lines.push({ tone: 'close', text: 'No wallet could be read this refresh (Meteora or the network not answering): positions shown are the last good ones.' });
+    return lines;
+  });
   /** Open position count per wallet address from the last check; absent if the lookup failed. */
   protected readonly walletCounts = signal<Map<string, number>>(new Map());
   /** What each entered address turned out to be, when it isn't a plain wallet. */
@@ -892,7 +917,11 @@ export class App {
     });
     darkQuery.addEventListener('change', applyTheme);
     destroyRef.onDestroy(() => darkQuery.removeEventListener('change', applyTheme));
-    const clockTimer = setInterval(() => this.clock.set(Date.now()), 30_000);
+    void this.pingJournal();
+    const clockTimer = setInterval(() => {
+      this.clock.set(Date.now());
+      void this.pingJournal();
+    }, 30_000);
     const usageTimer = setInterval(() => this.tab() === 'settings' && !document.hidden && this.refreshUsage(), 10_000);
     destroyRef.onDestroy(() => clearInterval(usageTimer));
     effect(() => this.tab() === 'settings' && untracked(() => this.refreshUsage()));

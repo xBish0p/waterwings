@@ -57,6 +57,8 @@ interface Waiter {
 export class RateGate {
   private readonly cache = new Map<string, { at: number; value: unknown }>();
   private readonly inFlight = new Map<string, Promise<unknown>>();
+  /** Every gate, for the health strip (which hosts are paused for rate limiting). */
+  static readonly all: RateGate[] = [];
   private readonly queue: Waiter[] = [];
   private readonly started: number[] = [];
   private active = 0;
@@ -72,7 +74,9 @@ export class RateGate {
   constructor(
     readonly host: string,
     private readonly o: GateOptions,
-  ) {}
+  ) {
+    RateGate.all.push(this);
+  }
 
   private now(): number {
     return (this.o.now ?? Date.now)();

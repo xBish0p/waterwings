@@ -29,6 +29,14 @@
   <!-- One button: check now, with the time of the last check. -->
   <button hlmBtn type="button" class="whitespace-nowrap" (click)="analyze()" [disabled]="loading() || !settings.wallets().length" [title]="lastRun() ? 'Last checked ' + lastRun()!.toLocaleTimeString() : 'Check your positions now'">{{ loading() ? 'Checking…' : 'Check now' }}@if (!loading() && lastRun(); as t) { <span class="font-mono text-xs opacity-80">· {{ clockTime(t.getTime()) }}</span> }</button>
 </header>
+<!-- Health: what's down or paused, in words (instead of silent fallbacks). -->
+@if (health().length) {
+  <div class="flex flex-col gap-1 px-4 pt-2" role="status">
+    @for (hl of health(); track hl.text) {
+      <p class="rounded-md border px-3 py-1.5 text-xs" [class.border-close]="hl.tone === 'close'" [class.bg-close-bg]="hl.tone === 'close'" [class.text-close]="hl.tone === 'close'" [class.border-watch]="hl.tone === 'watch'" [class.bg-watch-bg]="hl.tone === 'watch'" [class.text-watch]="hl.tone === 'watch'">{{ hl.text }}</p>
+    }
+  </div>
+}
 
 <!-- Pools beside the positions from 900px wide (300px, 400px from 1280px); « folds it into a rail. -->
 <div class="flex flex-col gap-5 px-6 py-5 min-[900px]:flex-row min-[900px]:items-start">
