@@ -1249,7 +1249,10 @@ export class App {
           });
           const half = Math.sqrt(step);
           const range = { lowPct: (Math.min(...bins.map((b) => b.ratio)) / half - 1) * 100, highPct: (Math.max(...bins.map((b) => b.ratio)) * half - 1) * 100 };
-          out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport, range, at: Date.now() } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport, range });
+          // The position's value at the pool's price now, from its on-chain bins (not when the shape was assumed).
+          const valueSol = assumedSpot ? undefined : v0;
+          const valueAt = Date.now();
+          out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport, range, at: Date.now(), valueSol, valueAt } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport, range, valueSol, valueAt });
           this.posModels.set(id, posModel(bins, h.binStep, pool.lpFeePct, solUsd, follows ? HAWKFI_RESHAPE_BINS : undefined));
           // Fully out of range: compare staying with moving next to the price (logged and scored).
           const allOut = h.positions.length > 0 && h.positionsOutOfRange.length === h.positions.length;
@@ -2969,7 +2972,11 @@ export class App {
     const r = this.personal.runs().get(`${h.wallet.address}:${h.poolAddress}`);
     const sol = this.solUsdNow();
     if (!r || !sol || !(r.freshSol > 0)) return undefined;
-    const value = (h.balancesUsd + h.unclaimedFeesUsd) / sol;
+    // Value now: from the on-chain bins at the pool's price when fresh (Meteora's balance can price the
+    // token side well above the pool in a dump: CAPY read 0.64 SOL minutes before it withdrew 0.36).
+    const row = this.tpByRow().get(this.rowId(a));
+    const live = row?.valueSol !== undefined && row.valueAt && Date.now() - row.valueAt < 3 * 60_000 ? row.valueSol : undefined;
+    const value = (live ?? h.balancesUsd / sol) + h.unclaimedFeesUsd / sol;
     // What left the run includes HawkFi's cut of each claim (it isn't yours): take it off once.
     const gross = value + r.leftSol + r.leftTokens * r.tokenPriceSol - r.freshSol;
     const fee = (r.claimsSol * this.settings.thresholds().hawkfiFeePct) / 100;
@@ -3405,6 +3412,9 @@ const HAWKFI_REBALANCE_COST_PCT = 0.1;
 
 interface TpRow {
   tp?: PeakTp;
+  /** The position's value in SOL at the pool's price, from its on-chain bins, and when it was read. */
+  valueSol?: number;
+  valueAt?: number;
   note?: string;
   solUsd: number;
   /** Detected shape from the on-chain shares, e.g. "Curve-like (…), 62% SOL / 38% token, 69 bins". */
