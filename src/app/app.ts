@@ -2733,6 +2733,11 @@ export class App {
   protected readonly peaks = signal<Map<string, PeakState>>(this.loadPeaks());
   private loadPeaks(): Map<string, PeakState> {
     try {
+      // Peaks before 2 Nov 2026 could hold a mid-rebalance double count: start them over once.
+      if (!localStorage.getItem('lp-close-advisor-peaks-v2')) {
+        localStorage.setItem('lp-close-advisor-peaks-v2', '1');
+        localStorage.removeItem('lp-close-advisor-peaks');
+      }
       return new Map(JSON.parse(localStorage.getItem('lp-close-advisor-peaks') ?? '[]'));
     } catch {
       return new Map();

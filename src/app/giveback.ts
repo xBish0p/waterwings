@@ -15,6 +15,8 @@ export interface PeakState {
   alarmedAt?: number;
   /** Last refresh that saw the position (epoch ms). */
   seenAt?: number;
+  /** The last reading, to confirm a jump on the next one. */
+  last?: number;
 }
 
 export function updatePeak(prev: PeakState | undefined, since: number, pct: number, now: number): PeakState {
@@ -25,9 +27,17 @@ export function updatePeak(prev: PeakState | undefined, since: number, pct: numb
     if (since > prev.peakAt) return { since, peak: Math.max(0, pct), peakAt: now, low: Math.min(0, pct) };
     prev = { ...prev, since };
   }
-  if (pct < (prev.low ?? 0)) prev = { ...prev, low: pct };
-  if (pct > prev.peak) return { ...prev, peak: pct, peakAt: now, alarmedAt: prev.alarmedAt && pct > prev.peak * 1.2 ? undefined : prev.alarmedAt };
-  return prev;
+  // A reading more than 5 points from the last one counts only once the next reading confirms it
+  // (a single odd read, e.g. mid-rebalance, is ignored). The confirmed level is the nearer of the two.
+  const last = prev.last;
+  const jump = last !== undefined && Math.abs(pct - last) > 5;
+  const confirmed = jump ? undefined : last === undefined ? pct : Math.abs(pct) < Math.abs(last) || Math.sign(pct) !== Math.sign(last) ? pct : last;
+  let next: PeakState = { ...prev, last: pct };
+  if (confirmed !== undefined) {
+    if (confirmed < (next.low ?? 0)) next = { ...next, low: confirmed };
+    if (confirmed > next.peak) next = { ...next, peak: confirmed, peakAt: now, alarmedAt: next.alarmedAt && confirmed > next.peak * 1.2 ? undefined : next.alarmedAt };
+  }
+  return next;
 }
 
 /** It was up at least `minPct` and has given back at least `sharePct` of that peak (0 in either turns it off). */

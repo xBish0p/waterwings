@@ -138,7 +138,8 @@ export class PersonalService {
       const sig = (positions ?? []).slice().sort().join(',');
       const moved = sig !== (this.heldSig.get(key) ?? sig);
       this.heldSig.set(key, sig);
-      if (!moved && Date.now() - (this.heldAt.get(key) ?? 0) < 5 * 60_000) continue;
+      // A read taken mid-rebalance is tried again on the next refresh.
+      if (!moved && !this.unsettled.has(key) && Date.now() - (this.heldAt.get(key) ?? 0) < 5 * 60_000) continue;
       this.heldAt.set(key, Date.now());
       try {
         const owner = w.owner ?? (await this.solana.resolve(w.address)).owner;
@@ -163,6 +164,9 @@ export class PersonalService {
 
   /** Each held HawkFi run's own money (fresh capital, what left, claims), from its positions' events. */
   readonly runs = signal<Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number }>>(PersonalService.loadRuns());
+  /** The open positions' latest events, and runs whose last read was mid-rebalance (not used). */
+  private readonly openEvents = new Map<string, PositionEvent[]>();
+  readonly unsettled = new Set<string>();
   /** Events of closed positions don't change: read once. */
   private readonly closedEvents = new Map<string, PositionEvent[]>();
 
@@ -189,10 +193,24 @@ export class PersonalService {
         evs = (h.events ?? []).map((e: any) => ({ type: String(e.eventType), t: num(e.blockTime), x: num(e.amountX), y: num(e.amountY), xUsd: num(e.amountXUsd) }));
         if (p.isClosed) this.closedEvents.set(addr, evs!);
       }
+      if (!p.isClosed) this.openEvents.set(addr, evs!);
       events.push(...evs!);
     }
     const last = [...events].reverse().find((e) => e.x > 0 && e.xUsd > 0);
+    // Mid-rebalance: Meteora may have the old position's remove but not yet the new one's add, which
+    // would count that money twice (out of the run and in the new position). Keep the last good read.
     const acct = runAccount(events, solUsd);
+    const openAddrs = open.map((p: any) => String(p.positionAddress));
+    const tail = [...events].sort((a, b) => a.t - b.t || Number(a.type === 'add') - Number(b.type === 'add')).at(-1);
+    const openHasAdd = openAddrs.every((addr) => this.openEvents.get(addr)?.some((e) => e.type === 'add'));
+    // A recent remove of a real share of the run with no add after it (dust removes don't count).
+    const removedSol = tail ? tail.y + (tail.x > 0 ? tail.xUsd / solUsd : 0) : 0;
+    const removeUnmatched = tail?.type === 'remove' && Date.now() - tail.t < 5 * 60_000 && removedSol > 0.2 * acct.freshSol;
+    if (!openHasAdd || removeUnmatched) {
+      this.unsettled.add(`${w.address}:${pool}`);
+      return;
+    }
+    this.unsettled.delete(`${w.address}:${pool}`);
     this.runs.update((m) => new Map(m).set(`${w.address}:${pool}`, { ...acct, tokenPriceSol: last ? last.xUsd / solUsd / last.x : 0, positions: run.length, at: Date.now() }));
     this.saveRuns();
   }
