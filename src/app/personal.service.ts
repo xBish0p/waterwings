@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { getJson } from './http';
-import { RateGate } from './rate-gate';
+import { PRIORITY_HELD, RateGate } from './rate-gate';
 import { SettingsService } from './settings.service';
 import { SolanaService } from './solana.service';
 import { TrackedWallet } from './models';
@@ -132,7 +132,7 @@ export class PersonalService {
    */
   async refreshHeld(held: { wallet: TrackedWallet; pool: string; positions?: string[] }[]): Promise<void> {
     for (const { wallet: w, pool, positions } of held) {
-      if (!this.enabled(w) || this.running.has(w.address)) continue;
+      if (!this.enabled(w)) continue;
       const key = `${w.address}:${pool}`;
       // Every 5 minutes, or at once when the open positions changed (a HawkFi rebalance).
       const sig = (positions ?? []).slice().sort().join(',');
@@ -140,13 +140,16 @@ export class PersonalService {
       this.heldSig.set(key, sig);
       if (!moved && Date.now() - (this.heldAt.get(key) ?? 0) < 5 * 60_000) continue;
       this.heldAt.set(key, Date.now());
-      const s = await this.load(w);
-      if (!s) continue;
       try {
         const owner = w.owner ?? (await this.solana.resolve(w.address)).owner;
+        // The open run first (the card's PnL), ahead of any history reading.
+        if (w.hawkfi) await this.refreshRun(w, owner, pool).catch(() => undefined);
+        // The stored history is left to the backfill while it runs.
+        if (this.running.has(w.address)) continue;
+        const s = await this.load(w);
+        if (!s) continue;
         const pair = s.pools.find((p) => p.pool === pool)?.pair ?? '';
         const fresh = await this.poolPositions(owner, pool, pair);
-        if (w.hawkfi) await this.refreshRun(w, owner, pool).catch(() => undefined);
         s.positions = [...s.positions.filter((x) => x.pool !== pool), ...fresh];
         await this.save(w, s);
         this.show(w, s, this.state().get(w.address)?.status ?? 'idle');
@@ -159,13 +162,13 @@ export class PersonalService {
   private readonly heldSig = new Map<string, string>();
 
   /** Each held HawkFi run's own money (fresh capital, what left, claims), from its positions' events. */
-  readonly runs = signal<Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number }>>(new Map());
+  readonly runs = signal<Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number }>>(PersonalService.loadRuns());
   /** Events of closed positions don't change: read once. */
   private readonly closedEvents = new Map<string, PositionEvent[]>();
 
   /** Reads the current run in a pool (the open position and the ones it replaced within 15 minutes). */
   private async refreshRun(w: TrackedWallet, owner: string, pool: string): Promise<void> {
-    const r = await this.get<any>(`${D}/positions/${pool}/pnl?user=${owner}&page=1&page_size=100`);
+    const r = await this.get<any>(`${D}/positions/${pool}/pnl?user=${owner}&page=1&page_size=100`, PRIORITY_HELD);
     const solUsd = num(r.solPrice);
     const ps = [...(r.positions ?? [])].sort((a: any, b: any) => num(a.createdAt) - num(b.createdAt));
     const open = ps.filter((p: any) => !p.isClosed);
@@ -182,7 +185,7 @@ export class PersonalService {
       const addr = String(p.positionAddress);
       let evs = p.isClosed ? this.closedEvents.get(addr) : undefined;
       if (!evs) {
-        const h = await this.get<any>(`${D}/positions/${addr}/historical?order_direction=asc`);
+        const h = await this.get<any>(`${D}/positions/${addr}/historical?order_direction=asc`, PRIORITY_HELD);
         evs = (h.events ?? []).map((e: any) => ({ type: String(e.eventType), t: num(e.blockTime), x: num(e.amountX), y: num(e.amountY), xUsd: num(e.amountXUsd) }));
         if (p.isClosed) this.closedEvents.set(addr, evs!);
       }
@@ -191,6 +194,7 @@ export class PersonalService {
     const last = [...events].reverse().find((e) => e.x > 0 && e.xUsd > 0);
     const acct = runAccount(events, solUsd);
     this.runs.update((m) => new Map(m).set(`${w.address}:${pool}`, { ...acct, tokenPriceSol: last ? last.xUsd / solUsd / last.x : 0, positions: run.length, at: Date.now() }));
+    this.saveRuns();
   }
 
   private async poolPositions(owner: string, pool: string, pair: string): Promise<ClosedPosition[]> {
@@ -384,8 +388,25 @@ export class PersonalService {
     s.damm = damm;
   }
 
-  private get<T>(url: string): Promise<T> {
-    return historyGate.run<T>(url, () => getJson<T>(url), {}, (e) => /answered 429/.test(String((e as Error)?.message)));
+  private get<T>(url: string, priority?: number): Promise<T> {
+    return historyGate.run<T>(url, () => getJson<T>(url), priority !== undefined ? { priority } : {}, (e) => /answered 429/.test(String((e as Error)?.message)));
+  }
+
+  /** The open runs' accounts are kept in this browser, so the card's PnL shows at once after a reload. */
+  private saveRuns(): void {
+    try {
+      localStorage.setItem('lp-close-advisor-run-accounts', JSON.stringify([...this.runs()]));
+    } catch {}
+  }
+  private static loadRuns(): Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number }> {
+    try {
+      const m = new Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number }>(JSON.parse(localStorage.getItem('lp-close-advisor-run-accounts') ?? '[]'));
+      // Older than a day: a different run by now.
+      for (const [k, v] of m) if (Date.now() - v.at > 86_400_000) m.delete(k);
+      return m;
+    } catch {
+      return new Map();
+    }
   }
 
   private show(w: TrackedWallet, s: Stored | undefined, status: WalletHistory['status'], message?: string): void {
