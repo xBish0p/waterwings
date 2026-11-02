@@ -38,6 +38,7 @@ import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './sm
 import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
 import { PeakState, gaveBack, updatePeak } from './giveback';
+import { Bar, volumePerMin, vsEntry } from './entry-volume';
 import { tpAdvice } from './personal';
 import { Bucket, afterDip, hawkfiFee, hourBucket, losingAfter, poolAgeBucket, progressPct, sparkPoints, sparkZero, stopTest } from './personal';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
@@ -2946,7 +2947,54 @@ export class App {
    * same pool within 10 minutes before it opened) to the start of the continuous run. At most 40
    * steps; every step is cached, so later refreshes only look at new rebalances.
    */
+  /** Each held position's entry volume (15 minutes before it opened) and the last 15 minutes now, kept across reloads. */
+  protected readonly entryVol = signal<Map<string, { since: number; entry?: number; now?: number; at: number }>>(this.loadEntryVol());
+  private loadEntryVol(): Map<string, { since: number; entry?: number; now?: number; at: number }> {
+    try {
+      return new Map(JSON.parse(localStorage.getItem('lp-close-advisor-entry-volume') ?? '[]'));
+    } catch {
+      return new Map();
+    }
+  }
+  /** Meteora 5-minute bars: entry once per run, now at most every 5 minutes per pool. */
+  private async updateEntryVolumes(holdings: Assessment['holding'][]): Promise<void> {
+    const next = new Map(this.entryVol());
+    const now = Date.now();
+    for (const h of holdings) {
+      const id = `${h.wallet.address}:${h.poolAddress}`;
+      const since = h.runStart ?? h.openedAt;
+      if (!since) continue;
+      const prev = next.get(id);
+      const sameRun = prev && prev.since === since;
+      if (sameRun && now - prev.at < 5 * 60_000) continue;
+      const s0 = Math.floor(since / 1000);
+      const t1 = Math.floor(now / 1000);
+      try {
+        const bars = async (from: number, to: number): Promise<Bar[]> =>
+          ((await getJson<any>(`https://dlmm.datapi.meteora.ag/pools/${h.poolAddress}/ohlcv?timeframe=5m&start_time=${from}&end_time=${to}`)).data ?? []).map((c: any) => [Number(c.timestamp ?? c.time ?? c.t), Number(c.volume ?? c.v ?? 0)] as Bar);
+        const entry = sameRun ? prev.entry : volumePerMin(await bars(s0 - 1200, s0 + 60), s0);
+        const nowVol = volumePerMin(await bars(t1 - 1200, t1), t1);
+        next.set(id, { since, entry, now: nowVol, at: now });
+      } catch {
+        // Next refresh.
+      }
+    }
+    // Positions no longer held for a day are dropped.
+    for (const [k, v] of next) if (now - v.at > 86_400_000) next.delete(k);
+    this.entryVol.set(next);
+    try {
+      localStorage.setItem('lp-close-advisor-entry-volume', JSON.stringify([...next]));
+    } catch {}
+  }
+  /** Volume now vs entry, for the card. */
+  protected volVsEntry(a: Assessment): { ratio: number; entry: number; now: number } | undefined {
+    const e = this.entryVol().get(this.rowId(a));
+    const r = vsEntry(e?.entry, e?.now);
+    return r !== undefined ? { ratio: r, entry: e!.entry!, now: e!.now! } : undefined;
+  }
+
   private async updateRuns(holdings: Assessment['holding'][], resolved: ResolvedAddress[], wallets: TrackedWallet[]): Promise<void> {
+    void this.updateEntryVolumes(holdings);
     // Keep the realised part of HawkFi runs current for the "your stop" line.
     void this.personal.refreshHeld(holdings.filter((h) => h.wallet.hawkfi || !h.pnlReliable).map((h) => ({ wallet: h.wallet, pool: h.poolAddress, positions: h.positions })));
     let changed = false;
