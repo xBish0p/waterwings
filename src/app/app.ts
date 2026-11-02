@@ -319,6 +319,49 @@ export class App {
    * range (or in range), 1h buy/sell and the lows. The move to re-enter or to the bottom edge is on
    * the range bar just above.
    */
+  /** The range header: in or out (and for how long), the lows, and how many positions are in. */
+  protected rangeLabel(a: Assessment): string {
+    const h = a.holding;
+    const out = h.positionsOutOfRange.length;
+    const parts: string[] = [];
+    if (out && out === h.positions.length) {
+      const since = this.settings.outOfRangeSince();
+      const seen = h.positionsOutOfRange.map((p) => since[p]).filter((x): x is number => x !== undefined);
+      parts.push(seen.length ? `out ${this.age(Math.min(...seen))}` : 'out of range');
+    } else parts.push(out ? `${out}/${h.positions.length} out` : 'in range');
+    const lows = a.outlook?.signals.find((s) => s.name === 'Lows')?.value;
+    if (lows) parts.push(lows.replace(' (basing)', ''));
+    parts.push(`${h.positions.length - out}/${h.positions.length} in`);
+    return parts.join(' · ');
+  }
+
+  /** The card's warning chips, red first, each with its full text on hover. */
+  protected flagChips(a: Assessment): { tone: 'close' | 'watch' | 'hold' | 'outline'; text: string; title: string }[] {
+    const chips: { tone: 'close' | 'watch' | 'hold' | 'outline'; text: string; title: string }[] = [];
+    const rr = rugRisk(a.risks[0]);
+    if (rr.level === 'High' || rr.level === 'Elevated') {
+      chips.push({ tone: rr.level === 'High' ? 'close' : 'watch', text: `Rug risk ${rr.level}`, title: 'Rug risk (shown only, not in the verdict): ' + rr.reasons.join(' · ') });
+      const ft = feeTier(a.pool?.baseFeePct);
+      if (ft) chips.push({ tone: ft.label === 'too low' ? 'watch' : 'hold', text: `Fee ${+ft.pct.toFixed(2)}% · ${ft.label}`, title: 'Fee tier for a knowing gamble: under 3% too low, 3-5% good, 10% amazing' });
+    }
+    const fd = this.liveDrop().get(this.rowId(a));
+    if (fd) chips.push({ tone: fd.level === 'close' ? 'close' : 'watch', text: `${fd.level === 'close' ? 'Fast drop' : fd.level === 'close-soon' ? 'Dropping' : 'Slow drop'} −${fd.dropPct.toFixed(0)}% / ${fd.minutes}m`, title: `${fd.text}. Speed of the drop against your range width (shown and alerted; not part of the verdict yet).` });
+    const pct = this.heldPct(a);
+    for (const pl of this.personalLines(a)) {
+      const text = pl.badge === 'Your time stop' ? `Time stop ${this.hoursText(this.heldMin(a) / 60)}` : `${pl.badge} ${pct !== undefined ? pct.toFixed(1) + '%' : ''}`.trim();
+      chips.push({ tone: pl.tone, text, title: `${pl.text}. ${pl.title}` });
+    }
+    const pk = this.peakLine(a);
+    if (pk && pk.tone !== 'hold') chips.push({ tone: pk.tone, text: `Peak +${this.peaks().get(this.rowId(a))?.peak.toFixed(0)}% → ${pct !== undefined ? (pct >= 0 ? '+' : '') + pct.toFixed(0) + '%' : ''}`, title: `${pk.text}. ${pk.title}` });
+    const idle = this.idleNote(a);
+    if (idle) {
+      const m = idle.match(/Idle (\d+[mh][^:]*):/);
+      chips.push({ tone: 'outline', text: m ? `Idle ${m[1]}: all SOL` : 'Idle: all SOL', title: idle });
+    }
+    const rank = { close: 0, watch: 1, hold: 2, outline: 3 } as const;
+    return chips.sort((x, y) => rank[x.tone] - rank[y.tone]);
+  }
+
   protected facts(a: Assessment): string | undefined {
     const h = a.holding;
     const parts: string[] = [];
@@ -2838,7 +2881,8 @@ export class App {
     if (!wt) return 'Learning your HawkFi runs (needs 15 or more).' + fc;
     const where = (this.heldPct(a) ?? 0) >= 5 ? 'that reached where this one is now' : 'from the open';
     const direct = a.holding.wallet.hawkfi ? '' : ' This is a direct position: the figures come from your HawkFi history.';
-    return `From your ${wt.runs} HawkFi runs ${where}: a TP at +${wt.tp}% would have made ${wt.solAtTp.toFixed(1)} SOL vs ${wt.solActual.toFixed(1)} SOL without one (levels within 1 SOL count as a tie; the lowest is shown). Measured at rebalances, so real hit rates are a bit higher.${direct}${fc}`;
+    const ladder = wt.ladder.map((l) => `+${l.tp}%: ${Math.round(l.p * 100)}%`).join(', ');
+    return `From your ${wt.runs} HawkFi runs ${where}, how often they reached ${ladder}. A TP at +${wt.tp}% would have made ${wt.solAtTp.toFixed(1)} SOL vs ${wt.solActual.toFixed(1)} SOL without one (levels within 1 SOL count as a tie; the lowest is shown). Measured at rebalances, so real hit rates are a bit higher.${direct}${fc}`;
   }
   /** The same from the open, for the Pool check. */
   protected readonly openTp = computed(() => tpAdvice(this.personal.allRuns(), 0));
