@@ -32,8 +32,11 @@ export interface Holding {
   path: [number, number][];
 }
 
-/** A rebalance: the next position opens within this long of the last close. */
-export const REBALANCE_GAP_S = 15 * 60;
+/**
+ * A HawkFi rebalance: the next position opens within this long of the last close (HawkFi closes and
+ * reopens in the same second or two). A longer gap is you closing and opening a new position: a new run.
+ */
+export const REBALANCE_GAP_S = 90;
 
 export function holdings(positions: ClosedPosition[], hawkfi: boolean): Holding[] {
   const byPool = new Map<string, ClosedPosition[]>();
@@ -405,6 +408,8 @@ export interface PositionEvent {
   x: number;
   y: number;
   xUsd: number;
+  /** USD value of the SOL side, when known. */
+  yUsd?: number;
 }
 
 /** A run's own money, from its positions' events (in-run moves netted out). */
@@ -426,27 +431,25 @@ export interface RunAccount {
  * first; adds at the same time as a remove or claim come after them. SOL is token Y.
  */
 export function runAccount(events: PositionEvent[], solUsd: number): RunAccount {
+  // Value-based (USD at each event, in SOL at today's price): HawkFi swaps SOL and the token between a
+  // remove and the next add, so counting the two sides apart would call the swapped side new money.
   const evs = [...events].sort((a, b) => a.t - b.t || Number(a.type === 'add') - Number(b.type === 'add'));
-  let bufSol = 0;
-  let bufTok = 0;
+  let buf = 0;
   let freshSol = 0;
   let claimsSol = 0;
+  const sol = (e: PositionEvent) => (solUsd > 0 ? ((e.xUsd ?? 0) + (e.yUsd ?? e.y * solUsd)) / solUsd : 0);
   for (const e of evs) {
-    const tokSol = e.x > 0 && solUsd > 0 ? e.xUsd / solUsd : 0;
+    const v = sol(e);
     if (e.type === 'remove' || e.type === 'claim_fee') {
-      bufSol += e.y;
-      bufTok += e.x;
-      if (e.type === 'claim_fee') claimsSol += e.y + tokSol;
+      buf += v;
+      if (e.type === 'claim_fee') claimsSol += v;
     } else if (e.type === 'add') {
-      const s = Math.min(bufSol, e.y);
-      bufSol -= s;
-      freshSol += e.y - s;
-      const k = Math.min(bufTok, e.x);
-      bufTok -= k;
-      if (e.x - k > 1e-12) freshSol += ((e.x - k) / e.x) * tokSol;
+      const u = Math.min(buf, v);
+      buf -= u;
+      freshSol += v - u;
     }
   }
-  return { freshSol, leftSol: bufSol, leftTokens: bufTok, claimsSol };
+  return { freshSol, leftSol: buf, leftTokens: 0, claimsSol };
 }
 
 /** A closed run rebuilt from its positions' events: fresh capital, and its result at each moment all of it was out (after HawkFi's cut). */

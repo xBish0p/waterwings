@@ -4,7 +4,7 @@ import { PRIORITY_HELD, RateGate } from './rate-gate';
 import { SettingsService } from './settings.service';
 import { SolanaService } from './solana.service';
 import { TrackedWallet } from './models';
-import { ClosedPosition, DammClosed, DammSummary, PositionEvent, RunAccount, RunPath, dammNet, runAccount, runPath, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
+import { ClosedPosition, DammClosed, DammSummary, PositionEvent, REBALANCE_GAP_S, RunAccount, RunPath, dammNet, runAccount, runPath, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
 
 const D = 'https://dlmm.datapi.meteora.ag';
 /** Meteora DAMM v2: closed positions per wallet, for the wallet's fee totals only. */
@@ -35,7 +35,7 @@ interface Stored {
   /** v: 3 = net valued 50/50 from the SOL side (older rows are read again). */
   damm?: { v?: number; positions: DammClosed[]; lastClosed: number };
   /** HawkFi runs rebuilt from their positions' events (for the walk-away TP), and the runs already read. */
-  runPaths?: { v: 1; runs: RunPath[]; done: string[] };
+  runPaths?: { v: 1 | 2; runs: RunPath[]; done: string[] };
 }
 
 export interface WalletHistory {
@@ -180,7 +180,7 @@ export class PersonalService {
     const run = [...open];
     let start = Math.min(...open.map((p: any) => num(p.createdAt)));
     for (const p of ps.filter((p: any) => p.isClosed).sort((a: any, b: any) => num(b.closedAt) - num(a.closedAt))) {
-      if (start - num(p.closedAt) > 900) break;
+      if (start - num(p.closedAt) > REBALANCE_GAP_S) break;
       run.push(p);
       start = Math.min(start, num(p.createdAt));
     }
@@ -190,7 +190,7 @@ export class PersonalService {
       let evs = p.isClosed ? this.closedEvents.get(addr) : undefined;
       if (!evs) {
         const h = await this.get<any>(`${D}/positions/${addr}/historical?order_direction=asc`, PRIORITY_HELD);
-        evs = (h.events ?? []).map((e: any) => ({ type: String(e.eventType), t: num(e.blockTime), x: num(e.amountX), y: num(e.amountY), xUsd: num(e.amountXUsd) }));
+        evs = (h.events ?? []).map((e: any) => ({ type: String(e.eventType), t: num(e.blockTime), x: num(e.amountX), y: num(e.amountY), xUsd: num(e.amountXUsd), yUsd: num(e.amountYUsd) }));
         if (p.isClosed) this.closedEvents.set(addr, evs!);
       }
       if (!p.isClosed) this.openEvents.set(addr, evs!);
@@ -316,7 +316,8 @@ export class PersonalService {
 
   /** Rebuilds closed HawkFi runs from their positions' events: one call per pool, one per new position. */
   private async syncRunPaths(w: TrackedWallet, owner: string, s: Stored): Promise<void> {
-    const rp = s.runPaths ?? { v: 1 as const, runs: [], done: [] };
+    // v2: runs split at gaps over 90 s (v1 merged reopens up to 15 minutes apart): read again once.
+    const rp = s.runPaths?.v === 2 ? s.runPaths : { v: 2 as const, runs: [] as RunPath[], done: [] as string[] };
     const done = new Set(rp.done);
     const fee = this.settings.thresholds().hawkfiFeePct;
     let sinceSave = 0;
@@ -332,7 +333,7 @@ export class PersonalService {
       const chains: any[][] = [];
       for (const x of ps) {
         const c = chains.at(-1);
-        if (c && num(x.createdAt) - Math.max(...c.map((q) => num(q.closedAt))) <= 900) c.push(x);
+        if (c && num(x.createdAt) - Math.max(...c.map((q) => num(q.closedAt))) <= REBALANCE_GAP_S) c.push(x);
         else chains.push([x]);
       }
       for (const c of chains) {

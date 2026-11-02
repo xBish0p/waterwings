@@ -164,4 +164,13 @@ describe('walk-away TP', () => {
     expect(tpAdvice(runs.slice(0, 5), 12)).toBeUndefined();
     expect(tpAdvice(runs, -3)!.ladder.map((l) => l.tp)).toEqual([10, 15, 25]);
   });
+
+  it('a reopen minutes later is a new run (you closed and opened again); a HawkFi rebalance within seconds is not', () => {
+    // CAPY: 0.69 SOL closed at 19:12, a new 1.0 SOL position at 19:14, then rebalances in the same second.
+    const m = 60;
+    const capy = [pos('C', 0, 11 * m, 0.69, 0.7, 0.01), pos('C', 13 * m, 17 * m, 1.0, 1.05, 0.02), pos('C', 17 * m, 20 * m, 1.05, 1.1, 0.02)];
+    const hs = holdings(capy, true);
+    expect(hs.length).toBe(2);
+    expect(hs[1].positions).toBe(2);
+  });
 });

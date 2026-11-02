@@ -146,7 +146,7 @@ export class SolanaService {
    * Cached per position (closed positions never change), but a failed lookup (rate limit, network)
    * isn't kept: it resolves to undefined and is tried again on the next refresh.
    */
-  previousPosition(owner: string, pool: string, position: string, openedAtMs: number, isPosition: (addr: string) => Promise<string | undefined>, gapSec = 600): Promise<string | null | undefined> {
+  previousPosition(owner: string, pool: string, position: string, openedAtMs: number, isPosition: (addr: string) => Promise<string | undefined>, gapSec = 90): Promise<string | null | undefined> {
     let hit = this.prevCache.get(position);
     if (!hit) {
       hit = this.findPrevious(owner, pool, position, openedAtMs / 1000, isPosition, gapSec).catch(() => {

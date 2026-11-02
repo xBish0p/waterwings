@@ -2798,6 +2798,14 @@ export class App {
   private heldLast = new Set<string>(this.loadRuns().held);
   private loadRuns(): { starts: [string, number][]; held: string[] } {
     try {
+      // Peaks before 2 Nov 2026 could hold a mid-rebalance double count, or two of your positions in
+      // one pool merged into one run (reopens up to 15 minutes apart): start them over once.
+      if (!localStorage.getItem('lp-close-advisor-peaks-v3')) {
+        localStorage.setItem('lp-close-advisor-peaks-v3', '1');
+        localStorage.removeItem('lp-close-advisor-peaks');
+        localStorage.removeItem('lp-close-advisor-run-accounts');
+        localStorage.removeItem('lp-close-advisor-runs');
+      }
       const r = JSON.parse(localStorage.getItem(this.runsKey) ?? 'null');
       if (r && Date.now() - r.at < 15 * 60_000) return { starts: r.starts ?? [], held: r.held ?? [] };
     } catch {}
@@ -2818,11 +2826,6 @@ export class App {
   protected readonly peaks = signal<Map<string, PeakState>>(this.loadPeaks());
   private loadPeaks(): Map<string, PeakState> {
     try {
-      // Peaks before 2 Nov 2026 could hold a mid-rebalance double count: start them over once.
-      if (!localStorage.getItem('lp-close-advisor-peaks-v2')) {
-        localStorage.setItem('lp-close-advisor-peaks-v2', '1');
-        localStorage.removeItem('lp-close-advisor-peaks');
-      }
       return new Map(JSON.parse(localStorage.getItem('lp-close-advisor-peaks') ?? '[]'));
     } catch {
       return new Map();
@@ -3029,7 +3032,7 @@ export class App {
 
   /**
    * For HawkFi holdings, follow each position back through the positions it replaced (closed in the
-   * same pool within 10 minutes before it opened) to the start of the continuous run. At most 40
+   * same pool within 90 seconds before it opened: a HawkFi rebalance) to the start of the run. At most 40
    * steps; every step is cached, so later refreshes only look at new rebalances.
    */
   /** Each held position's entry volume (15 minutes before it opened) and the last 15 minutes now, kept across reloads. */
