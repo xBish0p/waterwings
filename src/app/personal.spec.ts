@@ -1,4 +1,4 @@
-import { ClosedPosition, RunPath, afterDip, runAccount, runPath, tpAdvice, dammNet, dammSummary, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, stopTest, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
+import { ClosedPosition, RunPath, afterDip, coversPositions, positionSet, runAccount, runPath, tpAdvice, dammNet, dammSummary, cumulative, hawkfiFee, holdings, hourBucket, losingAfter, stopTest, periodKeys, poolAgeBucket, progressPct, realisedRun, sparkPoints, summary } from './personal';
 
 const H = 3600;
 const pos = (pool: string, created: number, closed: number, dep: number, wd: number, fee = 0): ClosedPosition => ({ pool, pair: pool + '-SOL', created, closed, depositSol: dep, withdrawSol: wd, feesSol: fee });
@@ -172,5 +172,15 @@ describe('walk-away TP', () => {
     const hs = holdings(capy, true);
     expect(hs.length).toBe(2);
     expect(hs[1].positions).toBe(2);
+  });
+});
+
+describe('coversPositions', () => {
+  it('a run read before a second position opened in the pool no longer covers it', () => {
+    const run = positionSet(['B', 'A']);
+    expect(coversPositions(run, ['A', 'B'])).toBeTrue();
+    expect(coversPositions(positionSet(['A']), ['A', 'B'])).toBeFalse();
+    expect(coversPositions(positionSet(['A', 'B']), ['B'])).toBeFalse();
+    expect(coversPositions(undefined, ['A', 'B'])).toBeTrue();
   });
 });

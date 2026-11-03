@@ -539,3 +539,17 @@ export function tpAdvice(runs: RunPath[], nowPct: number, noiseSol = 1, floorPct
   const ladder = [10, 15, 25, 40, 60, 100].filter((y) => y > from + 2).slice(0, 3).map((y) => ({ tp: y, p: reach(y) }));
   return { runs: xs.length, tp: pick.y, pReach: reach(pick.y), ladder, solAtTp: pick.s, solActual: xs.reduce((s, r) => s + (final(r) / 100) * r.freshSol, 0) };
 }
+
+/** A set of position addresses as one comparable string. */
+export function positionSet(addrs: readonly string[]): string {
+  return [...addrs].sort().join(',');
+}
+
+/**
+ * Whether a run account (or a value read) still covers the pool's open positions. A second position
+ * opened, or a rebalance, since it was read: the deposits and the value would cover different positions.
+ * Older reads that didn't record their positions are taken as current.
+ */
+export function coversPositions(readFor: string | undefined, positions: readonly string[]): boolean {
+  return readFor === undefined || readFor === positionSet(positions);
+}

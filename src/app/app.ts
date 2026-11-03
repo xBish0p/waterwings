@@ -39,7 +39,7 @@ import { FeedFilter, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, 
 import { PersonalService, WalletHistory } from './personal.service';
 import { PeakState, gaveBack, updatePeak } from './giveback';
 import { Bar, volumePerMin, vsEntry } from './entry-volume';
-import { tpAdvice } from './personal';
+import { coversPositions, positionSet, tpAdvice } from './personal';
 import { Bucket, afterDip, hawkfiFee, hourBucket, losingAfter, poolAgeBucket, progressPct, sparkPoints, sparkZero, stopTest } from './personal';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { SOUNDS, play, soundFor } from './sounds';
@@ -1257,7 +1257,8 @@ export class App {
           // The position's value at the pool's price now, from its on-chain bins (not when the shape was assumed).
           const valueSol = assumedSpot ? undefined : v0;
           const valueAt = Date.now();
-          out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport, range, at: Date.now(), valueSol, valueAt } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport, range, valueSol, valueAt });
+          const valueFor = positionSet(h.positions);
+          out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport, range, at: Date.now(), valueSol, valueAt, valueFor } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport, range, valueSol, valueAt, valueFor });
           this.posModels.set(id, posModel(bins, h.binStep, pool.lpFeePct, solUsd, follows ? HAWKFI_RESHAPE_BINS : undefined));
           // Fully out of range: compare staying with moving next to the price (logged and scored).
           const allOut = h.positions.length > 0 && h.positionsOutOfRange.length === h.positions.length;
@@ -2914,7 +2915,14 @@ export class App {
   protected readonly peaks = signal<Map<string, PeakState>>(this.loadPeaks());
   private loadPeaks(): Map<string, PeakState> {
     try {
-      return new Map(JSON.parse(localStorage.getItem('lp-close-advisor-peaks') ?? '[]'));
+      const m = new Map<string, PeakState>(JSON.parse(localStorage.getItem('lp-close-advisor-peaks') ?? '[]'));
+      // Once: drop peaks a second position in the same pool inflated (MAMESUKE +101%, never above +5%):
+      // a peak more than 50 points over the latest reading.
+      if (!localStorage.getItem('lp-close-advisor-peaks-v4')) {
+        localStorage.setItem('lp-close-advisor-peaks-v4', '1');
+        for (const [k, s] of m) if (s.peak - (s.last ?? s.peak) > 50) m.delete(k);
+      }
+      return m;
     } catch {
       return new Map();
     }
@@ -3057,10 +3065,14 @@ export class App {
     const r = this.personal.runs().get(`${h.wallet.address}:${h.poolAddress}`);
     const sol = this.solUsdNow();
     if (!r || !sol || !(r.freshSol > 0)) return undefined;
+    // A position opened or closed since the run was read (a second position in the pool, or a rebalance):
+    // the run's deposits and the value would cover different positions (MAMESUKE read +101% when a
+    // second position's value met the first one's deposits). Wait for the next read.
+    if (!coversPositions(r.open, h.positions)) return undefined;
     // Value now: from the on-chain bins at the pool's price when fresh (Meteora's balance can price the
     // token side well above the pool in a dump: CAPY read 0.64 SOL minutes before it withdrew 0.36).
     const row = this.tpByRow().get(this.rowId(a));
-    const live = row?.valueSol !== undefined && row.valueAt && Date.now() - row.valueAt < 3 * 60_000 ? row.valueSol : undefined;
+    const live = row?.valueSol !== undefined && row.valueAt && Date.now() - row.valueAt < 3 * 60_000 && coversPositions(row.valueFor, h.positions) ? row.valueSol : undefined;
     const value = (live ?? h.balancesUsd / sol) + h.unclaimedFeesUsd / sol;
     // What left the run includes HawkFi's cut of each claim (it isn't yours): take it off once.
     const gross = value + r.leftSol + r.leftTokens * r.tokenPriceSol - r.freshSol;
@@ -3500,6 +3512,8 @@ interface TpRow {
   /** The position's value in SOL at the pool's price, from its on-chain bins, and when it was read. */
   valueSol?: number;
   valueAt?: number;
+  /** The positions that value covers (positionSet). */
+  valueFor?: string;
   note?: string;
   solUsd: number;
   /** Detected shape from the on-chain shares, e.g. "Curve-like (…), 62% SOL / 38% token, 69 bins". */

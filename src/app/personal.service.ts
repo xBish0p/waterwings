@@ -4,7 +4,7 @@ import { PRIORITY_HELD, RateGate } from './rate-gate';
 import { SettingsService } from './settings.service';
 import { SolanaService } from './solana.service';
 import { TrackedWallet } from './models';
-import { ClosedPosition, DammClosed, DammSummary, PositionEvent, REBALANCE_GAP_S, RunAccount, RunPath, dammNet, runAccount, runPath, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
+import { ClosedPosition, DammClosed, DammSummary, PositionEvent, REBALANCE_GAP_S, RunAccount, RunPath, dammNet, runAccount, runPath, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, positionSet, realisedRun, summary } from './personal';
 
 const D = 'https://dlmm.datapi.meteora.ag';
 /** Meteora DAMM v2: closed positions per wallet, for the wallet's fee totals only. */
@@ -163,7 +163,7 @@ export class PersonalService {
   private readonly heldSig = new Map<string, string>();
 
   /** Each held HawkFi run's own money (fresh capital, what left, claims), from its positions' events. */
-  readonly runs = signal<Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number }>>(PersonalService.loadRuns());
+  readonly runs = signal<Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string }>>(PersonalService.loadRuns());
   /** The open positions' latest events, and runs whose last read was mid-rebalance (not used). */
   private readonly openEvents = new Map<string, PositionEvent[]>();
   readonly unsettled = new Set<string>();
@@ -211,7 +211,7 @@ export class PersonalService {
       return;
     }
     this.unsettled.delete(`${w.address}:${pool}`);
-    this.runs.update((m) => new Map(m).set(`${w.address}:${pool}`, { ...acct, tokenPriceSol: last ? last.xUsd / solUsd / last.x : 0, positions: run.length, at: Date.now() }));
+    this.runs.update((m) => new Map(m).set(`${w.address}:${pool}`, { ...acct, tokenPriceSol: last ? last.xUsd / solUsd / last.x : 0, positions: run.length, at: Date.now(), open: positionSet(openAddrs) }));
     this.saveRuns();
   }
 
@@ -417,9 +417,9 @@ export class PersonalService {
       localStorage.setItem('lp-close-advisor-run-accounts', JSON.stringify([...this.runs()]));
     } catch {}
   }
-  private static loadRuns(): Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number }> {
+  private static loadRuns(): Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string }> {
     try {
-      const m = new Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number }>(JSON.parse(localStorage.getItem('lp-close-advisor-run-accounts') ?? '[]'));
+      const m = new Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string }>(JSON.parse(localStorage.getItem('lp-close-advisor-run-accounts') ?? '[]'));
       // Older than a day: a different run by now.
       for (const [k, v] of m) if (Date.now() - v.at > 86_400_000) m.delete(k);
       return m;
