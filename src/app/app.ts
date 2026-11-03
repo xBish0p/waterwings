@@ -347,6 +347,11 @@ export class App {
     }
     const fd = this.liveDrop().get(this.rowId(a));
     if (fd) chips.push({ tone: fd.level === 'close' ? 'close' : 'watch', text: `${fd.level === 'close' ? 'Fast drop' : fd.level === 'close-soon' ? 'Dropping' : 'Slow drop'} −${fd.dropPct.toFixed(0)}% / ${fd.minutes}m`, title: `${fd.text}. Speed of the drop against your range width (shown and alerted; not part of the verdict yet).` });
+    // HawkFi runs past an hour whose pool volume fell under 1/3 of entry ended at a median −17% (vs about 0%).
+    const ve = this.volVsEntry(a);
+    if (a.holding.wallet.hawkfi && ve && ve.ratio < 1 / 3 && this.heldMin(a) >= 60) {
+      chips.push({ tone: 'watch', text: `Vol ${Math.round(ve.ratio * 100)}% of entry`, title: `Pool volume, last 15 min: ${Math.round(ve.ratio * 100)}% of the 15 min before you opened. Of your HawkFi runs still open after an hour, those whose volume had fallen under a third of entry ended at a median −17%, against about 0% for the rest (115 runs; shown only, not in the verdict).` });
+    }
     const pct = this.heldPct(a);
     for (const pl of this.personalLines(a)) {
       const text = pl.badge === 'Your time stop' ? `Time stop ${this.hoursText(this.heldMin(a) / 60)}` : `${pl.badge} ${pct !== undefined ? pct.toFixed(1) + '%' : ''}`.trim();
