@@ -18,14 +18,15 @@ Each step is built in a worktree, tested (`ng test`, `test:server`, build) and c
 
 TTL caches with in-flight dedupe, so every feature asks one place instead of calling the API itself.
 
-- [ ] 1.1 Positions in a pool (Meteora `/positions/{pool}/pnl`): one read per pool and owner, shared by
+- [x] 1.1 Positions in a pool (Meteora `/positions/{pool}/pnl`): one read per pool and owner, shared by
       the card split, the HawkFi run reader and the closed-history refresh (today: 3 callers).
-- [ ] 1.2 Position events (Meteora `/positions/{pos}/historical`): one cache for open time, last
+- [x] 1.2 Position events (Meteora `/positions/{pos}/historical`): one cache for open time, last
       rebalance and the HawkFi run's deposits (today: 2 callers).
-- [ ] 1.3 HawkFi run start from the pool's positions list (cards.ts runChains) instead of the RPC
+- [x] 1.3 HawkFi run start from the pool's positions list (cards.ts runChains) instead of the RPC
       walk-back on every refresh; the walk-back only when the list can't be read.
-- [ ] 1.4 Meteora 5-minute bars per pool: one cache for volume vs entry, re-range scoring, journal
-      scoring and the candles service (today: 5 callers).
+- [x] 1.4 Meteora candles: every read goes through one cache (candles.service meteoraOhlcv, windows
+      snapped to 30 s, in flight shared; windows that ended over 10 minutes ago kept an hour). Most
+      of these callers read past windows (scoring, replays), so the saving is retries, not volume.
 - [ ] 1.5 GeckoTerminal candles per pool and timeframe shared by the candles, horizon and journal
       services (today: 3 caches).
 

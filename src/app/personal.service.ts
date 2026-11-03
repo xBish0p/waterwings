@@ -1,8 +1,9 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { getJson } from './http';
-import { PRIORITY_HELD, RateGate } from './rate-gate';
+import { RateGate } from './rate-gate';
 import { SettingsService } from './settings.service';
 import { SolanaService } from './solana.service';
+import { MeteoraService } from './meteora.service';
 import { TrackedWallet } from './models';
 import { poolPosition, runChains } from './cards';
 import { ClosedPosition, DammClosed, DammSummary, PositionEvent, REBALANCE_GAP_S, RunAccount, RunPath, dammNet, runAccount, runPath, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
@@ -70,6 +71,7 @@ const num = (v: unknown) => {
 export class PersonalService {
   private readonly settings = inject(SettingsService);
   private readonly solana = inject(SolanaService);
+  private readonly meteora = inject(MeteoraService);
   /** Per wallet entry (its address): state for the Settings row. */
   readonly state = signal<Map<string, WalletHistory>>(new Map());
   /** Every learning wallet's holdings together, and pool creation times, for "your record" lines. */
@@ -177,7 +179,8 @@ export class PersonalService {
    * position's address.
    */
   private async refreshRun(w: TrackedWallet, owner: string, pool: string): Promise<void> {
-    const r = await this.get<any>(`${D}/positions/${pool}/pnl?user=${owner}&page=1&page_size=100`, PRIORITY_HELD);
+    // Shared with the card split (MeteoraService): one read per pool per refresh.
+    const r = await this.meteora.poolPnl(pool, owner);
     const solUsd = num(r.solPrice);
     const raw = new Map<string, any>((r.positions ?? []).map((p: any) => [String(p.positionAddress), p]));
     const chains = runChains([...raw.values()].map(poolPosition));
@@ -190,7 +193,7 @@ export class PersonalService {
         const closed = !!raw.get(addr)?.isClosed;
         let evs = closed ? this.closedEvents.get(addr) : undefined;
         if (!evs) {
-          const h = await this.get<any>(`${D}/positions/${addr}/historical?order_direction=asc`, PRIORITY_HELD);
+          const h = await this.meteora.history(addr);
           evs = (h.events ?? []).map((e: any) => ({ type: String(e.eventType), t: num(e.blockTime), x: num(e.amountX), y: num(e.amountY), xUsd: num(e.amountXUsd), yUsd: num(e.amountYUsd) }));
           if (closed) this.closedEvents.set(addr, evs!);
         }
@@ -221,7 +224,7 @@ export class PersonalService {
   private async poolPositions(owner: string, pool: string, pair: string): Promise<ClosedPosition[]> {
     const fresh: ClosedPosition[] = [];
     for (let page = 1; page <= 20; page++) {
-      const r = await this.get<any>(`${D}/positions/${pool}/pnl?user=${owner}&page=${page}&page_size=100`);
+      const r = page === 1 ? await this.meteora.poolPnl(pool, owner) : await this.get<any>(`${D}/positions/${pool}/pnl?user=${owner}&page=${page}&page_size=100`);
       for (const x of r.positions ?? []) {
         if (!x.isClosed || !x.closedAt || !x.createdAt) continue;
         fresh.push({ pool, pair, created: num(x.createdAt), closed: num(x.closedAt), depositSol: num(x.allTimeDeposits?.total?.sol), withdrawSol: num(x.allTimeWithdrawals?.total?.sol), feesSol: num(x.allTimeFees?.total?.sol), feesUsd: num(x.allTimeFees?.total?.usd) });

@@ -25,7 +25,7 @@ import { Tier, tierOf } from './tier';
 import { AlertRow, AlertSource, addAlert, repeatsReason, sortAlerts, withoutFirstSeen } from './alerts';
 import { AlertKind, HorizonRead, LiveCall, alertFor, horizonCall, liveCall, livePaceRatio, trendText, volumeTrend } from './monitor';
 import { Assessment, PoolHolding, Thresholds, TokenRisk, TrackedWallet, VolumePace, Verdict } from './models';
-import { CandlesService, LongHistory } from './candles.service';
+import { CandlesService, LongHistory, meteoraOhlcv } from './candles.service';
 import { RefLevel } from './fib';
 import { MeteoraService } from './meteora.service';
 import { SettingsService, isSolanaAddress, parseAddresses } from './settings.service';
@@ -243,7 +243,7 @@ export class App {
       if (e.result || now - e.t < 4 * 3600_000) continue;
       try {
         const t0 = Math.floor(e.t / 1000);
-        const res = await getJson<any>(`https://dlmm.datapi.meteora.ag/pools/${e.pool}/ohlcv?timeframe=5m&start_time=${t0 - 300}&end_time=${t0 + 4 * 3600 + 300}`);
+        const res = await meteoraOhlcv(e.pool, '5m', t0 - 300, t0 + 4 * 3600 + 300);
         const candles = (res.data ?? []).map((c: any) => ({ t: Number(c.timestamp), close: Number(c.close), volume: Number(c.volume) || 0 }));
         const net = (s: ShapeName) => replayShape(s, e, candles);
         const cur = net(e.current);
@@ -2521,7 +2521,7 @@ export class App {
       const sixH = t0 + 6 * 3600;
       try {
         const get = async (tf: string, from: number, to: number) =>
-          ((await getJson<any>(`https://dlmm.datapi.meteora.ag/pools/${p.pool}/ohlcv?timeframe=${tf}&start_time=${from}&end_time=${to}`)).data ?? []).map((c: any) => ({
+          ((await meteoraOhlcv(p.pool, tf, from, to)).data ?? []).map((c: any) => ({
             t: Number(c.timestamp), close: Number(c.close), high: Number(c.high), low: Number(c.low), volume: Number(c.volume) || 0,
           }));
         const early = await get('5m', t0 - 300, Math.min(end, sixH));
@@ -3227,7 +3227,7 @@ export class App {
       const t1 = Math.floor(now / 1000);
       try {
         const bars = async (from: number, to: number): Promise<Bar[]> =>
-          ((await getJson<any>(`https://dlmm.datapi.meteora.ag/pools/${h.poolAddress}/ohlcv?timeframe=5m&start_time=${from}&end_time=${to}`)).data ?? []).map((c: any) => [Number(c.timestamp ?? c.time ?? c.t), Number(c.volume ?? c.v ?? 0)] as Bar);
+          ((await meteoraOhlcv(h.poolAddress, '5m', from, to)).data ?? []).map((c: any) => [Number(c.timestamp ?? c.time ?? c.t), Number(c.volume ?? c.v ?? 0)] as Bar);
         const entry = sameRun ? prev.entry : volumePerMin(await bars(s0 - 1200, s0 + 60), s0);
         const nowVol = volumePerMin(await bars(t1 - 1200, t1), t1);
         next.set(id, { since, entry, now: nowVol, at: now });
@@ -3266,6 +3266,21 @@ export class App {
       let pos = h.positions[0];
       let opened = (await this.meteora.positionOpened(pos)).openedAt;
       let start = opened;
+      // The run's earlier positions from the pool's position list (one Meteora read, shared with the
+      // card split and the run reader). Only when the chain runs off the end of that list (100 newest
+      // positions) is the rest walked back through the RPC.
+      const ps = await this.meteora.poolPositions(h.poolAddress, owner).catch(() => undefined);
+      const chain = ps && runChains(ps).get(pos);
+      if (chain) {
+        const oldest = chain.at(-1)!;
+        start = Math.min(start ?? Infinity, oldest.created * 1000);
+        const offEnd = ps.length >= 100 && oldest.created <= Math.min(...ps.map((p) => p.created));
+        if (!offEnd) opened = undefined;
+        else {
+          pos = oldest.address;
+          opened = oldest.created * 1000;
+        }
+      }
       for (let step = 0; step < 40 && opened; step++) {
         const prev = await this.solana.previousPosition(owner, h.poolAddress, pos, opened, async (a) => (await this.meteora.positionOpened(a)).pool);
         // undefined: the lookup failed (tried again next refresh); null: no earlier position.

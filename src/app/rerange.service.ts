@@ -1,3 +1,4 @@
+import { meteoraOhlcv } from './candles.service';
 import { Injectable, computed, signal } from '@angular/core';
 import { getJson, postJson } from './http';
 import { netResult } from './learn';
@@ -65,7 +66,7 @@ export class RerangeService {
           fetches++;
           const t0 = Math.floor(e.t / 1000);
           try {
-            const res = await getJson<any>(`https://dlmm.datapi.meteora.ag/pools/${e.pool}/ohlcv?timeframe=5m&start_time=${t0 - 300}&end_time=${t0 + h * 60 + 60}`);
+            const res = await meteoraOhlcv(e.pool, '5m', t0 - 300, t0 + h * 60 + 60);
             const candles = ((res.data ?? []) as any[])
               .map((c) => ({ t: Number(c.timestamp), close: Number(c.close), volume: Number(c.volume) || 0 }))
               .filter((c) => c.t >= t0 - 300 && c.t <= t0 + h * 60)

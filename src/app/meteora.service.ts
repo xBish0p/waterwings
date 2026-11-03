@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { SettingsService } from './settings.service';
 import { PoolHolding, PoolStats, TrackedWallet, WINDOW_MINUTES, Window } from './models';
 import { getJson } from './http';
+import { recordCall } from './usage';
 import { PoolSummary } from './poolcheck';
 import { PoolPosition, poolPosition } from './cards';
 
@@ -51,26 +52,43 @@ export class MeteoraService {
     return holdings;
   }
 
-  private readonly poolPositionsCache = new Map<string, { at: number; value: Promise<PoolPosition[]> }>();
-  /** Your positions in one pool, open and closed (newest 100), for splitting it into cards; kept a minute. */
-  poolPositions(pool: string, owner: string): Promise<PoolPosition[]> {
+  private readonly poolPnlCache = new Map<string, { at: number; value: Promise<any> }>();
+  /**
+   * Your positions in one pool, open and closed (newest 100), as Meteora sends them: one read shared by
+   * the card split, the HawkFi run reader and the closed-history refresh (in flight or under a minute
+   * old). `maxAgeMs` asks for a newer one (e.g. just after a rebalance).
+   */
+  poolPnl(pool: string, owner: string, maxAgeMs = 60_000): Promise<any> {
     const key = `${owner}:${pool}`;
-    const hit = this.poolPositionsCache.get(key);
-    if (hit && Date.now() - hit.at < 60_000) return hit.value;
-    const value = getJson<any>(`${DLMM}/positions/${pool}/pnl?user=${owner}&page=1&page_size=100`).then((r) => (r.positions ?? []).map(poolPosition));
-    this.poolPositionsCache.set(key, { at: Date.now(), value });
-    value.catch(() => this.poolPositionsCache.delete(key));
+    const hit = this.poolPnlCache.get(key);
+    if (hit && Date.now() - hit.at < maxAgeMs) {
+      recordCall(`${DLMM}/positions/${pool}/pnl`, 'cached');
+      return hit.value;
+    }
+    const value = getJson<any>(`${DLMM}/positions/${pool}/pnl?user=${owner}&page=1&page_size=100`);
+    this.poolPnlCache.set(key, { at: Date.now(), value });
+    value.catch(() => this.poolPnlCache.delete(key));
     return value;
+  }
+  /** The same list, as cards.ts reads it. */
+  poolPositions(pool: string, owner: string): Promise<PoolPosition[]> {
+    return this.poolPnl(pool, owner).then((r) => (r.positions ?? []).map(poolPosition));
   }
 
   private readonly openedCache = new Map<string, Promise<{ openedAt?: number; pool?: string }>>();
   private readonly historyCache = new Map<string, { at: number; value: Promise<any> }>();
 
-  /** A position's event history, shared by the open time and last-change lookups; kept a minute. */
-  private history(position: string): Promise<any> {
+  /**
+   * A position's event history (oldest first), shared by the open time, the last change and the HawkFi
+   * run's deposits; kept a minute (in flight counts).
+   */
+  history(position: string): Promise<any> {
     const hit = this.historyCache.get(position);
-    if (hit && Date.now() - hit.at < 60_000) return hit.value;
-    const value = getJson<any>(`${DLMM}/positions/${position}/historical`);
+    if (hit && Date.now() - hit.at < 60_000) {
+      recordCall(`${DLMM}/positions/${position}/historical`, 'cached');
+      return hit.value;
+    }
+    const value = getJson<any>(`${DLMM}/positions/${position}/historical?order_direction=asc`);
     this.historyCache.set(position, { at: Date.now(), value });
     value.catch(() => this.historyCache.delete(position));
     return value;

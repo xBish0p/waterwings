@@ -1,3 +1,4 @@
+import { meteoraOhlcv } from './candles.service';
 import { geckoJson } from './gecko';
 import { Injectable, computed, signal } from '@angular/core';
 import { Assessment } from './models';
@@ -137,7 +138,7 @@ const browser: Store = {
  */
 async function outcomeCandles(pool: string, from: number, to: number, tf: '5m' | '30m' = '5m'): Promise<CandleLite[]> {
   try {
-    const res = await getJson<any>(`https://dlmm.datapi.meteora.ag/pools/${pool}/ohlcv?timeframe=${tf}&start_time=${from}&end_time=${to + 60}`);
+    const res = await meteoraOhlcv(pool, tf, from, to + 60);
     const list: CandleLite[] = (res.data ?? []).map((c: any) => ({ t: Number(c.timestamp), low: Number(c.low), close: Number(c.close), volume: Number(c.volume) || 0 }));
     if (list.length) return list;
   } catch {

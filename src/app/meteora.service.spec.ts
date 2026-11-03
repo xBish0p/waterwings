@@ -26,6 +26,17 @@ describe('MeteoraService batching', () => {
     svc = TestBed.inject(MeteoraService);
   });
 
+  it('shares one positions-list read per pool and one events read per position between callers', async () => {
+    const list = await Promise.all([svc.poolPnl('P', 'O'), svc.poolPositions('P', 'O'), svc.poolPnl('P', 'O')]);
+    expect(list.length).toBe(3);
+    expect(calls.filter((u) => u.includes('/pnl?')).length).toBe(1);
+    await Promise.all([svc.history('X'), svc.positionOpened('X'), svc.lastLiquidityChange('X')]);
+    expect(calls.filter((u) => u.includes('/positions/X/historical')).length).toBe(1);
+    // A newer read when asked for one.
+    await svc.poolPnl('P', 'O', 0);
+    expect(calls.filter((u) => u.includes('/pnl?')).length).toBe(2);
+  });
+
   it('asks for pools requested together in one call, and the missing one on its own', async () => {
     const [a, b, c] = await Promise.all([svc.pool('A'), svc.pool('B'), svc.pool('C')]);
     expect([a.tvl, b.tvl, c.tvl]).toEqual([1, 2, 3]);

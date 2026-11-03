@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { VolumePace } from './models';
 import { getJson } from './http';
+import { recordCall } from './usage';
 import { geckoJson } from './gecko';
 import { PRIORITY_REST } from './rate-gate';
 import { ESTABLISHED_WINDOWS, TierWindows } from './tier';
@@ -73,7 +74,7 @@ export class CandlesService {
     const meteoraPool = async (): Promise<LongHistory | undefined> => {
       if (!pool) return undefined;
       const now = Math.floor(Date.now() / 1000);
-      const res = await getJson<any>(`https://dlmm.datapi.meteora.ag/pools/${pool}/ohlcv?timeframe=1h&start_time=${now - 2 * 86400}&end_time=${now}`);
+      const res = await meteoraOhlcv(pool, '1h', now - 2 * 86400, now);
       const hourly = (res.data ?? [])
         .map((c: any) => ({ t: Number(c.timestamp), high: Number(c.high), low: Number(c.low), close: Number(c.close) }))
         .filter((c: { high: number; low: number; close: number }) => c.high > 0 && c.low > 0 && c.close > 0);
@@ -209,8 +210,8 @@ async function geckoTerminal(pool: string, priority: number): Promise<Series> {
   };
 }
 
-/** Meteora candle answers, shared for 30 seconds (in flight too). */
-const meteoraCache = new Map<string, { at: number; value: Promise<any> }>();
+/** Meteora candle answers, shared for 30 seconds (in flight too); past windows for an hour. Every Meteora candle read goes through here. */
+const meteoraCache = new Map<string, { at: number; ttl: number; value: Promise<any> }>();
 
 /**
  * Meteora OHLCV for a pool. The window is snapped to 30 seconds so the 15-second live refresh, the
@@ -221,11 +222,16 @@ export function meteoraOhlcv(pool: string, tf: string, from: number, to: number)
   const snap = (s: number) => Math.floor(s / 30) * 30;
   const url = `https://dlmm.datapi.meteora.ag/pools/${pool}/ohlcv?timeframe=${tf}&start_time=${snap(from)}&end_time=${snap(to)}`;
   const now = Date.now();
+  // A window that ended more than 10 minutes ago won't change: kept an hour (scoring and replays retry).
+  const ttl = (end: number) => (end < now / 1000 - 600 ? 3_600_000 : 30_000);
   const hit = meteoraCache.get(url);
-  if (hit && now - hit.at < 30_000) return hit.value;
-  for (const [k, v] of meteoraCache) if (now - v.at >= 30_000) meteoraCache.delete(k);
+  if (hit && now - hit.at < ttl(to)) {
+    recordCall(url, 'cached');
+    return hit.value;
+  }
+  for (const [k, v] of meteoraCache) if (now - v.at >= v.ttl) meteoraCache.delete(k);
   const value = getJson<any>(url);
-  meteoraCache.set(url, { at: now, value });
+  meteoraCache.set(url, { at: now, ttl: ttl(to), value });
   value.catch(() => meteoraCache.delete(url));
   return value;
 }
