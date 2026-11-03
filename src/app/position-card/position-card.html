@@ -1,0 +1,478 @@
+@let a = assessment();
+@let h = a.holding;
+@let row = tpByRow().get(rowId(a));
+@let m = momentum(a.pool, a.pace);
+@let open = expanded().has(rowId(a));
+@let alarm = alarmFor(rowId(a));
+<!-- A Close alarm rings the card (pulsing unless reduced motion) until acknowledged. -->
+<article hlmCard [id]="'card-' + cardDomId(rowId(a))" class="@container/card relative gap-0 overflow-hidden border-l-4 py-0" [class.col-span-full]="open" [class.border-l-close]="a.verdict === 'Close'" [class.border-l-watch]="a.verdict === 'Watch'" [class.border-l-hold]="a.verdict === 'Hold'">
+  @if (alarm) {
+    <!-- The ring pulses on its own, so the card's text stays steady. -->
+    <span class="pointer-events-none absolute inset-0 z-20 rounded-[inherit] ring-2 ring-inset ring-destructive motion-safe:animate-pulse" aria-hidden="true"></span>
+    <div class="flex flex-wrap items-center gap-2 border-b border-destructive/40 bg-close-bg px-5 py-2 text-sm text-close" role="alert">
+      <span class="font-semibold">CLOSE alarm</span>
+      <span class="min-w-0 flex-1 basis-32 truncate text-xs" [title]="alarm.reason">{{ alarm.reason }}</span>
+      <span class="flex shrink-0 gap-1.5">
+        <button hlmBtn variant="destructive" size="xs" type="button" (click)="acknowledge(rowId(a))">Acknowledge</button>
+        <button hlmBtn variant="outline" size="xs" type="button" (click)="snoozeAlarm(rowId(a))" title="Snooze 10 minutes">Snooze 10m</button>
+      </span>
+    </div>
+  }
+  <!-- Links out sit over the header, outside its toggle button, so a click opens the site, not the card. -->
+  @let pl = poolLink(h.poolAddress, h.wallet.hawkfi);
+  <!-- The links sit in the header area (below a Close alarm strip, never over it). -->
+  <div class="relative flex flex-1 flex-col">
+  <span class="absolute top-3 right-3 z-10 flex items-center gap-0.5">
+    <a hlmBtn variant="ghost" size="icon-xs" [href]="pl.url" target="_blank" rel="noopener noreferrer" [title]="'Open on ' + pl.site" [attr.aria-label]="'Open ' + h.tokenX + '-' + h.tokenY + ' on ' + pl.site"><img [src]="pl.icon" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">{{ pl.site === 'HawkFi' ? 'HF' : 'M' }}</span></a>
+    @if (tokenMint(h); as m) {
+      <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(m)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + h.tokenX + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">G</span></a>
+    }
+    <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="toggle(rowId(a))" [attr.aria-expanded]="open" [attr.aria-label]="(open ? 'Close ' : 'Open ') + h.tokenX + '-' + h.tokenY" [title]="open ? 'Close the card' : 'Open the card'"><svg aria-hidden="true" class="size-3.5 transition-transform" [class.rotate-180]="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg></button>
+  </span>
+  <button type="button" class="flex w-full flex-1 cursor-pointer flex-col gap-4 px-5 pt-5 pb-4 text-left" (click)="toggle(rowId(a))" [attr.aria-expanded]="open">
+    <ng-container [ngTemplateOutlet]="cardHeader" [ngTemplateOutletContext]="{ $implicit: a, open }" />
+
+    <!-- The face: what to do (reason, live volume, flags), the range, then five numbers. -->
+    @let lvRow = liveByRow().get(rowId(a));
+    @let dup = !!lvRow && a.verdict !== 'Hold' && cardReason(a) === lvRow.reason;
+    <ng-container [ngTemplateOutlet]="cardReasonView" [ngTemplateOutletContext]="{ $implicit: a, lv: dup ? lvRow : undefined }" />
+    @if (dup) {
+    } @else if (lvRow; as lv) {
+      <span class="flex h-5 items-center gap-2 text-sm" [title]="lv.reason">
+        <span hlmBadge [variant]="verdictBadge(lv.level)">{{ lv.level }}</span>
+        <span class="min-w-0 flex-1 truncate">{{ lv.reason }}</span>
+        <span class="shrink-0 whitespace-nowrap text-xs text-muted-foreground">live · {{ secondsAgo(lv.at) }}s</span>
+      </span>
+    } @else {
+      <span class="flex h-5 items-center gap-2 text-xs text-muted-foreground"><hlm-spinner aria-label="Reading live volume" />live volume</span>
+    }
+    <ng-container [ngTemplateOutlet]="cardFlags" [ngTemplateOutletContext]="{ $implicit: a }" />
+
+    <span class="flex flex-col gap-1.5">
+      <ng-container [ngTemplateOutlet]="rangeView" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+    </span>
+
+    <!-- Value, TP, Volume, Shape. No SL here: the stop is set up in the Pool check (your stop, Settings → Exit). -->
+    <span class="grid grid-cols-2 gap-x-4 gap-y-3 @[440px]/card:grid-cols-4">
+      <ng-container [ngTemplateOutlet]="statValue" [ngTemplateOutletContext]="{ $implicit: a }" />
+      <ng-container [ngTemplateOutlet]="statTp" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+      <ng-container [ngTemplateOutlet]="statVolume" [ngTemplateOutletContext]="{ $implicit: a, m }" />
+      <ng-container [ngTemplateOutlet]="statShape" [ngTemplateOutletContext]="{ $implicit: a, row }" />
+    </span>
+  </button>
+  </div>
+
+  @if (expanded().has(rowId(a))) {
+    <!-- Opened: everything, in two columns where there's room (Position, Pool | Signals, Why, details). -->
+    <div class="grid gap-4 border-t px-4 py-4 text-sm @[640px]/card:grid-cols-2">
+      <!-- Re-range or wait (out-of-range positions): both options on the same simulated paths. -->
+      @if (row?.rerange; as rr) {
+        @let rec = rerange.record();
+        @let firm = firmAllowed(rec);
+        <div class="col-span-full flex flex-col gap-2 rounded-lg border border-dashed p-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Re-range or wait</h3>
+            @if (!firm) { <span hlmBadge variant="watch">Experimental, no firm call yet</span> }
+            <span class="text-xs text-muted-foreground">Price is {{ rr.res.side === 'below' ? 'below' : 'above' }} your range: {{ rr.res.reenterPct >= 0 ? '+' : '' }}{{ rr.res.reenterPct | number: '1.0-0' }}% to get back in.</span>
+          </div>
+          <table class="w-full text-left font-mono text-xs">
+            <thead class="text-muted-foreground">
+              <tr><th class="py-1 font-medium">Over</th><th class="font-medium">Stay: back in range · net</th><th class="font-medium">Move: fees · net</th><th class="font-medium">Move − stay</th><th class="font-medium">Recovery given up</th>@if (firm) { <th class="font-medium">Call</th> }</tr>
+            </thead>
+            <tbody>
+              @for (x of rr.res.at; track x.horizonMin; let k = $index) {
+                <tr class="border-t">
+                  <td class="py-1">{{ mins(x.horizonMin) }}</td>
+                  <td>{{ x.stay.pReenter * 100 | number: '1.0-0' }}% · <span [class.text-hold]="x.stay.netSol > 0" [class.text-close]="x.stay.netSol < 0">{{ sol(x.stay.netSol) }}</span></td>
+                  <td>{{ sol(x.move.feesSol) }} · <span [class.text-hold]="x.move.netSol > 0" [class.text-close]="x.move.netSol < 0">{{ sol(x.move.netSol) }}</span></td>
+                  <td>{{ x.diffSol >= 0 ? '+' : '' }}{{ sol(x.diffSol) }} · move ahead on {{ x.pMoveWins * 100 | number: '1.0-0' }}%</td>
+                  <td>{{ sol(x.recoveryGivenUpSol) }}</td>
+                  @if (firm) { <td><span hlmBadge [variant]="rr.calls[k].call === 'Move' ? 'hold' : rr.calls[k].call === 'Stay' ? 'watch' : 'outline'">{{ rr.calls[k].call }}</span></td> }
+                </tr>
+              }
+            </tbody>
+          </table>
+          @if (!firm) {
+            @let last = rr.res.at[rr.res.at.length - 1];
+            <p class="text-xs">At {{ mins(last.horizonMin) }} the numbers lean <b>{{ last.diffSol > 0 ? 'Move' : 'Stay' }}</b> by {{ sol(last.diffSol < 0 ? -last.diffSol : last.diffSol) }} ({{ rr.calls[rr.calls.length - 1].call === 'Too close to call' ? 'too close to call at the ' + settings.thresholds().rerangeMarginPct + '% margin' : 'past the ' + settings.thresholds().rerangeMarginPct + '% margin' }}). Not a call: the model hasn't earned one yet.</p>
+          }
+          <p class="text-xs text-muted-foreground">
+            Inputs: {{ rr.res.reenterPct >= 0 ? '+' : '' }}{{ rr.res.reenterPct | number: '1.0-0' }}% to re-enter · moved range ≈ {{ sol(rr.res.moveFeesPerHourSol) }}/h in fees at today's volume@if (rr.pacePct !== undefined) { · volume pace {{ rr.pacePct | number: '1.0-0' }}% } · value {{ sol(rr.res.valueSol) }}.
+          </p>
+          <p class="text-xs text-muted-foreground">
+            Limits: price is a random walk from recent volatility and trend; fees use today's volume and your share of each bin; the move is swapless (what you hold, same shape, next to the price, {{ row?.follows ? '0.1% HawkFi re-range cost' : settings.thresholds().shapeSwitchCostPct + '% close + reopen cost' }}) and neither option follows price afterwards@if (row?.follows) {; HawkFi's own move may place bins differently or keep re-centring}.
+          </p>
+          <p class="text-xs text-muted-foreground">
+            Track record: live {{ rec.right }} of {{ rec.scored }} leans right at 4h over {{ rec.positions }} positions@if (rec.scored < 30 || rec.positions < 10) { (small sample: firm calls need 30 over 10+ positions, right 60%+) }@if (!rerange.available()) { · not logging: restart the app so the journal server can save these }.
+            Backtest on your journal: the lean was right {{ rerangeBacktest.lean4h }} of {{ rerangeBacktest.cases }} at 4h over {{ rerangeBacktest.positions }} positions (one is {{ rerangeBacktest.biggest }} of them), while moving really did better in {{ rerangeBacktest.moveBetter4h }}: no better than a coin flip yet.
+          </p>
+        </div>
+      }
+      <div class="col-span-full flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <button hlmBtn size="sm" [variant]="waitingRows().has(rowId(a)) ? 'secondary' : 'outline'" type="button" (click)="toggleWaiting(rowId(a))" [attr.aria-pressed]="waitingRows().has(rowId(a))">Waiting for recovery</button>
+        <span>Judges this position on hourly candles and only alerts on crash events (fast drop, sell-offs, serious risk, Close checks).</span>
+      </div>
+
+      <h3 class="col-span-full -mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Position</h3>
+      @if (tpByRow().get(rowId(a)); as row) {
+        <div class="col-span-full grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+          <div class="flex flex-col gap-1 rounded-md bg-muted/50 p-3">
+            <span class="text-xs uppercase tracking-wider text-muted-foreground">TP · next {{ settings.thresholds().tpWindowMin }}m</span>
+            @if (row.tp; as pt) {
+              @if (h.pnlReliable) {
+                <span class="font-mono text-lg">{{ ((h.pnlUsd + pt.tpGainSol * row.solUsd) / h.totalDepositUsd) * 100 | number: '1.1-1' }}% <span class="text-xs text-muted-foreground">total PnL</span></span>
+              } @else {
+                <span class="font-mono text-lg">+{{ pt.tpGainPct | number: '1.1-1' }}% <span class="text-xs text-muted-foreground">from now</span></span>
+              }
+              <span class="font-mono text-xs text-muted-foreground">+{{ sol(pt.tpGainSol) }} · {{ usd(pt.tpGainSol * row.solUsd) }} · cautious +{{ pt.medianGainPct | number: '1.1-1' }}% · {{ pt.pReach * 100 | number: '1.0-0' }}% chance</span>
+            } @else {
+              <span class="text-muted-foreground">{{ row.note }}</span>
+            }
+          </div>
+          @if (row.shapeReport; as sr) {
+            <div class="flex flex-col gap-1 rounded-md bg-muted/50 p-3">
+              <span class="text-xs uppercase tracking-wider text-muted-foreground">Shape</span>
+              <span class="text-lg">{{ sr.current }}@if (sr.matchPct !== undefined) { <span class="text-xs text-muted-foreground"> {{ sr.matchPct | number: '1.0-0' }}% match</span> }</span>
+              <span class="text-xs" [class.text-hold]="sr.advice.switchTo" [class.text-muted-foreground]="!sr.advice.switchTo">{{ sr.advice.text }}</span>
+            </div>
+          }
+        </div>
+      }
+
+      <!-- Pool: its age, fee, MC and volume (from the old header line and stats). -->
+      <div class="flex flex-col gap-2">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Pool</h3>
+        @let pm = momentum(a.pool, a.pace);
+        <span class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          @if (poolAgeOf(a); as pa) { <span title="Time since Meteora created this pool">age <span class="font-mono text-foreground" [class.text-watch]="pa.isNew">{{ age(a.pool!.createdAt) }}@if (pa.isNew) { · new }</span></span> }
+          <span>{{ poolLabel(h.binStep, a.pool?.baseFeePct, a.pool?.dynamicFeePct) }}</span>
+          @if (mcapOf(a); as mc) { <span>MC <span class="font-mono text-foreground">{{ usdShort(mc) }}</span></span> }
+          <span title="Token volume across every DEX pool, last 5 minutes">token vol <span class="font-mono text-foreground" [class.text-hold]="a.tokenVolume?.interesting">@if (a.tokenVolume; as tv) { {{ usdShort(tv.perMin5m) }}/min } @else { – }</span></span>
+          @if (pm && pm.normal && pm.raw !== undefined) { <span>pace {{ pm.raw / pm.normal | number: '1.2-2' }}× normal</span> }
+          @if (a.outlook?.windows?.tier === 'established') { <span>established</span> }
+        </span>
+        <ng-container [ngTemplateOutlet]="spark" [ngTemplateOutletContext]="{ $implicit: a, tall: true }" />
+      </div>
+      <!-- Signals: trend, the latest alert, holders, and Smart LP info from alerts on this pool. -->
+      <div class="flex flex-col gap-2">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Signals</h3>
+        @if (heldSmart().get(h.poolAddress); as hs) { <span class="text-xs" title="From a Smart LP alert on this pool (no Pool check: you hold it)">🧠 {{ smartLine(hs.summary) }} · {{ age(hs.t) }} ago</span> }
+        <ng-container [ngTemplateOutlet]="cardStatus" [ngTemplateOutletContext]="{ $implicit: a }" />
+      </div>
+
+      <div class="col-span-full flex flex-col gap-1.5">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Why</h3>
+        <ul class="flex flex-col gap-1">
+          @for (r of a.reasons; track $index) {
+            <li class="flex gap-2">
+              <span class="mt-1.5 size-2 shrink-0 rounded-full" [class.bg-close]="r.level === 'Close'" [class.bg-watch]="r.level === 'Watch'" [class.bg-hold]="r.level === 'Hold'"></span>
+              <span><span class="text-xs uppercase tracking-wider text-muted-foreground">{{ r.criterion }}</span> {{ r.text }}</span>
+            </li>
+          } @empty {
+            <li class="text-muted-foreground">Nothing flagged.</li>
+          }
+        </ul>
+      </div>
+
+      <div class="col-span-full flex flex-col divide-y rounded-md border">
+        @if (tpByRow().get(rowId(a))?.shapeReport; as sr) {
+          <details class="group px-3 py-2">
+            <summary class="cursor-pointer select-none font-medium">Compare shapes</summary>
+            <div hlmTableContainer class="mt-2">
+              <table hlmTable>
+                <thead hlmTHead><tr hlmTr><th hlmTh>Shape</th>@for (sc of scenarios; track sc) { <th hlmTh class="text-right">{{ scenarioLabel[sc] }}</th> }<th hlmTh class="text-right">At SL</th></tr></thead>
+                <tbody hlmTBody>
+                  @for (r of sr.results; track r.shape) {
+                    <tr hlmTr [class.font-semibold]="r.shape === sr.advice.best">
+                      <td hlmTd>{{ r.shape }}@if (r.shape === sr.current) { <span class="text-muted-foreground"> (yours)</span> }</td>
+                      @for (sc of scenarios; track sc) {
+                        <td hlmTd class="text-right font-mono" [title]="'fees ' + (r.byScenario[sc].feesPct | number: '1.1-1') + '%, ' + (r.byScenario[sc].pProfit * 100 | number: '1.0-0') + '% chance of profit'">{{ r.byScenario[sc].netPct >= 0 ? '+' : '' }}{{ r.byScenario[sc].netPct | number: '1.1-1' }}%</td>
+                      }
+                      <td hlmTd class="text-right font-mono">@if (r.atSlPct !== undefined) { {{ r.atSlPct | number: '1.0-0' }}% } @else { – }</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="mt-2 text-xs text-muted-foreground">Net result (fees plus value change) over 4h, every shape on the same simulated price paths; hover for fees and chance of profit.@if (sr.follows) { HawkFi reshaping is approximated (re-centred every 5 bins, 0.1% each). }</p>
+          </details>
+        }
+        @if (a.outlook; as o) {
+          <details class="px-3 py-2">
+            <summary class="cursor-pointer select-none font-medium">Recovery outlook · <span [class.text-hold]="o.label === 'Likely'" [class.text-watch]="o.label === 'Uncertain'" [class.text-close]="o.label === 'Unlikely'">{{ o.label }} {{ o.score }}/100</span></summary>
+            <p class="mt-2 text-xs text-muted-foreground">
+              @if (o.learnedScore15 !== undefined) { 15m view {{ o.learnedScore15 }} · }
+              @if (o.learnedScore !== undefined) { Learned {{ o.learnedScore }} · hand-set {{ o.handScore }} } @else { Hand-set · learning {{ journal.scoredCount() }}/{{ minExamples }} }
+            </p>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              @for (s of o.signals; track s.name) {
+                <span hlmBadge [variant]="s.points > 0 ? 'secondary' : s.points < 0 ? 'destructive' : 'outline'" [title]="s.source">{{ s.name }} <span class="font-mono">{{ s.value }}</span></span>
+              }
+            </div>
+          </details>
+        }
+        @if (a.outlook?.refs; as rf) {
+          <details class="px-3 py-2">
+            <summary class="cursor-pointer select-none font-medium">Chart levels</summary>
+            <ul class="mt-2 flex flex-col gap-1 text-sm">
+              @if (rf.above; as up) { <li>Next resistance: {{ up.label }}, <span class="font-mono">+{{ (up.ratio - 1) * 100 | number: '1.0-0' }}%</span>@if (mcapOf(a); as mc) { at MC {{ usdShort(mc * up.ratio) }} }</li> }
+              @if (rf.below; as dn) { <li>Support: {{ dn.label }}, <span class="font-mono">{{ (dn.ratio - 1) * 100 | number: '1.0-0' }}%</span>@if (mcapOf(a); as mc) { at MC {{ usdShort(mc * dn.ratio) }} }</li> }
+              @if (rf.athRatio && mcapOf(a); as mc) { <li>ATH MC ≈ {{ usdShort(mcapOf(a)! * rf.athRatio) }}</li> }
+            </ul>
+            <p class="mt-1 text-xs text-muted-foreground">References only; the TP is the simulation.</p>
+          </details>
+        }
+        <details class="px-3 py-2">
+          <summary class="cursor-pointer select-none font-medium">Token risk and pool data</summary>
+          <div class="mt-2 flex flex-col gap-2">
+            @if (a.pace; as p) {
+              <p><span class="text-muted-foreground">Candles</span> {{ p.source }}. Recent {{ usd(p.recentPerMin) }}/min, baseline {{ usd(p.basePerMin) }}/min. Newest candle closed {{ p.staleSec }}s ago.</p>
+            }
+            @if (a.pool; as p) {
+              <p><span class="text-muted-foreground">Pool</span> TVL {{ usd(p.tvl) }}, 24h volume {{ usd(p.volume['24h']) }}, 30m volume {{ usd(p.volume['30m']) }}, 24h APR {{ p.apr | number: '1.0-1' }}%.</p>
+            }
+            @for (r of a.risks; track r.mint) {
+              <p>
+                <span class="font-medium">{{ r.symbol || short(r.mint) }}</span>
+                @if (r.rugScore !== undefined) { RugCheck {{ r.rugScore }}/100. }
+                @if (r.topHoldersPct !== undefined) { Top holders {{ r.topHoldersPct | number: '1.0-1' }}%. }
+                @if (r.insiderClusters !== undefined) { Insider clusters {{ r.insiderClusters }}. }
+                @if (r.bundlersPct !== undefined) { Bundlers {{ r.bundlersPct | number: '1.0-1' }}%. }
+                @if (r.snipersPct !== undefined) { Snipers {{ r.snipersPct | number: '1.0-1' }}%. }
+                @if (r.insidersPct !== undefined) { Insiders {{ r.insidersPct | number: '1.0-1' }}%. }
+                @if (r.devPct !== undefined) { Dev {{ r.devPct | number: '1.0-1' }}%. }
+                @if (r.stStatus; as ss) {
+                  @if (ss.state === 'ok' && ss.at) { <span class="text-muted-foreground">Solana Tracker {{ stAsOf(ss.at, clock()) }}.</span> }
+                  @else if (ss.state === 'paused' || ss.state === 'missing') { <span class="text-watch">Solana Tracker {{ ss.message }}.</span> }
+                }
+                @if (r.organicScore !== undefined) { Organic score {{ r.organicScore | number: '1.0-0' }}. }
+                @if (r.jupTrendRank !== undefined) { Jupiter trending #{{ r.jupTrendRank }} (1h). }
+                @if (r.gmgn; as g) {
+                  GMGN:
+                  @if (g.trendRank !== undefined) { trending #{{ g.trendRank }} (1h), }
+                  @if (g.smartWallets !== undefined) { smart money {{ g.smartWallets }}, }
+                  @if (g.kolWallets !== undefined) { KOLs {{ g.kolWallets }}, }
+                  @if (g.freshWalletPct !== undefined) { fresh wallets {{ g.freshWalletPct | number: '1.0-0' }}%, }
+                  @if (g.ratTraderPct !== undefined) { rat traders {{ g.ratTraderPct | number: '1.0-0' }}% of volume, }
+                  @if (g.bundlerTraderPct !== undefined) { bundlers {{ g.bundlerTraderPct | number: '1.0-0' }}% of volume, }
+                  @if (g.sniperWallets !== undefined) { snipers {{ g.sniperWallets }}, }
+                  @if (g.rugRatio !== undefined) { rug ratio {{ g.rugRatio | number: '1.2-2' }}. }
+                }
+                <span class="text-muted-foreground">Sources: {{ r.sources.join(', ') || 'none' }}.</span>
+                @for (e of r.errors; track e) { <span class="text-muted-foreground"> {{ e }}</span> }
+              </p>
+            }
+            <p class="flex items-center gap-2 text-xs text-muted-foreground">
+              <a [href]="meteoraUrl(h.poolAddress)" target="_blank" rel="noopener" title="Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a>
+              @if (tokenMint(h); as m) { <a [href]="gmgnUrl(m)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a> }
+              Unclaimed fees {{ usd(h.unclaimedFeesUsd) }} · Deposited {{ usd(h.totalDepositUsd) }}
+            </p>
+          </div>
+        </details>
+        @if (tpByRow().get(rowId(a)); as row) {
+          @if (row.tp; as pt) {
+            <details class="px-3 py-2">
+              <summary class="cursor-pointer select-none font-medium">How this is worked out</summary>
+              <p class="mt-2 text-muted-foreground">
+                TP: the {{ pt.percentile }}th percentile of each simulated path's best PnL in the next {{ pt.windowMin }} minutes, from recent 1m volatility, half the recent trend ({{ pt.driftPctPerMin >= 0 ? '+' : '' }}{{ pt.driftPctPerMin | number: '1.2-2' }}%/min), fees at today's volume while price is in your bins, and the value change as price crosses them.
+                @if (!h.pnlReliable) { Add it to HawkFi's current PnL to set the TP there. }
+                Shape read from the chain: {{ row.assumedSpot ? 'assumed Spot (' + row.assumedSpot + ')' : row.shape }}.
+                @if (row.follows) { Assumes HawkFi re-centres this shape on the price every 5 bins (about {{ pt.rebalances | number: '1.1-1' }} rebalances in {{ pt.windowMin }}m, 0.1% cost each): optimistic in a fast dump. }
+                Estimate only.
+              </p>
+            </details>
+          }
+        }
+      </div>
+    </div>
+  }
+</article>
+
+<!-- Position card pieces. -->
+<ng-template #cardHeader let-raw let-open="open">
+  @let a = asAssessment(raw);
+  @let h = a.holding;
+  <span class="flex items-start gap-3">
+    <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-0.5 h-6 px-2.5 text-sm font-semibold">{{ a.verdict }}</span>
+    <span class="min-w-0 flex-1">
+      <span class="block truncate pr-20 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}@if (h.cardNo; as no) { <span class="text-sm font-normal text-muted-foreground" [title]="'You hold ' + no.of + ' positions in this pool; each has its own card (#1 opened first).'">#{{ no.n }}</span> }</span>
+      <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { · in pool {{ age(h.runStart) }} } @else if (h.openedAt) { · age {{ age(h.openedAt) }} }@if (h.lastRebalance) { · rebalanced {{ age(h.lastRebalance) }} ago }@if (a.pace?.fromCacheAt; as fc) { <span class="text-watch" title="This refresh couldn't get candles (rate limited); showing the last good ones. Retrying."> · candles as of {{ age(fc) }} ago</span> }@if (a.risks[0]?.gmgnStatus?.state === 'missing') { <span class="text-watch" [title]="'GMGN missing: ' + (a.risks[0]!.gmgnStatus!.message ?? '') + ' Tried again on the next refresh.'"> · GMGN missing</span> }</span>
+    </span>
+  </span>
+</ng-template>
+<ng-template #statValue let-raw>
+  @let a = asAssessment(raw);
+  @let pn = cardPnl(a);
+  <!-- PnL now (SOL and %, fees in; HawkFi: the run on your own deposits), its low and peak, and the value. -->
+  <span class="flex flex-col" [title]="(pn?.title ?? '') + ' Value ' + usd(a.holding.balancesUsd) + '.'">
+    <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">PnL</span>
+    @if (pn) {
+      <span class="whitespace-nowrap font-mono text-base tabular-nums" [class.text-close]="pn.pct < 0" [class.text-hold]="pn.pct > 0">{{ pn.pct >= 0 ? '+' : '' }}{{ pn.pct | number: '1.1-1' }}%</span>
+      <span class="whitespace-nowrap font-mono text-xs" [class.text-close]="pn.sol < 0" [class.text-hold]="pn.sol > 0">{{ pn.sol >= 0 ? '+' : '' }}{{ pn.sol | number: '1.3-3' }} SOL</span>
+      @if (pn.peak !== undefined) { <span class="whitespace-nowrap font-mono text-[11px] text-muted-foreground" title="Lowest and highest so far, since the app saw this position">{{ (pn.low ?? 0) | number: '1.0-0' }}% → {{ pn.peak | number: '1.0-0' }}%</span> }
+    } @else {
+      <span class="font-mono text-base text-muted-foreground" [title]="a.holding.wallet.hawkfi ? 'The run isn’t read yet, or can’t be reconciled: see HawkFi' : 'No PnL from Meteora'">@if (a.holding.wallet.hawkfi) { see HawkFi } @else { – }</span>
+    }
+  </span>
+</ng-template>
+
+<!-- Loading slot: a spinner where the value goes and skeleton lines for the ones under it, so the
+     cell is as tall as when it's filled in. -->
+<ng-template #loadingCell let-lines="lines" let-label="label">
+  <span class="flex h-6 items-center gap-1.5 text-muted-foreground"><hlm-spinner [aria-label]="label ?? 'Loading'" />@if (label) { <span class="text-xs">{{ label }}</span> }</span>
+  @if ((lines ?? 0) >= 1) { <span hlmSkeleton class="my-0.5 h-3 w-16 rounded bg-muted"></span> }
+  @if ((lines ?? 0) >= 2) { <span hlmSkeleton class="my-0.5 h-3 w-12 rounded bg-muted"></span> }
+</ng-template>
+<ng-template #statTp let-raw let-row="row">
+  @let a = asAssessment(raw);
+  @let wt = walkTp(a);
+  <!-- Walk-away TP from your own HawkFi runs: from where this position is now, which TP made the most SOL, and the next levels. -->
+  <span class="flex flex-col" [title]="tpTitle(a, wt, row)">
+    <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">TP</span>
+    @if (wt) {
+      <span class="whitespace-nowrap font-mono text-base tabular-nums">+{{ wt.tp }}%</span>
+      <span class="whitespace-nowrap text-xs text-muted-foreground">{{ wt.pReach * 100 | number: '1.0-0' }}% reach</span>
+    } @else {
+      <span class="font-mono text-base text-muted-foreground">–</span>
+      <span class="text-xs text-muted-foreground">learning</span>
+    }
+  </span>
+</ng-template>
+<ng-template #statTokenVol let-raw>
+  @let a = asAssessment(raw);
+  <span class="flex flex-col" title="Token volume across every DEX pool, last 5 minutes">
+    <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Token vol</span>
+    <span class="font-mono text-base tabular-nums" [class.text-hold]="a.tokenVolume?.interesting">@if (a.tokenVolume; as tv) { @if (tv.interesting) { 🔥 }{{ usdShort(tv.perMin5m) }}/min } @else { – }</span>
+  </span>
+</ng-template>
+<ng-template #statPace let-raw let-m="m">
+  @let a = asAssessment(raw);
+  <span class="flex flex-col" [title]="m?.label ?? ''">
+    <span class="text-[11px] font-medium uppercase tracking-wider whitespace-nowrap text-muted-foreground">Vol pace</span>
+    <span class="font-mono text-base tabular-nums" [class.text-close]="m && m.ratio < 0.7" [class.text-hold]="m && m.ratio > 1.3">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : '–' }}</span>
+    <ng-container [ngTemplateOutlet]="spark" [ngTemplateOutletContext]="{ $implicit: a, tall: false }" />
+  </span>
+</ng-template>
+<!-- Volume over the last hour, with the time-of-day normal as a faint line. -->
+<ng-template #spark let-raw let-tall="tall">
+  @let a = asAssessment(raw);
+  @if (a.pace; as p) {
+    <span class="relative mt-1 flex w-full items-end gap-px" [class.h-4]="!tall" [class.h-10]="tall" aria-hidden="true">
+      @for (v of p.spark; track $index) {
+        <i class="block flex-1 rounded-t-sm bg-primary/60" [style.height.%]="(v / sparkMax(p.spark)) * 100"></i>
+      }
+      @if (sparkNormal(p); as n) { <i class="absolute inset-x-0 block border-t border-dashed border-muted-foreground/50" [style.bottom.%]="n"></i> }
+    </span>
+  }
+</ng-template>
+<!-- Range: a thin bar with the price marker, the SL tick and the % to each edge. -->
+<ng-template #rangeView let-raw let-row="row">
+  @let a = asAssessment(raw);
+  @let h = a.holding;
+  <span class="flex items-baseline justify-between gap-2">
+    <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Range</span>
+    <span class="min-w-0 truncate text-right text-xs" [class.text-close]="h.positionsOutOfRange.length" [class.text-muted-foreground]="!h.positionsOutOfRange.length" [title]="facts(a) ?? ''">{{ rangeLabel(a) }}</span>
+  </span>
+  @if (row?.range; as rg) {
+    @let inRange = rg.lowPct <= 0 && rg.highPct >= 0;
+    @let bar = rangeBar(rg, undefined);
+    <!-- The bar fits the range and the price; an SL far below gets an arrow at the left edge instead of squeezing the range. -->
+    <span class="relative my-1 h-1.5 rounded-full bg-muted" [title]="'Range ' + (rg.lowPct | number: '1.0-0') + '% to +' + (rg.highPct | number: '1.0-0') + '% from the price'">
+      <i class="absolute top-0 block h-1.5 rounded-full opacity-60" [class.bg-hold]="inRange" [class.bg-close]="!inRange" [style.left.%]="bar.lo" [style.width.%]="bar.hi - bar.lo"></i>
+      @if (bar.sl !== undefined) { <i class="absolute -top-[3px] block h-3 w-0.5 bg-close" [style.left.%]="bar.sl" [title]="'SL ' + (row!.sl!.pricePct | number: '1.0-0') + '%'"></i> }
+      @if (bar.slOff) { <i class="absolute -left-1 -top-[5px] block text-[10px] not-italic leading-none text-close" [title]="'SL ' + (row!.sl!.pricePct | number: '1.0-0') + '%, off the left of this scale'">◂</i> }
+      <i class="absolute -top-1 block h-3.5 w-1 -translate-x-1/2 rounded-full bg-foreground" [style.left.%]="bar.price" title="Price now"></i>
+    </span>
+    <!-- Each label sits under its own mark. -->
+    <span class="relative h-4 font-mono text-xs text-muted-foreground">
+      @for (l of bar.labels; track l.kind) {
+        <span class="absolute whitespace-nowrap" [class.-translate-x-1/2]="l.align === 'center'" [class.-translate-x-full]="l.align === 'right'" [class.text-close]="l.kind === 'sl' || !inRange" [style.left.%]="l.at" [title]="l.title">{{ l.text }}</span>
+      }
+    </span>
+  } @else if (!row) {
+    <!-- Same height as the bar and its labels. -->
+    <span class="flex h-[30px] items-center gap-1.5 text-muted-foreground"><hlm-spinner aria-label="Reading the range" /><span hlmSkeleton class="h-1.5 flex-1 rounded-full bg-muted"></span></span>
+  } @else {
+    <span class="flex h-[30px] items-center text-xs text-muted-foreground">–</span>
+  }
+</ng-template>
+<!-- Volume: pace against normal with its spark, and the token's volume across every DEX. -->
+<ng-template #statVolume let-raw let-m="m">
+  @let a = asAssessment(raw);
+  @let ve = volVsEntry(a);
+  <span class="flex flex-col" [title]="(m?.label ?? '') + (ve ? ' · last 15 min ' + usdShort(ve.now) + '/min vs ' + usdShort(ve.entry) + '/min in the 15 min before you opened (Meteora 5-minute bars)' : '') + ' · token volume across every DEX pool, last 5 minutes'">
+    <span class="whitespace-nowrap text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Vol@if (a.pace; as p) { <span class="normal-case tracking-normal"> · {{ p.recentMinutes }}m/{{ p.baseMinutes >= 120 ? (p.baseMinutes / 60 | number: '1.0-0') + 'h' : p.baseMinutes + 'm' }}</span> }</span>
+    <span class="font-mono text-base tabular-nums" [class.text-close]="m && m.ratio < 0.7" [class.text-watch]="m && m.ratio >= 0.7 && m.ratio < 1" [class.text-hold]="m && m.ratio > 1.3">{{ m ? (m.ratio * 100 | number: '1.0-0') + '%' : '–' }}</span>
+    @if (ve) { <span class="whitespace-nowrap font-mono text-xs" [class.text-close]="ve.ratio < 1 / 3" [class.text-watch]="ve.ratio >= 1 / 3 && ve.ratio < 2 / 3" [class.text-hold]="ve.ratio >= 1" [class.text-muted-foreground]="ve.ratio >= 2 / 3 && ve.ratio < 1">{{ ve.ratio * 100 | number: '1.0-0' }}% of entry</span> }
+    <span class="whitespace-nowrap font-mono text-xs" [class.text-hold]="a.tokenVolume?.interesting" [class.text-muted-foreground]="!a.tokenVolume?.interesting">@if (a.tokenVolume; as tv) { @if (tv.interesting) { 🔥 }{{ usdShort(tv.perMin5m) }}/min } @else { – }</span>
+    <ng-container [ngTemplateOutlet]="spark" [ngTemplateOutletContext]="{ $implicit: a, tall: false }" />
+  </span>
+</ng-template>
+<ng-template #statPoolAge let-raw>
+  @let a = asAssessment(raw);
+  <span class="flex flex-col" title="Time since Meteora created this pool (not how long you've been in it)">
+    <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Pool age</span>
+    @if (poolAgeOf(a); as pa) { <span class="font-mono text-sm tabular-nums" [class.text-watch]="pa.isNew">{{ age(a.pool!.createdAt) }}</span>@if (pa.isNew) { <span class="text-xs text-watch">new</span> } } @else { <span class="font-mono text-sm text-muted-foreground">–</span> }
+  </span>
+</ng-template>
+<ng-template #statShape let-raw let-row="row">
+  <span class="flex flex-col">
+    <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Shape</span>
+    @if (row?.shapeReport; as sr) {
+      @let note = shapeNote(sr.advice);
+      <span class="whitespace-nowrap text-sm" [title]="note.title">{{ sr.current }} <span class="text-xs" [class.text-watch]="note.tone === 'switch'" [class.text-muted-foreground]="note.tone === 'keep'">{{ note.text }}</span></span>
+      @if (row?.stale && row?.at) { <span class="text-xs text-muted-foreground">as of {{ age(row!.at) }} ago</span> }
+    } @else if (row?.assumedSpot) {
+      <span class="text-sm text-muted-foreground" [title]="'Bins could not be read: ' + row!.assumedSpot">unreadable</span>
+    } @else {
+      <span class="flex h-5 items-center gap-1.5 text-sm text-muted-foreground" title="Reading the position's bins"><hlm-spinner aria-label="Reading the position's bins" />reading</span>
+    }
+  </span>
+</ng-template>
+<!-- The card's main reason (2 lines at most), with the alert chip when the latest alert only repeats it. -->
+<ng-template #cardReasonView let-raw let-lv="lv">
+  @let a = asAssessment(raw);
+  @let ca = cardAlertFor(a);
+  @if (a.verdict !== 'Hold' && cardReason(a); as line) {
+    @if (lv) { <span class="-mb-3 flex justify-end gap-1.5 text-xs text-muted-foreground"><span hlmBadge [variant]="verdictBadge(lv.level)">{{ lv.level }}</span><span class="whitespace-nowrap">live · {{ secondsAgo(lv.at) }}s</span></span> }
+    <span class="line-clamp-2 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'" [title]="line">{{ line }}@if (ca?.repeat) { <span class="whitespace-nowrap text-xs text-muted-foreground"><span hlmBadge [variant]="alertTone(ca!.al.latestKind)" class="ml-1">{{ alertLabel(ca!.al.latestKind, ca!.al.source) }}</span> alerted {{ age(ca!.al.t) }} ago</span> }</span>
+  }
+</ng-template>
+<!-- Flags that can't wait for the card to be opened: rug risk and a fast drop. -->
+<ng-template #cardFlags let-raw>
+  @let a = asAssessment(raw);
+  @let chips = flagChips(a);
+  @if (chips.length) {
+    <span class="flex flex-wrap items-center gap-1.5">
+      @for (c of chips; track c.text) { <span hlmBadge [variant]="c.tone" class="whitespace-nowrap" [title]="c.title">{{ c.text }}</span> }
+    </span>
+  }
+</ng-template>
+<!-- Status: the latest alert when it adds something, and the holders line. -->
+<ng-template #cardStatus let-raw>
+  @let a = asAssessment(raw);
+  @let hzr = hzByRow().get(rowId(a));
+  @if (!hzr) {
+    <span class="flex h-5 items-center gap-2 text-xs text-muted-foreground"><hlm-spinner aria-label="Reading the trend" /><span hlmSkeleton class="h-3 w-24 rounded bg-muted"></span></span>
+  } @else if (!hzr.trend) {
+    <span class="flex h-5 items-center text-xs text-muted-foreground">Trend: not enough {{ hzr.band.label }} history yet</span>
+  }
+  @if (hzr; as hz) {
+    @if (trendText(hz.trend, hz.band.label, nowSec()); as tt) {
+      <span class="flex items-center gap-2 text-xs" [title]="'Supertrend (10, 3×ATR) and the 20 EMA on ' + hz.band.label + ' candles: the timeframe grows with how long you have held.' + (hz.drift ? ' Volume ' + (hz.drift.ratio * 100 | number: '1.0-0') + '% of this pool normal, ' + (hz.drift.z | number: '1.1-1') + ' usual swings.' : '')">
+        <span hlmBadge [variant]="hz.trend!.dir === 'up' && hz.trend!.aboveEma !== false ? 'hold' : hz.trend!.dir === 'down' && hz.trend!.aboveEma === false ? 'close' : 'watch'">Trend {{ hz.trend!.dir }} · {{ hz.band.label }}</span>
+        <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ tt }}@if (hz.waiting) { · waiting for recovery }</span>
+      </span>
+    }
+  }
+  @let ca = cardAlertFor(a);
+  @if (ca && !ca.repeat) {
+    @let al = ca.al;
+    <span class="flex items-center gap-2 text-xs" [title]="al.title + (al.body ? ' · ' + al.body : '')">
+      <span hlmBadge [variant]="alertTone(al.latestKind)">{{ alertLabel(al.latestKind, al.source) }}</span>
+      <span class="min-w-0 flex-1 truncate">{{ al.body || al.title }}</span>
+      <span class="whitespace-nowrap text-muted-foreground">{{ age(al.t) }}</span>
+    </span>
+  }
+  @if (holderTrend(a); as ht) { <span class="border-t pt-2 text-xs text-muted-foreground">{{ ht }}</span> }
+</ng-template>

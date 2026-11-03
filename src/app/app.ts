@@ -16,7 +16,7 @@ import { RangeSuggestion, stayProb, suggestRange } from './range-suggest';
 import { RangeBar, rangeBar } from './range-bar';
 import { StService } from './st.service';
 import { ST_PAUSE_SHARE, asOf } from './st-budget';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, forwardRef, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { assess, momentum, poolAge, short, usd } from './advisor';
@@ -38,6 +38,8 @@ import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './sm
 import { FeedFilter, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
 import { PositionsStore } from './positions.store';
+import { PositionCard } from './position-card/position-card';
+import { CardHost } from './position-card/card-host';
 import { ShapeReport, TpRow } from './tp-row';
 import { PeakState, gaveBack, updatePeak } from './giveback';
 import { Bar, volumePerMin, vsEntry } from './entry-volume';
@@ -87,11 +89,13 @@ interface WalletError {
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports],
+  imports: [PositionCard, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports],
+  // The position cards reach alarms, alerts and privacy through CardHost (position-card/card-host.ts).
+  providers: [{ provide: CardHost, useExisting: forwardRef(() => App) }],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
 })
-export class App {
+export class App implements CardHost {
   protected readonly settings = inject(SettingsService);
   /** Open positions' shared state and card lines (positions.store.ts); the names below keep App's code and template as they were. */
   protected readonly positions = inject(PositionsStore);
@@ -651,14 +655,14 @@ export class App {
 
 
   /** The chip for an alert: where it came from for sell-offs and Ting, otherwise what it means. */
-  protected alertLabel(kind: AlertKind, source?: AlertSource): string {
+  alertLabel(kind: AlertKind, source?: AlertSource): string {
     if (source === 'sell-off') return 'Sell-off';
     if (source === 'ting') return 'Ting';
     return kind === 'close' ? 'Close' : kind === 'close-soon' ? 'Close soon' : kind === 'returning' ? 'Opportunity' : kind === 'watch' ? 'Watch' : 'Fading';
   }
 
   /** Close is red, warnings amber, opportunities green. */
-  protected alertTone(kind: AlertKind): 'close' | 'watch' | 'hold' {
+  alertTone(kind: AlertKind): 'close' | 'watch' | 'hold' {
     return kind === 'close' ? 'close' : kind === 'returning' ? 'hold' : 'watch';
   }
 
@@ -699,7 +703,7 @@ export class App {
 
 
   /** The card's latest alert, and whether it only repeats the reason line above it. */
-  protected cardAlertFor(a: Assessment): { al: AlertRow; repeat: boolean } | undefined {
+  cardAlertFor(a: Assessment): { al: AlertRow; repeat: boolean } | undefined {
     const al = this.cardAlert(this.rowId(a));
     if (!al) return undefined;
     return { al, repeat: a.verdict !== 'Hold' && repeatsReason(al, this.headline(a), a.verdict) };
@@ -707,7 +711,7 @@ export class App {
 
   /** Privacy mode (on by default): wallet and position addresses show as •••• everywhere. */
   protected readonly privacy = signal(this.loadPrivacy());
-  protected readonly walletText = (a: string) => (this.privacy() ? '••••' : short(a));
+  readonly walletText = (a: string) => (this.privacy() ? '••••' : short(a));
 
   private loadPrivacy(): boolean {
     try {
@@ -1981,7 +1985,7 @@ export class App {
   /** Smart LP wallet counts last seen per pool or token (a change re-checks within the cooldown). */
   private readonly smartCount = new Map<string, number>();
   /** Smart LP info for pools you hold, from alerts that didn't start a check (shown on the card). */
-  protected readonly heldSmart = signal<Map<string, { summary: SmartLpSummary; t: number }>>(new Map());
+  readonly heldSmart = signal<Map<string, { summary: SmartLpSummary; t: number }>>(new Map());
 
   /** An alert about a held pool or token: on the card's latest-alert line (and its Smart LP info). */
   private attachHeldAlert(alert: TingAlert, a: Assessment): void {
@@ -3180,7 +3184,7 @@ export class App {
 
   private readonly horizon = inject(HorizonService);
   private readonly hzState = new Map<string, { streak: number; barT?: number }>();
-  protected toggleWaiting(id: string): void {
+  toggleWaiting(id: string): void {
     const n = new Set(this.waitingRows());
     if (n.has(id)) n.delete(id);
     else n.add(id);
@@ -3289,7 +3293,7 @@ export class App {
   }
 
   /** Stops a position's alarm (button on the card or in the alerts list, notification click, opening the card). */
-  protected acknowledge(rowId: string): void {
+  acknowledge(rowId: string): void {
     if (!this.closeAlarms().has(rowId)) return;
     this.closeAlarms.update((m) => {
       const n = new Map(m);
@@ -3298,7 +3302,7 @@ export class App {
     });
   }
 
-  protected snoozeAlarm(rowId: string): void {
+  snoozeAlarm(rowId: string): void {
     this.closeAlarms.update((m) => {
       const a = m.get(rowId);
       return a ? new Map(m).set(rowId, { ...a, snoozedUntil: Date.now() + SNOOZE_MS, plays: 0, lastPlay: undefined }) : m;
@@ -3306,7 +3310,7 @@ export class App {
   }
 
   /** The alarm showing on a card (not snoozed). */
-  protected alarmFor(rowId: string): Alarm | undefined {
+  alarmFor(rowId: string): Alarm | undefined {
     const a = this.closeAlarms().get(rowId);
     return a && alarmActive(a, this.clock()) ? a : undefined;
   }

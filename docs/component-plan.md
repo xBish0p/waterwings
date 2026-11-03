@@ -2,7 +2,8 @@
 
 Splitting the one App component (app.ts ~3,650 lines, app.html ~1,780) into stores and components,
 with fewer outside API calls on the way. Agreed with Corey on 3 Nov 2026; first focus: shared data
-and API call reduction. Behaviour stays the same at every step unless a line says otherwise.
+and API call reduction, then card first (Corey's pick): each store comes out with the component that
+needs it. Behaviour stays the same at every step unless a line says otherwise.
 
 How it's tracked: one commit per step, named after its line here; a step is ticked when it's built
 and tested, and the merge into the live app is noted.
@@ -37,10 +38,17 @@ TTL caches with in-flight dedupe, so every feature asks one place instead of cal
 - [ ] 2.1 ChecksStore: Pool checks, the feed, the queue, Missed Opens.
 - [ ] 2.2 AlertsStore: Telegram, alarms, notifications.
 - [ ] 2.3 PositionsStore: refresh, assessments, peaks, runs, cards, TP rows, live calls and their timers.
+      Done so far (with 3.1): the per-card state (TP rows, live calls, trend reads, peaks, entry volume,
+      open cards, waiting, clock) and the card lines (PnL, chips, range, reason, TP). Still in App: the
+      refresh itself, assessments and the timers.
 
 ## Phase 3: components
 
-- [ ] 3.1 PositionCard (header, tiles, range, volume, reason, flags) with per-card computed values.
+- [x] 3.1 PositionCard component (position-card/), OnPush with a signal input; reads PositionsStore, and
+      alarms, alerts and privacy through CardHost (App) until the alerts store exists. Measured in a
+      test copy: 5 unrelated page updates re-ran the cards' PnL 0 times (before: every card, every
+      update); a peaks change re-ran it once per card.
+- [ ] 3.1b Per-card computed values in place of the template's method calls.
 - [ ] 3.2 PoolsSidebar: PoolsSidebar, MissedOpens, PoolRow, PoolRowDetails, PoolTimeline, SkippedFold.
 - [ ] 3.3 PositionsTab (summary, alerts box).
 - [ ] 3.4 PoolCheckTab: CheckPanel, CheckLog, CheckResult (@defer).
