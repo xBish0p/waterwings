@@ -37,6 +37,8 @@ import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fie
 import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './smart-lp';
 import { FeedFilter, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
+import { PositionsStore } from './positions.store';
+import { ShapeReport, TpRow } from './tp-row';
 import { PeakState, gaveBack, updatePeak } from './giveback';
 import { Bar, volumePerMin, vsEntry } from './entry-volume';
 import { coversPositions, positionSet, tpAdvice } from './personal';
@@ -91,6 +93,39 @@ interface WalletError {
 })
 export class App {
   protected readonly settings = inject(SettingsService);
+  /** Open positions' shared state and card lines (positions.store.ts); the names below keep App's code and template as they were. */
+  protected readonly positions = inject(PositionsStore);
+  protected readonly tpByRow = this.positions.tpByRow;
+  protected readonly peaks = this.positions.peaks;
+  protected readonly solUsdNow = this.positions.solUsdNow;
+  protected readonly liveByRow = this.positions.liveByRow;
+  protected readonly liveDrop = this.positions.liveDrop;
+  protected readonly hzByRow = this.positions.hzByRow;
+  protected readonly expanded = this.positions.expanded;
+  protected readonly clock = this.positions.clock;
+  protected readonly entryVol = this.positions.entryVol;
+  protected readonly waitingRows = this.positions.waitingRows;
+  protected readonly idleNote = this.positions.idleNote.bind(this.positions);
+  protected readonly cardPnl = this.positions.cardPnl.bind(this.positions);
+  protected readonly walkTp = this.positions.walkTp.bind(this.positions);
+  protected readonly tpTitle = this.positions.tpTitle.bind(this.positions);
+  protected readonly peakLine = this.positions.peakLine.bind(this.positions);
+  protected readonly heldPct = this.positions.heldPct.bind(this.positions);
+  protected readonly runResult = this.positions.runResult.bind(this.positions);
+  protected readonly personalLines = this.positions.personalLines.bind(this.positions);
+  protected readonly hoursText = this.positions.hoursText.bind(this.positions);
+  protected readonly age = this.positions.age.bind(this.positions);
+  protected readonly volVsEntry = this.positions.volVsEntry.bind(this.positions);
+  protected readonly heldMin = this.positions.heldMin.bind(this.positions);
+  protected readonly rangeLabel = this.positions.rangeLabel.bind(this.positions);
+  protected readonly flagChips = this.positions.flagChips.bind(this.positions);
+  protected readonly facts = this.positions.facts.bind(this.positions);
+  protected readonly holderTrend = this.positions.holderTrend.bind(this.positions);
+  protected readonly poolAgeOf = this.positions.poolAgeOf.bind(this.positions);
+  protected readonly headline = this.positions.headline.bind(this.positions);
+  protected readonly cardReason = this.positions.cardReason.bind(this.positions);
+  private readonly recordMin = this.positions.recordMin;
+  private readonly waitingKey = this.positions.waitingKey;
   private readonly meteora = inject(MeteoraService);
   private readonly tokenRisk = inject(TokenRiskService);
   private readonly candles = inject(CandlesService);
@@ -197,8 +232,6 @@ export class App {
   protected readonly asResult = (x: unknown) => x as CheckResult;
   /** A card piece's context, typed. */
   protected readonly asAssessment = (x: unknown) => x as Assessment;
-  /** 20-minute TP per card (row id), worked out after each check. */
-  protected readonly tpByRow = signal<Map<string, TpRow>>(new Map());
   /** Each position's bins at the last refresh, journaled so outcomes can include fees. */
   private readonly posModels = new Map<string, PosModel>();
   protected checkShape: Shape = 'Spot';
@@ -316,79 +349,8 @@ export class App {
     return rangeBar(rg, slPct);
   }
 
-  /**
-   * The facts the recovery outlook is built from, in one line and without its label: time out of
-   * range (or in range), 1h buy/sell and the lows. The move to re-enter or to the bottom edge is on
-   * the range bar just above.
-   */
-  /** The range header: in or out (and for how long), the lows, and how many positions are in. */
-  protected rangeLabel(a: Assessment): string {
-    const h = a.holding;
-    const out = h.positionsOutOfRange.length;
-    const parts: string[] = [];
-    if (out && out === h.positions.length) {
-      const since = this.settings.outOfRangeSince();
-      const seen = h.positionsOutOfRange.map((p) => since[p]).filter((x): x is number => x !== undefined);
-      parts.push(seen.length ? `out ${this.age(Math.min(...seen))}` : 'out of range');
-    } else parts.push(out ? `${out}/${h.positions.length} out` : 'in range');
-    const lows = a.outlook?.signals.find((s) => s.name === 'Lows')?.value;
-    if (lows) parts.push(lows.replace(' (basing)', ''));
-    parts.push(`${h.positions.length - out}/${h.positions.length} in`);
-    return parts.join(' · ');
-  }
 
-  /** The card's warning chips, red first, each with its full text on hover. */
-  protected flagChips(a: Assessment): { tone: 'close' | 'watch' | 'hold' | 'outline'; text: string; title: string }[] {
-    const chips: { tone: 'close' | 'watch' | 'hold' | 'outline'; text: string; title: string }[] = [];
-    const rr = rugRisk(a.risks[0]);
-    if (rr.level === 'High' || rr.level === 'Elevated') {
-      chips.push({ tone: rr.level === 'High' ? 'close' : 'watch', text: `Rug risk ${rr.level}`, title: 'Rug risk (shown only, not in the verdict): ' + rr.reasons.join(' · ') });
-      const ft = feeTier(a.pool?.baseFeePct);
-      if (ft) chips.push({ tone: ft.label === 'too low' ? 'watch' : 'hold', text: `Fee ${+ft.pct.toFixed(2)}% · ${ft.label}`, title: 'Fee tier for a knowing gamble: under 3% too low, 3-5% good, 10% amazing' });
-    }
-    const fd = this.liveDrop().get(this.rowId(a));
-    if (fd) chips.push({ tone: fd.level === 'close' ? 'close' : 'watch', text: `${fd.level === 'close' ? 'Fast drop' : fd.level === 'close-soon' ? 'Dropping' : 'Slow drop'} −${fd.dropPct.toFixed(0)}% / ${fd.minutes}m`, title: `${fd.text}. Speed of the drop against your range width (shown and alerted; not part of the verdict yet).` });
-    // HawkFi runs past an hour whose pool volume fell under 1/3 of entry ended at a median −17% (vs about 0%).
-    const ve = this.volVsEntry(a);
-    if (a.holding.wallet.hawkfi && ve && ve.ratio < 1 / 3 && this.heldMin(a) >= 60) {
-      chips.push({ tone: 'watch', text: `Vol ${Math.round(ve.ratio * 100)}% of entry`, title: `Pool volume, last 15 min: ${Math.round(ve.ratio * 100)}% of the 15 min before you opened. Of your HawkFi runs still open after an hour, those whose volume had fallen under a third of entry ended at a median −17%, against about 0% for the rest (115 runs; shown only, not in the verdict).` });
-    }
-    const pct = this.heldPct(a);
-    for (const pl of this.personalLines(a)) {
-      const text = pl.badge === 'Your time stop' ? `Time stop ${this.hoursText(this.heldMin(a) / 60)}` : `${pl.badge} ${pct !== undefined ? pct.toFixed(1) + '%' : ''}`.trim();
-      chips.push({ tone: pl.tone, text, title: `${pl.text}. ${pl.title}` });
-    }
-    const pk = this.peakLine(a);
-    if (pk && pk.tone !== 'hold') chips.push({ tone: pk.tone, text: `Peak +${this.peaks().get(this.rowId(a))?.peak.toFixed(0)}% → ${pct !== undefined ? (pct >= 0 ? '+' : '') + pct.toFixed(0) + '%' : ''}`, title: `${pk.text}. ${pk.title}` });
-    const idle = this.idleNote(a);
-    if (idle) {
-      const m = idle.match(/Idle (\d+[mh][^:]*):/);
-      chips.push({ tone: 'outline', text: m ? `Idle ${m[1]}: all SOL` : 'Idle: all SOL', title: idle });
-    }
-    const rank = { close: 0, watch: 1, hold: 2, outline: 3 } as const;
-    return chips.sort((x, y) => rank[x.tone] - rank[y.tone]);
-  }
 
-  protected facts(a: Assessment): string | undefined {
-    const h = a.holding;
-    const parts: string[] = [];
-    const out = h.positionsOutOfRange.length;
-    if (out && out === h.positions.length) {
-      const since = this.settings.outOfRangeSince();
-      const seen = h.positionsOutOfRange.map((p) => since[p]).filter((x): x is number => x !== undefined);
-      parts.push(seen.length ? `out of range ${this.age(Math.min(...seen))}` : 'out of range');
-    } else if (out) {
-      parts.push(`${out}/${h.positions.length} out of range`);
-    } else {
-      parts.push('in range');
-    }
-    const signal = (name: string) => a.outlook?.signals.find((s) => s.name === name)?.value;
-    const bs = signal('Buy/sell 1h');
-    if (bs) parts.push(`buy/sell ${bs}`);
-    const lows = signal('Lows');
-    if (lows) parts.push(lows.replace(' (basing)', ''));
-    return parts.length > 1 || out ? parts.join(' · ') : undefined;
-  }
 
   protected readonly tingLine = tingLine;
   protected readonly tingName = tingName;
@@ -410,12 +372,6 @@ export class App {
   protected readonly shapeNote = shapeNote;
   protected readonly feeTagText = feeTagText;
 
-  /** The holders line under a card: 1h holder change and net buyers, from the outlook signals. */
-  protected holderTrend(a: Assessment): string | undefined {
-    const sig = (name: string) => a.outlook?.signals.find((s) => s.name.startsWith(name))?.value;
-    const parts = [sig('Holders 1h') && `Holders ${sig('Holders 1h')} (1h)`, sig('Net buyers') && `net buyers ${sig('Net buyers')}`, a.outlook?.accumulation && 'accumulation'].filter(Boolean);
-    return parts.length ? parts.join(' · ') : undefined;
-  }
   protected readonly sol = (n: number) => `${n >= 0 ? '' : '−'}${Math.abs(n).toFixed(Math.abs(n) < 0.1 ? 4 : 3)} SOL`;
   protected readonly mins = (m: number) => (m < 90 ? `${Math.round(m)}m` : `${(m / 60).toFixed(1)}h`);
 
@@ -740,16 +696,7 @@ export class App {
     return this.tone(v);
   }
 
-  /** The most important Close or Watch reason, shown under a collapsed position row. */
-  protected headline(a: Assessment): string | undefined {
-    return (a.reasons.find((r) => r.level === 'Close') ?? a.reasons.find((r) => r.level === 'Watch'))?.text;
-  }
 
-  /** The card's reason line: without "(first seen …)" when the facts line already shows the time out of range. */
-  protected cardReason(a: Assessment): string | undefined {
-    const line = this.headline(a);
-    return line && /^out of range \d/.test(this.facts(a) ?? '') ? withoutFirstSeen(line) : line;
-  }
 
   /** The card's latest alert, and whether it only repeats the reason line above it. */
   protected cardAlertFor(a: Assessment): { al: AlertRow; repeat: boolean } | undefined {
@@ -808,7 +755,6 @@ export class App {
     return m;
   });
   protected readonly filter = signal<Verdict | 'All'>('All');
-  protected readonly expanded = signal<Set<string>>(new Set());
 
   protected readonly counts = computed(() => {
     const c = { Close: 0, Watch: 0, Hold: 0 };
@@ -2302,10 +2248,6 @@ export class App {
     return m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
   }
   protected readonly clockTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  /** The card's pool age (Meteora's pool creation time), refreshed with the clock. */
-  protected poolAgeOf(a: Assessment): { min: number; isNew: boolean } | undefined {
-    return poolAge(a.pool, this.clock());
-  }
 
   private showLog(pool: string, mint: string | undefined): void {
     if (this.logFor()?.pool !== pool) this.logOpen.set(new Set());
@@ -2877,8 +2819,6 @@ export class App {
 
   // ---- Position age
 
-  /** Ticks every 30 seconds so ages on the cards stay current between refreshes. */
-  protected readonly clock = signal(Date.now());
   /** Header market clock: session, and market volume vs normal for the hour. */
   protected readonly marketClock = computed(() => {
     const now = new Date(this.clock());
@@ -2970,24 +2910,7 @@ export class App {
   /** "40m", "3h", "2d" for a duration in hours. */
   // ---- Your record (from your own closed positions; display only) ---------------------------
 
-  private readonly solUsdNow = signal(0);
 
-  /** Each held position's best result so far (fees in), kept across reloads (giveback.ts). */
-  protected readonly peaks = signal<Map<string, PeakState>>(this.loadPeaks());
-  private loadPeaks(): Map<string, PeakState> {
-    try {
-      const m = new Map<string, PeakState>(JSON.parse(localStorage.getItem('lp-close-advisor-peaks') ?? '[]'));
-      // Once: drop peaks a second position in the same pool inflated (MAMESUKE +101%, never above +5%):
-      // a peak more than 50 points over the latest reading.
-      if (!localStorage.getItem('lp-close-advisor-peaks-v4')) {
-        localStorage.setItem('lp-close-advisor-peaks-v4', '1');
-        for (const [k, s] of m) if (s.peak - (s.last ?? s.peak) > 50) m.delete(k);
-      }
-      return m;
-    } catch {
-      return new Map();
-    }
-  }
   /** On every refresh: new peaks, and the give-back alarm once a peak has been given back. */
   private readonly peakWatch = effect(() => {
     const as = this.assessments();
@@ -3023,25 +2946,7 @@ export class App {
       } catch {}
     });
   });
-  /** Price above a TOKEN-SOL range: all SOL, no fees (advisor.ts), as a neutral line on the card. */
-  protected idleNote(a: Assessment): string | undefined {
-    return a.reasons.find((r) => r.criterion === 'Range' && r.text.startsWith('Idle'))?.text;
-  }
 
-  /** The card's main figure: PnL now in SOL and %, fees in (HawkFi: the run on your own deposits), and its low and peak. */
-  protected cardPnl(a: Assessment): { sol: number; pct: number; low?: number; peak?: number; title: string } | undefined {
-    const h = a.holding;
-    const s = this.peaks().get(this.rowId(a));
-    const range = s ? { low: s.low, peak: s.peak } : {};
-    if (h.pnlReliable && !h.wallet.hawkfi) {
-      const sol = this.solUsdNow();
-      if (!sol || h.totalDepositUsd <= 0) return undefined;
-      return { sol: h.pnlUsd / sol, pct: h.pnlPct, ...range, title: "Meteora's PnL for this position, fees in." };
-    }
-    const rr = this.runResult(a);
-    if (!rr) return undefined;
-    return { sol: rr.sol, pct: rr.pct, ...range, title: `HawkFi run after HawkFi's ${this.settings.thresholds().hawkfiFeePct}% fee cut, fees in, on ${rr.freshSol.toFixed(3)} SOL of your own deposits (re-ranges and compounding inside the run aren’t deposits). Before the cut: ${rr.grossSol >= 0 ? '+' : ''}${rr.grossSol.toFixed(3)} SOL (${rr.grossPct >= 0 ? '+' : ''}${rr.grossPct.toFixed(1)}%).` };
-  }
 
   /** Last logged snapshot per position: log again on a change or every 5 minutes. */
   private readonly loggedAt = new Map<string, { t: number; sig: string }>();
@@ -3074,104 +2979,17 @@ export class App {
     void postJson(`${location.origin}/api/journal/position-log`, row).catch(() => undefined);
   }
 
-  /** Walk-away TP from your HawkFi runs, from where this position is now (from the open below +5%). */
-  protected walkTp(a: Assessment) {
-    return tpAdvice(this.personal.allRuns(), this.heldPct(a) ?? 0);
-  }
-  protected tpTitle(a: Assessment, wt: ReturnType<typeof tpAdvice>, row: TpRow | undefined): string {
-    const fc = row?.tp ? ` Next ${this.settings.thresholds().tpWindowMin} min forecast: +${row.tp.tpGainPct.toFixed(1)}%.` : '';
-    if (!wt) return 'Learning your HawkFi runs (needs 15 or more).' + fc;
-    const where = (this.heldPct(a) ?? 0) >= 5 ? 'that reached where this one is now' : 'from the open';
-    const direct = a.holding.wallet.hawkfi ? '' : ' This is a direct position: the figures come from your HawkFi history.';
-    const ladder = wt.ladder.map((l) => `+${l.tp}%: ${Math.round(l.p * 100)}%`).join(', ');
-    return `From your ${wt.runs} HawkFi runs ${where}, how often they reached ${ladder}. A TP at +${wt.tp}% would have made ${wt.solAtTp.toFixed(1)} SOL vs ${wt.solActual.toFixed(1)} SOL without one (levels within 1 SOL count as a tie; the lowest is shown). Measured at rebalances, so real hit rates are a bit higher.${direct}${fc}`;
-  }
   /** The same from the open, for the Pool check. */
   protected readonly openTp = computed(() => tpAdvice(this.personal.allRuns(), 0));
 
-  /** The card's peak line: shown once a position has been up 5% or more. */
-  protected peakLine(a: Assessment): { tone: 'close' | 'watch' | 'hold'; text: string; title: string } | undefined {
-    const s = this.peaks().get(this.rowId(a));
-    const pct = this.heldPct(a);
-    if (!s || pct === undefined || s.peak < 5) return undefined;
-    const t = this.settings.thresholds();
-    const back = s.peak > 0 ? Math.max(0, (1 - pct / s.peak) * 100) : 0;
-    const tone = gaveBack(s, pct, t.giveBackMinPct, t.giveBackSharePct) ? 'close' : back >= 25 ? 'watch' : 'hold';
-    return { tone, text: `peak +${s.peak.toFixed(1)}% ${this.age(s.peakAt)} ago, now ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%${back >= 100 ? ' (all of it given back)' : back >= 1 ? ` (${back.toFixed(0)}% given back)` : ''}`, title: `Best result of this position so far, fees in${a.holding.wallet.hawkfi ? ' (HawkFi: the run’s closed positions plus the open one)' : ''}. The give-back alarm goes off once it has been +${t.giveBackMinPct}% and gives back ${t.giveBackSharePct}% (Settings → Exit).` };
-  }
   /** Stops replayed on your closed holdings, to tune "Your stop" (Settings → Exit) as history grows. */
   protected readonly stopRows = computed(() => {
     const hs = this.personal.all().holdings;
     return hs.length ? { holdings: hs.length, rows: stopTest(hs, [3, 5, 8, 10, 15]) } : undefined;
   });
-  /** Fewer holdings than this in a group and the line isn't shown. */
-  private readonly recordMin = 10;
 
-  /**
-   * A held position's result so far, % of the money in it, fees in. Direct wallets: Meteora's PnL.
-   * HawkFi: the run's closed positions (stored history) plus the open one, over the most deployed.
-   */
-  protected heldPct(a: Assessment): number | undefined {
-    const h = a.holding;
-    if (h.pnlReliable && !h.wallet.hawkfi) return h.totalDepositUsd > 0 ? h.pnlPct : undefined;
-    return this.runResult(a)?.pct;
-  }
 
-  /**
-   * A HawkFi run's result: the position's value now plus what left the run, minus the fresh SOL that
-   * came in (personal.ts runAccount). Undefined until the run's events are read (then the card says
-   * "see HawkFi" as before).
-   */
-  protected runResult(a: Assessment): { sol: number; pct: number; grossSol: number; grossPct: number; freshSol: number } | undefined {
-    const h = a.holding;
-    // The run of each open position on the card (one, unless the pool couldn't be split): a position
-    // whose run isn't read yet (just opened, or a rebalance) leaves the card waiting, so the value and
-    // the deposits cover the same positions (MAMESUKE read +101% when a second position's value met
-    // the first one's deposits).
-    const rs = h.positions.map((p) => this.personal.runs().get(p));
-    const sol = this.solUsdNow();
-    if (!rs.length || rs.some((x) => !x)) return undefined;
-    const r = rs.reduce((s, x) => ({ freshSol: s.freshSol + x!.freshSol, leftSol: s.leftSol + x!.leftSol, leftTokens: s.leftTokens + x!.leftTokens * x!.tokenPriceSol, claimsSol: s.claimsSol + x!.claimsSol, tokenPriceSol: 1 }), { freshSol: 0, leftSol: 0, leftTokens: 0, claimsSol: 0, tokenPriceSol: 1 });
-    if (!sol || !(r.freshSol > 0)) return undefined;
-    // Value now: from the on-chain bins at the pool's price when fresh (Meteora's balance can price the
-    // token side well above the pool in a dump: CAPY read 0.64 SOL minutes before it withdrew 0.36).
-    const row = this.tpByRow().get(this.rowId(a));
-    const live = row?.valueSol !== undefined && row.valueAt && Date.now() - row.valueAt < 3 * 60_000 && coversPositions(row.valueFor, h.positions) ? row.valueSol : undefined;
-    const value = (live ?? h.balancesUsd / sol) + h.unclaimedFeesUsd / sol;
-    // What left the run includes HawkFi's cut of each claim (it isn't yours): take it off once.
-    const gross = value + r.leftSol + r.leftTokens * r.tokenPriceSol - r.freshSol;
-    const fee = (r.claimsSol * this.settings.thresholds().hawkfiFeePct) / 100;
-    const res = gross - fee;
-    return { sol: res, pct: (res / r.freshSol) * 100, grossSol: gross, grossPct: (gross / r.freshSol) * 100, freshSol: r.freshSol };
-  }
 
-  /** Card lines: your stop, your time stop, and your record once a position is 3% down. */
-  protected personalLines(a: Assessment): { tone: 'close' | 'watch'; badge: string; text: string; title: string }[] {
-    const t = this.settings.thresholds();
-    const pct = this.heldPct(a);
-    if (pct === undefined || pct >= 0) return [];
-    const hs = this.personal.all().holdings;
-    const out: { tone: 'close' | 'watch'; badge: string; text: string; title: string }[] = [];
-    const how = a.holding.wallet.hawkfi ? 'HawkFi run: closed positions so far plus the open one, fees in (HawkFi fee not taken off).' : "Meteora's PnL for this position, fees in.";
-    const dipAt = t.personalStopPct > 0 ? t.personalStopPct : 5;
-    const dip = afterDip(hs, dipAt);
-    const record = dip.n >= this.recordMin ? `${dip.back} of ${dip.n} of yours got back from −${dipAt}%` : '';
-    const recordLong = dip.n >= this.recordMin ? ` Once ${dipAt}% down (realised), ${dip.back} of your ${dip.n} holdings got back to even.` : '';
-    const p = `${pct.toFixed(1)}%`;
-    if (t.personalStopPct > 0 && pct <= -t.personalStopPct) {
-      out.push({ tone: 'close', badge: 'Your stop', text: `${p}, past your −${t.personalStopPct}%${record ? ' · ' + record : ''}`, title: `${how}${recordLong} Your stop is a Setting (display only; the verdict and alerts don't use it).` });
-    } else if (pct <= -3 && record) {
-      out.push({ tone: 'watch', badge: 'Your record', text: `${p} · ${record}`, title: `${how}${recordLong} From your own closed positions (Settings → Wallets).` });
-    }
-    const since = a.holding.runStart ?? a.holding.openedAt;
-    const heldH = since ? (this.clock() - since) / 3_600_000 : 0;
-    if (t.personalStopHours > 0 && heldH >= t.personalStopHours) {
-      const la = losingAfter(hs, t.personalStopHours);
-      const tail = la.n >= this.recordMin ? ` · ${la.endedLower} of ${la.n} of yours ended lower` : '';
-      out.push({ tone: 'close', badge: 'Your time stop', text: `still losing after ${this.hoursText(heldH)}${tail}`, title: `${how} Of your holdings still losing ${t.personalStopHours}h in, ${la.endedLower} of ${la.n} closed lower than they were then. Your time stop is a Setting (display only; the verdict and alerts don't use it).` });
-    }
-    return out;
-  }
 
   /** Pool check lines: your record on pools this old, and on opens at this time of day. */
   protected personalCheck(a: Assessment, at?: number): { tone: 'close' | 'hold' | 'outline'; text: string; title: string }[] {
@@ -3189,29 +3007,7 @@ export class App {
     return [...(ageH !== undefined ? show(poolAgeBucket(hs, poolCreated, ageH)) : []), ...show(hourBucket(hs, new Date(now).getUTCHours()))];
   }
 
-  protected hoursText(h: number): string {
-    return h < 1 ? `${Math.max(1, Math.round(h * 60))}m` : h < 48 ? `${Math.round(h)}h` : h <= 30 * 24 ? `${Math.round(h / 24)}d` : 'over a month';
-  }
-  protected age(ms: number | undefined): string {
-    if (ms === undefined) return '';
-    const m = Math.max(0, Math.floor((this.clock() - ms) / 60_000));
-    return m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
-  }
 
-  /**
-   * For HawkFi holdings, follow each position back through the positions it replaced (closed in the
-   * same pool within 90 seconds before it opened: a HawkFi rebalance) to the start of the run. At most 40
-   * steps; every step is cached, so later refreshes only look at new rebalances.
-   */
-  /** Each held position's entry volume (15 minutes before it opened) and the last 15 minutes now, kept across reloads. */
-  protected readonly entryVol = signal<Map<string, { since: number; entry?: number; now?: number; at: number }>>(this.loadEntryVol());
-  private loadEntryVol(): Map<string, { since: number; entry?: number; now?: number; at: number }> {
-    try {
-      return new Map(JSON.parse(localStorage.getItem('lp-close-advisor-entry-volume') ?? '[]'));
-    } catch {
-      return new Map();
-    }
-  }
   /** Meteora 5-minute bars: entry once per run, now at most every 5 minutes per pool. */
   private async updateEntryVolumes(holdings: Assessment['holding'][]): Promise<void> {
     const next = new Map(this.entryVol());
@@ -3241,12 +3037,6 @@ export class App {
     try {
       localStorage.setItem('lp-close-advisor-entry-volume', JSON.stringify([...next]));
     } catch {}
-  }
-  /** Volume now vs entry, for the card. */
-  protected volVsEntry(a: Assessment): { ratio: number; entry: number; now: number } | undefined {
-    const e = this.entryVol().get(this.rowId(a));
-    const r = vsEntry(e?.entry, e?.now);
-    return r !== undefined ? { ratio: r, entry: e!.entry!, now: e!.now! } : undefined;
   }
 
   private async updateRuns(holdings: Assessment['holding'][], resolved: ResolvedAddress[], wallets: TrackedWallet[]): Promise<void> {
@@ -3310,10 +3100,6 @@ export class App {
 
   // ---- Fast volume monitoring ---------------------------------------------------------------
 
-  /** Live stay-or-close call per card, from the fast volume check. */
-  protected readonly liveByRow = signal<Map<string, LiveCall & { at: number }>>(new Map());
-  /** Speed of the latest price drop vs each position's range (fastdrop.ts), from the same candles. */
-  protected readonly liveDrop = signal<Map<string, FastDrop>>(new Map());
   /** Fast-drop alerts sent, with the price each drop started from (to say when it's been won back). */
   private readonly dropAlerts = new Map<string, { fromPrice: number; t: number }>();
   private liveBusy = false;
@@ -3393,19 +3179,7 @@ export class App {
   // ---- Sliding horizon (horizon.ts, drift.ts, indicators.ts) --------------------------------
 
   private readonly horizon = inject(HorizonService);
-  /** Each card's band, drift and trend from the last live check. */
-  protected readonly hzByRow = signal<Map<string, HorizonRead & { at: number }>>(new Map());
   private readonly hzState = new Map<string, { streak: number; barT?: number }>();
-  /** Positions marked "Waiting for recovery": judged on the longest band, only crash alerts. */
-  private readonly waitingKey = 'lp-close-advisor-waiting';
-  protected readonly waitingRows = signal<Set<string>>(this.loadWaiting());
-  private loadWaiting(): Set<string> {
-    try {
-      return new Set(JSON.parse(localStorage.getItem(this.waitingKey) ?? '[]'));
-    } catch {
-      return new Set();
-    }
-  }
   protected toggleWaiting(id: string): void {
     const n = new Set(this.waitingRows());
     if (n.has(id)) n.delete(id);
@@ -3415,11 +3189,6 @@ export class App {
     try {
       localStorage.setItem(this.waitingKey, JSON.stringify([...n]));
     } catch {}
-  }
-  /** Minutes held: from the start of the run in this pool (HawkFi rebalances don't reset it). */
-  private heldMin(a: Assessment): number {
-    const since = a.holding.runStart ?? a.holding.openedAt;
-    return since ? (Date.now() - since) / 60_000 : 0;
   }
   /** Minutes the whole holding has been out of range (0 when any position is in range). */
   private outOfRangeMin(a: Assessment): number {
@@ -3591,41 +3360,6 @@ function trendPerMin(pace: VolumePace): number {
 /** HawkFi's default reshape trigger (Reshape Liquidity, 5 bins) and an assumed cost per rebalance. */
 const HAWKFI_RESHAPE_BINS = 5;
 const HAWKFI_REBALANCE_COST_PCT = 0.1;
-
-interface TpRow {
-  tp?: PeakTp;
-  /** The position's value in SOL at the pool's price, from its on-chain bins, and when it was read. */
-  valueSol?: number;
-  valueAt?: number;
-  /** The positions that value covers (positionSet). */
-  valueFor?: string;
-  note?: string;
-  solUsd: number;
-  /** Detected shape from the on-chain shares, e.g. "Curve-like (…), 62% SOL / 38% token, 69 bins". */
-  shape?: string;
-  /** Why the shape couldn't be read, when it was assumed Spot. */
-  assumedSpot?: string;
-  /** Modelled as HawkFi re-centring on the price. */
-  follows?: boolean;
-  /** Suggested SL under the range bottom: price move from now, the position's value change there (before fees), MC. */
-  sl?: { pricePct: number; positionPct: number; mcap?: number; basis: string; rule: 'buffer' | 'noise'; bufferPct: number; noisePct: number; winBackH?: number; tooVolatile: boolean };
-  shapeReport?: ShapeReport;
-  /** The position's range edges as % from today's price (negative = below). */
-  range?: { lowPct: number; highPct: number };
-  /** Fully out of range: staying vs moving next to the price (rerange.ts), with the call per horizon. */
-  rerange?: { res: RerangeResult; calls: { horizonMin: number; call: RerangeCall }[]; pacePct?: number };  /** When these figures were worked out; `stale` when the latest refresh failed and they're older. */
-  at?: number;
-  stale?: boolean;
-}
-
-/** A position's (or planned position's) shape now, the four shapes compared, and the advice. */
-interface ShapeReport {
-  current?: ShapeName;
-  matchPct?: number;
-  results: ShapeResult[];
-  advice: ShapeAdvice;
-  follows?: boolean;
-}
 
 /** A logged switch suggestion, with what's needed to replay both shapes on real candles. */
 interface ShapeLogEntry {
