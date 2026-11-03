@@ -629,7 +629,7 @@
       <span class="flex items-start gap-3">
         <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-0.5 h-6 px-2.5 text-sm font-semibold">{{ a.verdict }}</span>
         <span class="min-w-0 flex-1">
-          <span class="block truncate pr-20 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}</span>
+          <span class="block truncate pr-20 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}@if (h.cardNo; as no) { <span class="text-sm font-normal text-muted-foreground" [title]="'You hold ' + no.of + ' positions in this pool; each has its own card (#1 opened first).'">#{{ no.n }}</span> }</span>
           <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.runStart && h.openedAt && h.runStart < h.openedAt - 60_000) { · in pool {{ age(h.runStart) }} } @else if (h.openedAt) { · age {{ age(h.openedAt) }} }@if (h.lastRebalance) { · rebalanced {{ age(h.lastRebalance) }} ago }@if (a.pace?.fromCacheAt; as fc) { <span class="text-watch" title="This refresh couldn't get candles (rate limited); showing the last good ones. Retrying."> · candles as of {{ age(fc) }} ago</span> }@if (a.risks[0]?.gmgnStatus?.state === 'missing') { <span class="text-watch" [title]="'GMGN missing: ' + (a.risks[0]!.gmgnStatus!.message ?? '') + ' Tried again on the next refresh.'"> · GMGN missing</span> }</span>
         </span>
       </span>

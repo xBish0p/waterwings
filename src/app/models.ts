@@ -190,7 +190,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   recoverPct: 0,
 };
 
-/** One pool's open positions for one wallet, from Meteora's /portfolio/open. */
+/** One pool's open positions for one wallet, from Meteora's /portfolio/open; split into one per position (cards.ts). */
 export interface PoolHolding {
   wallet: TrackedWallet;
   poolAddress: string;
@@ -220,6 +220,10 @@ export interface PoolHolding {
   runStart?: number;
   /** HawkFi: latest add/remove on the position (reshape or rebalance), epoch ms. */
   lastRebalance?: number;
+  /** Which of the pool's cards this is when you hold more than one position in it (cards.ts). */
+  card?: string;
+  /** This card's number in its pool when there are several (1 = opened first), and how many. */
+  cardNo?: { n: number; of: number };
 }
 
 export type Window = '30m' | '1h' | '2h' | '4h' | '12h' | '24h';

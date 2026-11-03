@@ -24,7 +24,7 @@ import { usdShort } from './poolcheck';
 import { Tier, tierOf } from './tier';
 import { AlertRow, AlertSource, addAlert, repeatsReason, sortAlerts, withoutFirstSeen } from './alerts';
 import { AlertKind, HorizonRead, LiveCall, alertFor, horizonCall, liveCall, livePaceRatio, trendText, volumeTrend } from './monitor';
-import { Assessment, Thresholds, TokenRisk, TrackedWallet, VolumePace, Verdict } from './models';
+import { Assessment, PoolHolding, Thresholds, TokenRisk, TrackedWallet, VolumePace, Verdict } from './models';
 import { CandlesService, LongHistory } from './candles.service';
 import { RefLevel } from './fib';
 import { MeteoraService } from './meteora.service';
@@ -40,6 +40,7 @@ import { PersonalService, WalletHistory } from './personal.service';
 import { PeakState, gaveBack, updatePeak } from './giveback';
 import { Bar, volumePerMin, vsEntry } from './entry-volume';
 import { coversPositions, positionSet, tpAdvice } from './personal';
+import { cardKeys, holdingId, numberCards, runChains, splitHolding } from './cards';
 import { Bucket, afterDip, hawkfiFee, hourBucket, losingAfter, poolAgeBucket, progressPct, sparkPoints, sparkZero, stopTest } from './personal';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
 import { SOUNDS, play, soundFor } from './sounds';
@@ -1131,7 +1132,7 @@ export class App {
     const out = new Map<string, TpRow>();
     await Promise.all(
       holdings.map(async (h) => {
-        const id = `${h.wallet.address}:${h.poolAddress}`;
+        const id = holdingId(h);
         const pace = paces.get(h.poolAddress);
         const pool = pools.get(h.poolAddress);
         const note = (n: string): void => void out.set(id, { note: n, solUsd });
@@ -2559,7 +2560,7 @@ export class App {
   }
 
   rowId(a: Assessment): string {
-    return `${a.holding.wallet.address}:${a.holding.poolAddress}`;
+    return holdingId(a.holding);
   }
 
   async analyze(): Promise<void> {
@@ -2617,16 +2618,21 @@ export class App {
         return [];
       });
 
+      // One card per position: a pool with two of your positions is split (cards.ts).
+      const ownerOf = (h: PoolHolding): string => resolved[wallets.findIndex((w) => w.address === h.wallet.address)]?.owner ?? h.wallet.address;
+      const cards = (await Promise.all(fetched.map((h) => this.splitCards(h, ownerOf(h))))).flat();
+      this.saveCardKeys(cards, now);
+
       // Which side of the range fully out-of-range holdings are on (read-only RPC lookups).
-      const holdings = await Promise.all(
-        fetched.map(async (h) => {
+      const aged = await Promise.all(
+        cards.map(async (h) => {
           const opened = (await Promise.all(h.positions.map((p) => this.meteora.positionOpened(p)))).map((o) => o.openedAt).filter((x): x is number => !!x);
           const hawk = h.wallet.hawkfi || !h.pnlReliable;
           const changes = hawk ? (await Promise.all(h.positions.map((p) => this.meteora.lastLiquidityChange(p)))).filter((x): x is number => !!x) : [];
           const withAge = {
             ...h,
             openedAt: opened.length ? Math.min(...opened) : undefined,
-            runStart: this.runStarts.get(`${h.wallet.address}:${h.poolAddress}`),
+            runStart: this.runStarts.get(holdingId(h)),
             lastRebalance: changes.length ? Math.max(...changes) : undefined,
           };
           const allOut = h.positions.length > 0 && h.positionsOutOfRange.length === h.positions.length;
@@ -2635,6 +2641,7 @@ export class App {
           return { ...withAge, rangeSide: side };
         }),
       );
+      const holdings = numberCards(aged);
       // HawkFi runs: walk back through rebalances in the background (cached), then re-assess.
       this.updateRuns(holdings, resolved, wallets).catch(() => undefined);
 
@@ -2748,7 +2755,7 @@ export class App {
         const long = [h.tokenXMint, h.tokenYMint].map((m) => longs.get(m)).find((x) => x);
         const pace = withNormal(paces.get(h.poolAddress), this.rhythm.rhythm(), now);
         // Sliding horizon (Settings): the card's volume reasons use the live check's band read when there is one.
-        const hz = t.horizonAlerts ? this.hzByRow().get(`${h.wallet.address}:${h.poolAddress}`) : undefined;
+        const hz = t.horizonAlerts ? this.hzByRow().get(holdingId(h)) : undefined;
         return assess(h, pools.get(h.poolAddress), tokenRisks, t, oldest, now, pace, this.journal.activeModel(), long, this.journal.activeModel15(), undefined, this.rhythm.rhythm()?.nowVsNormal, hz);
       }),
     );
@@ -2906,6 +2913,53 @@ export class App {
     } catch {}
   }
 
+  /**
+   * Which card each open position is on (cards.ts cardKeys), kept in this browser so a card's peak, age
+   * and logs carry on across refreshes, rebalances and reloads; positions unseen for 3 days are dropped.
+   */
+  private readonly cardKeyOf = new Map<string, { k: string; at: number }>(this.loadCardKeys());
+  /** The card keys each pool had on the last refresh. */
+  private lastCards = new Map<string, string[]>();
+  private loadCardKeys(): [string, { k: string; at: number }][] {
+    try {
+      return JSON.parse(localStorage.getItem('lp-close-advisor-card-keys') ?? '[]');
+    } catch {
+      return [];
+    }
+  }
+  private saveCardKeys(cards: PoolHolding[], now: number): void {
+    this.lastCards = new Map();
+    for (const h of cards) {
+      const pk = `${h.wallet.address}:${h.poolAddress}`;
+      this.lastCards.set(pk, [...(this.lastCards.get(pk) ?? []), h.card ?? '']);
+      for (const p of h.positions) this.cardKeyOf.set(p, { k: h.card ?? '', at: now });
+    }
+    for (const [p, v] of this.cardKeyOf) if (now - v.at > 3 * 86_400_000) this.cardKeyOf.delete(p);
+    try {
+      localStorage.setItem('lp-close-advisor-card-keys', JSON.stringify([...this.cardKeyOf]));
+    } catch {}
+  }
+  /** A pool's holding as one card per open position, each knowing which card it is. */
+  private async splitCards(h: PoolHolding, owner: string): Promise<PoolHolding[]> {
+    let parts = [h];
+    let chains = new Map<string, string[]>();
+    let order = h.positions;
+    if (h.positions.length > 1) {
+      // Without the pool's position list (a failed read), the pool's figures are shared out evenly.
+      const ps = await this.meteora.poolPositions(h.poolAddress, owner).catch(() => []);
+      parts = splitHolding(h, ps);
+      chains = new Map([...runChains(ps)].map(([k, c]) => [k, c.map((p) => p.address)]));
+      // Oldest run first, so the pool's existing card (its peak, age and logs) stays with the position
+      // it was tracking before the second one opened.
+      const created = new Map(ps.map((p) => [p.address, p.created]));
+      const start = (a: string): number => Math.min(Infinity, ...(chains.get(a) ?? [a]).map((x) => created.get(x) ?? Infinity));
+      order = [...h.positions].sort((a, b) => start(a) - start(b));
+    }
+    const known = new Map([...this.cardKeyOf].map(([p, v]) => [p, v.k]));
+    const keys = cardKeys(order, known, chains, this.lastCards.get(`${h.wallet.address}:${h.poolAddress}`) ?? []);
+    return parts.map((p) => ({ ...p, card: (p.positions.length === 1 ? keys.get(p.positions[0]) : undefined) || undefined }));
+  }
+
   /** "40m", "3h", "2d" for a duration in hours. */
   // ---- Your record (from your own closed positions; display only) ---------------------------
 
@@ -2945,7 +2999,7 @@ export class App {
         const old = prev.get(id);
         let s = updatePeak(old, since, pct, now);
         const pair = `${a.holding.tokenX}-${a.holding.tokenY}`;
-        const log = (kind: 'peak' | 'giveback') => void postJson(`${location.origin}/api/journal/peaks`, { id: `${a.holding.poolAddress}:${now}:${kind}`, t: now, kind, pool: a.holding.poolAddress, symbol: pair, peak: s.peak, pct, since, hawkfi: a.holding.wallet.hawkfi || undefined }).catch(() => undefined);
+        const log = (kind: 'peak' | 'giveback') => void postJson(`${location.origin}/api/journal/peaks`, { id: `${a.holding.poolAddress}:${a.holding.card ? a.holding.card + ':' : ''}${now}:${kind}`, t: now, kind, pool: a.holding.poolAddress, card: a.holding.card, symbol: pair, peak: s.peak, pct, since, hawkfi: a.holding.wallet.hawkfi || undefined }).catch(() => undefined);
         // A new high of at least 5 points over the last one logged.
         if (s.peak >= 5 && s.peak >= (old && old.since === since ? old.peak : 0) + 5) log('peak');
         if (!s.alarmedAt && gaveBack(s, pct, t.giveBackMinPct, t.giveBackSharePct)) {
@@ -2994,9 +3048,10 @@ export class App {
     this.loggedAt.set(id, { t: now, sig });
     const h = a.holding;
     const row = {
-      id: `${h.poolAddress}:${now}`,
+      id: `${h.poolAddress}:${h.card ? h.card + ':' : ''}${now}`,
       t: now,
       pool: h.poolAddress,
+      card: h.card,
       symbol: `${h.tokenX}-${h.tokenY}`,
       hawkfi: h.wallet.hawkfi || undefined,
       pnlSol: pn ? Math.round(pn.sol * 1e4) / 1e4 : undefined,
@@ -3062,13 +3117,15 @@ export class App {
    */
   protected runResult(a: Assessment): { sol: number; pct: number; grossSol: number; grossPct: number; freshSol: number } | undefined {
     const h = a.holding;
-    const r = this.personal.runs().get(`${h.wallet.address}:${h.poolAddress}`);
+    // The run of each open position on the card (one, unless the pool couldn't be split): a position
+    // whose run isn't read yet (just opened, or a rebalance) leaves the card waiting, so the value and
+    // the deposits cover the same positions (MAMESUKE read +101% when a second position's value met
+    // the first one's deposits).
+    const rs = h.positions.map((p) => this.personal.runs().get(p));
     const sol = this.solUsdNow();
-    if (!r || !sol || !(r.freshSol > 0)) return undefined;
-    // A position opened or closed since the run was read (a second position in the pool, or a rebalance):
-    // the run's deposits and the value would cover different positions (MAMESUKE read +101% when a
-    // second position's value met the first one's deposits). Wait for the next read.
-    if (!coversPositions(r.open, h.positions)) return undefined;
+    if (!rs.length || rs.some((x) => !x)) return undefined;
+    const r = rs.reduce((s, x) => ({ freshSol: s.freshSol + x!.freshSol, leftSol: s.leftSol + x!.leftSol, leftTokens: s.leftTokens + x!.leftTokens * x!.tokenPriceSol, claimsSol: s.claimsSol + x!.claimsSol, tokenPriceSol: 1 }), { freshSol: 0, leftSol: 0, leftTokens: 0, claimsSol: 0, tokenPriceSol: 1 });
+    if (!sol || !(r.freshSol > 0)) return undefined;
     // Value now: from the on-chain bins at the pool's price when fresh (Meteora's balance can price the
     // token side well above the pool in a dump: CAPY read 0.64 SOL minutes before it withdrew 0.36).
     const row = this.tpByRow().get(this.rowId(a));
@@ -3153,7 +3210,7 @@ export class App {
     const next = new Map(this.entryVol());
     const now = Date.now();
     for (const h of holdings) {
-      const id = `${h.wallet.address}:${h.poolAddress}`;
+      const id = holdingId(h);
       const since = h.runStart ?? h.openedAt;
       if (!since) continue;
       const prev = next.get(id);
@@ -3188,7 +3245,13 @@ export class App {
   private async updateRuns(holdings: Assessment['holding'][], resolved: ResolvedAddress[], wallets: TrackedWallet[]): Promise<void> {
     void this.updateEntryVolumes(holdings);
     // Keep the realised part of HawkFi runs current for the "your stop" line.
-    void this.personal.refreshHeld(holdings.filter((h) => h.wallet.hawkfi || !h.pnlReliable).map((h) => ({ wallet: h.wallet, pool: h.poolAddress, positions: h.positions })));
+    const byPool = new Map<string, { wallet: TrackedWallet; pool: string; positions: string[] }>();
+    for (const h of holdings.filter((h) => h.wallet.hawkfi || !h.pnlReliable)) {
+      const g = byPool.get(`${h.wallet.address}:${h.poolAddress}`) ?? { wallet: h.wallet, pool: h.poolAddress, positions: [] };
+      g.positions.push(...h.positions);
+      byPool.set(`${h.wallet.address}:${h.poolAddress}`, g);
+    }
+    void this.personal.refreshHeld([...byPool.values()]);
     let changed = false;
     for (const h of holdings) {
       if (!(h.wallet.hawkfi || !h.pnlReliable) || !h.positions.length) continue;
@@ -3206,7 +3269,7 @@ export class App {
         opened = prevOpened;
         start = prevOpened;
       }
-      const key = `${h.wallet.address}:${h.poolAddress}`;
+      const key = holdingId(h);
       // A holding that was here last refresh keeps the earliest start found so far: after a rebalance
       // the chain may come up short (failed lookup), which mustn't reset the age to 0m.
       const merged = mergeRunStart(this.runStarts.get(key), start, this.heldLast.has(key));
@@ -3215,10 +3278,10 @@ export class App {
         changed = true;
       }
     }
-    this.heldLast = new Set(holdings.map((h) => `${h.wallet.address}:${h.poolAddress}`));
+    this.heldLast = new Set(holdings.map((h) => holdingId(h)));
     this.saveRuns();
     if (changed && this.raw) {
-      this.raw.holdings = this.raw.holdings.map((h) => ({ ...h, runStart: this.runStarts.get(`${h.wallet.address}:${h.poolAddress}`) }));
+      this.raw.holdings = numberCards(this.raw.holdings.map((h) => ({ ...h, runStart: this.runStarts.get(holdingId(h)) })));
       this.reassess();
     }
   }

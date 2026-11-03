@@ -3,6 +3,7 @@ import { SettingsService } from './settings.service';
 import { PoolHolding, PoolStats, TrackedWallet, WINDOW_MINUTES, Window } from './models';
 import { getJson } from './http';
 import { PoolSummary } from './poolcheck';
+import { PoolPosition, poolPosition } from './cards';
 
 const DLMM = 'https://dlmm.datapi.meteora.ag';
 
@@ -48,6 +49,18 @@ export class MeteoraService {
       if (!res.hasNext) break;
     }
     return holdings;
+  }
+
+  private readonly poolPositionsCache = new Map<string, { at: number; value: Promise<PoolPosition[]> }>();
+  /** Your positions in one pool, open and closed (newest 100), for splitting it into cards; kept a minute. */
+  poolPositions(pool: string, owner: string): Promise<PoolPosition[]> {
+    const key = `${owner}:${pool}`;
+    const hit = this.poolPositionsCache.get(key);
+    if (hit && Date.now() - hit.at < 60_000) return hit.value;
+    const value = getJson<any>(`${DLMM}/positions/${pool}/pnl?user=${owner}&page=1&page_size=100`).then((r) => (r.positions ?? []).map(poolPosition));
+    this.poolPositionsCache.set(key, { at: Date.now(), value });
+    value.catch(() => this.poolPositionsCache.delete(key));
+    return value;
   }
 
   private readonly openedCache = new Map<string, Promise<{ openedAt?: number; pool?: string }>>();

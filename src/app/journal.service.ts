@@ -22,6 +22,7 @@ import {
   trackRecord,
 } from './learn';
 import { getJson } from './http';
+import { holdingId } from './cards';
 
 const API = '/api/journal';
 /** A gap this long between sightings starts a new episode for a position. */
@@ -278,7 +279,7 @@ export class JournalService {
       const o = a.outlook;
       if (!o) continue;
       const h = a.holding;
-      const key = `${h.wallet.address}:${h.poolAddress}`;
+      const key = holdingId(h);
       let episodeStart = true;
       let checkpoint: number | undefined;
       if (!check) {
@@ -396,7 +397,7 @@ export class JournalService {
         const t1 = Math.floor(p.t / 1000) + h * 60;
         // Range, presence and value are only known when scoring live, close to the horizon.
         const fresh = p.kind !== 'check' && now - t1 * 1000 < 15 * 60_000;
-        const holding = live.find((a) => `${a.holding.wallet.address}:${a.holding.poolAddress}` === p.key)?.holding;
+        const holding = live.find((a) => holdingId(a.holding) === p.key)?.holding;
         const out = scoreOutcome(p, h, candles, {
           recoverPct,
           now,
