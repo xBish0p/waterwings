@@ -1,0 +1,56 @@
+# Component plan
+
+Splitting the one App component (app.ts ~3,650 lines, app.html ~1,780) into stores and components,
+with fewer outside API calls on the way. Agreed with Corey on 3 Nov 2026; first focus: shared data
+and API call reduction. Behaviour stays the same at every step unless a line says otherwise.
+
+How it's tracked: one commit per step, named after its line here; a step is ticked when it's merged.
+Each step is built in a worktree, tested (`ng test`, `test:server`, build) and checked in a test copy.
+
+## Measuring
+
+- [x] API usage log: every 10 minutes the app appends the last 10 minutes of outside calls per source
+      and purpose to `data/api-usage.jsonl` (counts only). Needs the journal server restarted once.
+- [ ] Baseline: an hour or more of the log (or a Settings → API usage screenshot) before step 1 lands.
+- [ ] After: the same, once the data layer and stores are in.
+
+## Phase 1: shared data layer (API calls)
+
+TTL caches with in-flight dedupe, so every feature asks one place instead of calling the API itself.
+
+- [ ] 1.1 Positions in a pool (Meteora `/positions/{pool}/pnl`): one read per pool and owner, shared by
+      the card split, the HawkFi run reader and the closed-history refresh (today: 3 callers).
+- [ ] 1.2 Position events (Meteora `/positions/{pos}/historical`): one cache for open time, last
+      rebalance and the HawkFi run's deposits (today: 2 callers).
+- [ ] 1.3 HawkFi run start from the pool's positions list (cards.ts runChains) instead of the RPC
+      walk-back on every refresh; the walk-back only when the list can't be read.
+- [ ] 1.4 Meteora 5-minute bars per pool: one cache for volume vs entry, re-range scoring, journal
+      scoring and the candles service (today: 5 callers).
+- [ ] 1.5 GeckoTerminal candles per pool and timeframe shared by the candles, horizon and journal
+      services (today: 3 caches).
+
+## Phase 2: stores (shared state out of App)
+
+- [ ] 2.1 ChecksStore: Pool checks, the feed, the queue, Missed Opens.
+- [ ] 2.2 AlertsStore: Telegram, alarms, notifications.
+- [ ] 2.3 PositionsStore: refresh, assessments, peaks, runs, cards, TP rows, live calls and their timers.
+
+## Phase 3: components
+
+- [ ] 3.1 PositionCard (header, tiles, range, volume, reason, flags) with per-card computed values.
+- [ ] 3.2 PoolsSidebar: PoolsSidebar, MissedOpens, PoolRow, PoolRowDetails, PoolTimeline, SkippedFold.
+- [ ] 3.3 PositionsTab (summary, alerts box).
+- [ ] 3.4 PoolCheckTab: CheckPanel, CheckLog, CheckResult (@defer).
+- [ ] 3.5 RecordTab (@defer).
+- [ ] 3.6 SettingsTab: Appearance, AlertSounds, WalletsSettings, WatchedWallets, KeysSettings, ApiUsage (@defer).
+
+## Phase 4: tidy-up
+
+- [ ] 4.1 Leftover helpers into their pure .ts modules.
+- [ ] 4.2 CLAUDE.md rule: App is a shell; one component per section or repeated item; no new UI in App.
+
+## Notes
+
+- Order matters in a few places: peaks load after the one-time run migrations; the give-back alarm reads
+  PnL that depends on the run data; cards keep their ids (cards.ts holdingId) across the move.
+- Test copies share the rate limits with the live app: one at a time.

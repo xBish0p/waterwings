@@ -35,6 +35,8 @@ const FILES = {
   // so closed positions can show what you'd have made at each signal.
   'position-log': join(DATA, 'position-log.jsonl'),
   'alerts-log': join(DATA, 'alerts-log.jsonl'),
+  // Outside API calls per source and purpose, every 10 minutes (counts only), to measure call savings.
+  'api-usage': join(DATA, 'api-usage.jsonl'),
 };
 const MODEL = join(DATA, 'model.json');
 // Solana Tracker credits used this billing period (no key, just counts).

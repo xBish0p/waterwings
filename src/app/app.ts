@@ -942,6 +942,13 @@ export class App {
     }, 30_000);
     const usageTimer = setInterval(() => this.tab() === 'settings' && !document.hidden && this.refreshUsage(), 10_000);
     destroyRef.onDestroy(() => clearInterval(usageTimer));
+    // Every 10 minutes, the last 10 whole minutes of outside calls go to the journal (counts only).
+    const usageLogTimer = setInterval(() => {
+      const to = Math.floor(Date.now() / 60_000);
+      const rows = usage.between(to - 10, to).filter((r) => !r.source.startsWith('Journal'));
+      if (rows.length) void postJson(`${location.origin}/api/journal/api-usage`, rows.map((r) => ({ id: `${to}:${r.source}:${r.purpose}`, t: to * 60_000, minutes: 10, hidden: document.hidden || undefined, ...r }))).catch(() => undefined);
+    }, 10 * 60_000);
+    destroyRef.onDestroy(() => clearInterval(usageLogTimer));
     effect(() => this.tab() === 'settings' && untracked(() => this.refreshUsage()));
     // Ctrl+Shift+H toggles privacy mode.
     const onKey = (e: KeyboardEvent) => {
