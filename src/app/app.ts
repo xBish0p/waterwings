@@ -35,7 +35,7 @@ import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './smart-lp';
-import { FeedFilter, TimelineItem, foldAlerts, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
+import { FeedFilter, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
 import { PeakState, gaveBack, updatePeak } from './giveback';
 import { Bar, volumePerMin, vsEntry } from './entry-volume';
@@ -1861,10 +1861,8 @@ export class App {
   protected readonly feedFilters: { id: FeedFilter; label: string }[] = [
     { id: 'all', label: 'All' },
     { id: 'alerts', label: 'Alerts' },
-    { id: 'mine', label: 'Mine' },
     { id: 'opens', label: 'Opens' },
-    { id: 'pinned', label: 'Pinned' },
-    { id: 'skips', label: 'Skips' },
+    { id: 'mine', label: 'Mine' },
   ];
   /** Rows for the filter, plus (under All) the plain skips taken out of the list, for the "N skipped" row. */
   private readonly feedSplit = computed(() => {
@@ -1887,12 +1885,86 @@ export class App {
     const bothSkip = (p: { calls?: { quick: string; hold: string }; verdict: string }) => (p.calls ? p.calls.quick === 'Skip' && p.calls.hold === 'Skip' : p.verdict === 'Skip');
     const otherCall = new Set(this.recentChecks().filter((r) => !bothSkip(r.latest)).map((r) => tokenOf(r.latest)));
     const once = (xs: typeof rows) => oneSkipPerToken(xs, (x) => tokenOf(x.r.latest), (x) => bothSkip(x.r.latest), (k) => !otherCall.has(k));
+    void once;
+    // One row per token: the newest check leads, an earlier Open is kept (never hidden by a later call).
     const kept = rows.filter((x) => keepRow(x.keep, f));
-    if (f !== 'all') return { rows: (f === 'skips' ? kept : once(kept)).map((x) => x.r), skipped: [] as typeof kept[number]['r'][] };
-    return { rows: once(kept.filter((x) => !x.keep.skip)).map((x) => x.r), skipped: kept.filter((x) => x.keep.skip).map((x) => x.r) };
+    const groups = groupByToken(kept, (x) => tokenOf(x.r.latest), (x) => x.keep.open).map((g) => ({
+      ...g.row.r,
+      n: g.all.length,
+      openP: g.open?.r.latest,
+      skip: g.all.every((x) => x.keep.skip),
+    }));
+    if (f !== 'all') return { rows: groups, skipped: [] as typeof groups };
+    return { rows: groups.filter((g) => !g.skip), skipped: groups.filter((g) => g.skip) };
   });
   protected readonly feedRows = computed(() => this.feedSplit().rows);
   protected readonly skippedRows = computed(() => this.feedSplit().skipped);
+
+  /** Open calls you haven't looked at (last 24h, one per token), cleared when you open them. */
+  protected readonly seenOpens = signal<Set<string>>(this.loadSeenOpens());
+  private loadSeenOpens(): Set<string> {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('lp-close-advisor-seen-opens') ?? '[]'));
+    } catch {
+      return new Set();
+    }
+  }
+  protected markOpensSeen(ids: string[]): void {
+    const next = new Set(this.seenOpens());
+    for (const id of ids) next.add(id);
+    this.seenOpens.set(next);
+    try {
+      localStorage.setItem('lp-close-advisor-seen-opens', JSON.stringify([...next].slice(-500)));
+    } catch {}
+  }
+  protected readonly missedOpens = computed(() => {
+    const since = this.clock() - 24 * 3600_000;
+    const seen = this.seenOpens();
+    const opens = this.recentChecks().map((r) => r.latest).filter((p) => p.t >= since && isOpenCall(p) && !seen.has(p.id)).sort((a, b) => b.t - a.t);
+    const byToken = new Map<string, typeof opens>();
+    for (const p of opens) byToken.set(p.mint ?? p.pool, [...(byToken.get(p.mint ?? p.pool) ?? []), p]);
+    return [...byToken.values()].map((ps) => ({ p: ps[0], ids: ps.map((x) => x.id) }));
+  });
+  /** Alerts waiting for a check, in one line: running, waiting, and not checked (with a Check). */
+  protected readonly pendingSummary = computed(() => {
+    const nl = this.nowLines();
+    const by = (s: string) => nl.filter((l) => l.state === s);
+    const unchecked = nl.filter((l) => l.state === 'unchecked' || l.state === 'failed');
+    return { running: by('running')[0]?.alert.name, waiting: by('waiting').length, retrying: by('retrying').length, unchecked: unchecked.length, firstUnchecked: unchecked[0]?.alert.id };
+  });
+
+  /** Serious warnings for a check, in words (one ⚠ on the row, the list on hover). */
+  protected checkWarnings(p: any): string[] {
+    const out: string[] = [];
+    for (const x of this.exitsOf(p.mint)) if (x.level === 'close' || x.level === 'watch') out.push(`${this.groupLabel[x.kind]} ${this.groupWord(x.level)}`);
+    const rug = p.snapshot?.r?.rug?.level;
+    if (rug === 'High' || rug === 'Elevated') out.push(`Rug risk ${rug}`);
+    const sn = p.plan?.sanity;
+    if (sn?.solSide !== undefined && sn.solSide < 0.5) out.push(`${sn.solSide.toFixed(2)} SOL side (arb risk)`);
+    if (sn?.gapPct !== undefined && Math.abs(sn.gapPct) > 15) out.push(`Pool price ${sn.gapPct > 0 ? '+' : ''}${sn.gapPct.toFixed(0)}% vs market`);
+    if (p.gmgn === 'missing') out.push('Made without GMGN data');
+    return out;
+  }
+  /** The row's call: one word when Quick and Hold agree, "Open · Wait" when they differ. */
+  protected callText(p: any): { text: string; tone: 'hold' | 'watch' | 'muted' } {
+    const q = p.calls ? this.shortCall(p.calls.quick) : this.shortCall(p.verdict);
+    const h = p.calls ? this.shortCall(p.calls.hold) : q;
+    const tone = isOpenCall(p) ? 'hold' : q === 'Skip' && h === 'Skip' ? 'muted' : 'watch';
+    return { text: q === h ? q : `${q} · ${h}`, tone };
+  }
+  protected markWord(m: string): string {
+    return m === '✓' ? 'right' : m === '✗' ? 'wrong' : 'pending';
+  }
+
+  /** Re-checks asked for while a check runs wait their turn instead of being refused. */
+  private readonly recheckQueue: { latest: any }[] = [];
+  protected queuedRecheck = signal(0);
+  private readonly recheckDrain = effect(() => {
+    if (this.checkBusy() || !this.queuedRecheck()) return;
+    const next = this.recheckQueue.shift();
+    this.queuedRecheck.set(this.recheckQueue.length);
+    if (next) untracked(() => void this.recheck(next));
+  });
   /** The "N skipped" row under All, opened to list them. */
   protected readonly skipsOpen = signal(false);
   protected readonly sourceIcon: Record<string, string> = { ting: '🔥', call: '📣', smartlp: '🧠' };
@@ -2339,6 +2411,9 @@ export class App {
    * window).
    */
   protected openCheck(p: { id: string; pool: string; mint?: string; plan?: unknown }): void {
+    // Opening a check counts as seeing its token's Open calls.
+    const tok = p.mint ?? p.pool;
+    this.markOpensSeen(this.recentChecks().map((r) => r.latest).filter((x) => (x.mint ?? x.pool) === tok && isOpenCall(x)).map((x) => x.id));
     this.loadCheck({ latest: p });
     this.logOpen.update((s) => new Set(s).add(p.id));
     this.reveal(`log-${p.id}`);
@@ -2346,6 +2421,11 @@ export class App {
 
   /** Re-check from the Pools card: your own check, so the Pool check panel opens and comes into view. */
   protected recheckRow(r: { latest: any }): void {
+    if (this.checkBusy()) {
+      this.recheckQueue.push(r);
+      this.queuedRecheck.set(this.recheckQueue.length);
+      return;
+    }
     void this.recheck(r);
     this.reveal('check-panel');
   }

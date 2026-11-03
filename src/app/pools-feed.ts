@@ -168,3 +168,21 @@ export function timelineSummary(items: TimelineItem[], callOf: (checkId: string)
   if (calls.length > 1 && calls[0] !== calls.at(-1)) parts.push(`${calls[0]} → ${calls.at(-1)}`);
   return parts.join(' · ');
 }
+
+/**
+ * One row per token: the newest check leads, the rest are counted, and the newest Open in the group is
+ * kept so an Open is never hidden by a later Wait or Skip. Rows come newest first.
+ */
+export function groupByToken<T>(rows: T[], token: (r: T) => string, isOpen: (r: T) => boolean): { row: T; all: T[]; open?: T }[] {
+  const groups = new Map<string, { row: T; all: T[]; open?: T }>();
+  for (const r of rows) {
+    const k = token(r);
+    const g = groups.get(k);
+    if (!g) groups.set(k, { row: r, all: [r], open: isOpen(r) ? r : undefined });
+    else {
+      g.all.push(r);
+      if (!g.open && isOpen(r)) g.open = r;
+    }
+  }
+  return [...groups.values()];
+}

@@ -74,56 +74,45 @@
         }
       }
 
-      <!-- Now: your running check, then alerts without a check yet. Always three lines high ("Idle" when empty). -->
-      @let nl = nowLines();
-      @let mineRunning = userChecks() > 0;
-      @let nowShown = mineRunning ? 2 : 3;
-      <div class="mx-4 flex flex-col rounded-md border bg-muted/30 px-2 py-1">
+      <!-- Missed Opens: Open calls you haven't opened yet (cleared once seen), then pending alerts in one line. -->
+      @let mo = missedOpens();
+      @let ps = pendingSummary();
+      <div class="mx-4 flex flex-col gap-0.5 rounded-md border bg-muted/30 px-2 py-1">
         <div class="flex h-5 items-center justify-between text-[11px] uppercase tracking-wider text-muted-foreground">
-          <span>Now</span>
-          @if (nl.length > nowShown) { <button type="button" class="normal-case tracking-normal underline-offset-2 hover:underline" (click)="nowOpen.set(!nowOpen())" [attr.aria-expanded]="nowOpen()">{{ nowOpen() ? 'show less' : '+' + (nl.length - nowShown) + ' more' }}</button> }
+          <span>Missed Opens@if (mo.length) { <span class="normal-case tracking-normal text-hold"> · {{ mo.length }}</span> }</span>
+          @if (mo.length) { <button type="button" class="normal-case tracking-normal underline-offset-2 hover:underline" (click)="markOpensSeen(mo.flatMap((m) => m.ids))">Clear</button> }
         </div>
-        <ul class="flex flex-col" [class.h-[4.5rem]]="!nowOpen()" [class.overflow-hidden]="!nowOpen()">
-          @if (mineRunning) {
-            <li class="flex h-6 items-center gap-2 rounded-sm bg-hold-bg px-1 text-sm text-hold">
-              <hlm-spinner aria-label="Checking" class="shrink-0" />
-              <span class="min-w-0 flex-1 truncate font-medium">{{ checkingName() || 'Your check' }}</span>
-              <span class="shrink-0 text-xs">your check · goes first</span>
-            </li>
+        @for (m of mo.slice(0, 4); track m.p.id) {
+          <button type="button" class="flex h-6 items-center gap-2 rounded-sm px-1 text-left text-sm hover:bg-muted/50" (click)="openCheck(m.p)" [title]="'Open call on ' + m.p.symbol + ', ' + age(m.p.t) + ' ago. Click to open the check.'">
+            <span class="size-2 shrink-0 rounded-full bg-hold" aria-hidden="true"></span>
+            <span class="min-w-0 flex-1 truncate font-medium">{{ m.p.symbol.replace('-SOL', '') }}</span>
+            <span class="shrink-0 text-xs text-hold">{{ callText(m.p).text }}</span>
+            <span class="w-9 shrink-0 text-right text-xs text-muted-foreground">{{ shortAge(m.p.t) }}</span>
+          </button>
+        }
+        @if (!mo.length) { <span class="flex h-6 items-center px-1 text-xs text-muted-foreground">None: you've seen every Open.</span> }
+        @if (mo.length > 4) { <span class="px-1 text-xs text-muted-foreground">+{{ mo.length - 4 }} more under Opens</span> }
+        <span class="flex h-6 items-center gap-2 border-t px-1 text-xs text-muted-foreground">
+          @if (userChecks() > 0) { <hlm-spinner aria-label="Checking" /><span class="truncate text-hold">{{ checkingName() || 'your check' }}</span> }
+          @else if (ps.running) { <hlm-spinner aria-label="Checking" /><span class="truncate">checking {{ ps.running }}</span> }
+          @else { <span>Idle@if (ting.status().lastAlertAt; as la) { · last alert {{ shortAge(la) }} }</span> }
+          <span class="flex-1"></span>
+          @if (ps.waiting) { <span title="Alerts in line for a check; a check you start goes first">{{ ps.waiting }} waiting</span> }
+          @if (queuedRecheck()) { <span title="Re-checks you asked for, run in turn">{{ queuedRecheck() }} re-check{{ queuedRecheck() === 1 ? '' : 's' }} queued</span> }
+          @if (ps.unchecked) {
+            <span title="Came in while the app was closed or reloading, or the check failed">{{ ps.unchecked }} not checked</span>
+            <button hlmBtn variant="ghost" size="xs" type="button" (click)="checkAlertNow(ps.firstUnchecked!)" title="Check the newest one now (as your own check)">Check</button>
           }
-          @for (ln of nowOpen() ? nl : nl.slice(0, nowShown); track ln.alert.id) {
-            <li class="flex h-6 items-center gap-2 px-1 text-sm">
-              <span class="w-4 shrink-0 text-center text-xs" [title]="sourceName[ln.alert.source]">{{ sourceIcon[ln.alert.source] }}</span>
-              <span class="min-w-0 flex-1 truncate">{{ ln.alert.name }}</span>
-              @switch (ln.state) {
-                @case ('running') { <span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><hlm-spinner aria-label="Checking" />checking</span> }
-                @case ('waiting') { <span class="shrink-0 text-xs text-muted-foreground" title="In line for a check; a check you start goes first">waiting</span> }
-                @case ('retrying') { <span class="shrink-0 text-xs text-muted-foreground" [title]="ln.note ?? ''">no pool · {{ ln.retryAt ? clockTime(ln.retryAt) : '' }}</span> }
-                @case ('failed') { <span class="shrink-0 text-xs text-watch" [title]="ln.note ?? ''">{{ ln.note && ln.note.includes('No Meteora') ? 'no pool' : 'check failed' }}</span> }
-                @default { <span class="shrink-0 text-xs text-muted-foreground" title="Not checked: it came in while the app was closed or reloading">not checked</span> }
-              }
-              <span class="shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground" [title]="age(ln.alert.t) + ' ago'">{{ shortAge(ln.alert.t) }}</span>
-              @if (ln.state === 'failed' || ln.state === 'unchecked') { <button hlmBtn variant="ghost" size="xs" type="button" (click)="checkAlertNow(ln.alert.id)" title="Check it now (as your own check)">Check</button> }
-            </li>
-          }
-          @if (!mineRunning && !nl.length) {
-            <li class="flex h-6 items-center px-1 text-xs text-muted-foreground">Idle@if (ting.status().lastAlertAt; as la) { · last alert {{ age(la) }} ago }</li>
-          }
-        </ul>
+        </span>
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2 px-4">
         <span class="flex flex-wrap items-center gap-1" role="group" aria-label="Show">
           @for (f of feedFilters; track f.id) {
-            <button hlmBtn size="xs" type="button" [variant]="feedFilter() === f.id ? 'secondary' : 'ghost'" [attr.aria-pressed]="feedFilter() === f.id" (click)="feedFilter.set(f.id)">{{ f.label }}@if (f.id === 'pinned' && checkPrefs().pinned.length) { <span class="text-watch"> ★{{ checkPrefs().pinned.length }}</span> }</button>
+            <button hlmBtn size="xs" type="button" [variant]="feedFilter() === f.id ? 'secondary' : 'ghost'" [attr.aria-pressed]="feedFilter() === f.id" (click)="feedFilter.set(f.id)">{{ f.label }}</button>
           }
         </span>
-        <span class="flex items-center gap-2">
-          <span class="text-xs text-muted-foreground" title="Quick judged at 20 min, Hold at 4h">Quick · Hold</span>
-          @if (checkPrefs().pinned.length) {
-            <button hlmBtn variant="outline" size="xs" type="button" (click)="recheckPinned()" [disabled]="checkBusy()">Re-check pinned</button>
-          }
-        </span>
+        <span class="text-xs text-muted-foreground" title="The call: Quick (next 20 min) · Hold (1-4h). The marks after it: how each turned out, Quick at 20 min, Hold at 4h (✓ right, ✗ wrong, ~ pending)">Quick · Hold</span>
       </div>
       @if (removedRow(); as rr) {
         <p class="mx-4 flex items-center justify-between rounded-md border bg-muted/40 px-2 py-1 text-xs" role="status">Removed a {{ rr.symbol }} check. <button hlmBtn variant="ghost" size="xs" type="button" (click)="undoRemoveRow()">Undo</button></p>
@@ -140,81 +129,55 @@
             @let rt = rowTing(p);
             @let ts = rt?.stats;
             @let opened = isOpenCall(p);
-            <!-- An Open call gets the green Open colour, and pulses for its first two minutes. -->
-            <li class="group flex flex-col gap-1 rounded-md border-l-2 border-l-transparent px-2 py-1.5 text-sm hover:bg-muted/50 focus-within:bg-muted/50" [class.border-l-hold]="opened" [class.bg-hold-bg]="opened" [class.ring-1]="opened && clock() - p.t < 120_000" [class.ring-hold]="opened && clock() - p.t < 120_000" [class.animate-pulse]="opened && clock() - p.t < 120_000">
-              <!-- In a narrow card (under 24rem) the row actions get their own line, always shown, so nothing is clipped. -->
-              <span class="flex items-center gap-1.5 @max-[24rem]:flex-wrap">
-                <!-- Where the check came from: a Ting volume alert, an LP Army call, or run by hand. -->
+            @let ct = callText(p);
+            @let earlierOpen = !opened && r.openP ? r.openP : undefined;
+            @let warns = checkWarnings(p);
+            @let cl = checkPoolLink(p.pool, settings.wallets());
+            @let mc = p.plan?.mcap ?? (rt && !rt.earlier ? ts?.fields?.mcapUsd : undefined);
+            <!-- One quiet line per token: source, name (×N checks), the call, how it turned out, ⚠, age; links on hover. An Open call is green and pulses for two minutes. -->
+            <li class="group flex flex-col rounded-md border-l-2 border-l-transparent px-2 py-1 text-sm hover:bg-muted/50 focus-within:bg-muted/50" [class.border-l-hold]="opened || earlierOpen" [class.bg-hold-bg]="opened" [class.ring-1]="opened && clock() - p.t < 120_000" [class.ring-hold]="opened && clock() - p.t < 120_000" [class.animate-pulse]="opened && clock() - p.t < 120_000">
+              <span class="flex h-7 items-center gap-1.5">
                 @if (p.plan?.source === 'ting') { <span class="w-4 shrink-0 text-center text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> } @else if (p.plan?.source === 'smartlp') { <span class="w-4 shrink-0 text-center text-xs" [title]="'From a Smart LP alert' + (p.plan?.smart ? ': ' + smartLine(p.plan!.smart!) : '')">🧠</span> } @else { <span class="w-4 shrink-0 text-center text-xs text-muted-foreground" title="Checked by hand">↻</span> }
-                @let fs = foldedSources(p.id);
-                @for (src of fs; track src) { @if (!(src === 'smartlp' && p.plan?.source === 'smartlp') && !(src !== 'smartlp' && p.plan?.source === 'ting')) { <span class="-ml-1 shrink-0 text-xs" [title]="'Also: ' + sourceName[src] + ' (used this check)'">{{ sourceIcon[src] }}</span> } }
-                <button type="button" class="flex min-w-[3.5rem] flex-1 items-center gap-1.5 text-left" (click)="openCheck(p)" [title]="recentTip(r) + ' · Click to open this check'">
-                  <span class="truncate font-medium">{{ p.symbol.replace('-SOL', '') }}</span>
+                <button type="button" class="flex min-w-0 flex-1 items-baseline gap-1.5 text-left" (click)="openCheck(p)" [title]="recentTip(r) + ' · Click to open this check'">
+                  <span class="truncate font-medium" [class.text-muted-foreground]="ct.tone === 'muted'">{{ p.symbol.replace('-SOL', '') }}</span>
+                  @if (r.n > 1) { <span class="shrink-0 font-mono text-[11px] text-muted-foreground" [title]="r.n + ' checks of this token (the newest leads; all in the timeline)'">×{{ r.n }}</span> }
                 </button>
-                <!-- The calls lead the row (Quick · Hold); the scored marks after them are the later results. -->
-                <span class="flex shrink-0 items-center gap-1">
-                  @if (p.calls; as c) {
-                    <span hlmBadge [variant]="verdictBadge(c.quick)" title="Quick (20 min) call">{{ shortCall(c.quick) }}</span>
-                    <span hlmBadge [variant]="verdictBadge(c.hold)" title="Hold (1–4h) call">{{ shortCall(c.hold) }}</span>
-                  } @else {
-                    <span hlmBadge [variant]="verdictBadge(p.verdict)" title="The check's call">{{ shortCall(p.verdict) }}</span>
-                  }
+                <span class="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs" [class.text-hold]="ct.tone === 'hold'" [class.text-watch]="ct.tone === 'watch'" [class.text-muted-foreground]="ct.tone === 'muted'" title="Quick (next 20 min) · Hold (1-4h) call">
+                  @if (ct.tone !== 'muted') { <span class="size-2 rounded-full" [class.bg-hold]="ct.tone === 'hold'" [class.bg-watch]="ct.tone === 'watch'" aria-hidden="true"></span> }{{ ct.text }}
                 </span>
-                @if (checkLink(p.pool, p.calls ? [p.calls.quick, p.calls.hold] : [p.verdict]); as cl) {
-                  <a hlmBtn variant="ghost" size="icon-xs" class="@max-[24rem]:hidden" [href]="cl.url" target="_blank" rel="noopener noreferrer" [title]="'Open the pool on ' + cl.site" [attr.aria-label]="'Open ' + p.symbol + ' on ' + cl.site"><img [src]="cl.icon" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">{{ cl.site === 'HawkFi' ? 'HF' : 'M' }}</span></a>
-                }
-                <span class="font-mono text-[10px]" [attr.aria-label]="'Scored: Quick ' + qm + ', Hold ' + hm" title="Scored later: Quick at 20 min, Hold at 4h">
+                @if (earlierOpen) { <span class="shrink-0 whitespace-nowrap text-[11px] text-hold" [title]="'An earlier check said Open, ' + age(earlierOpen.t) + ' ago'">Open {{ shortAge(earlierOpen.t) }}</span> }
+                <span class="shrink-0 font-mono text-[10px]" [attr.aria-label]="'Quick 20 min: ' + markWord(qm) + ', Hold 4h: ' + markWord(hm)" [title]="'How the calls turned out · Quick 20 min: ' + markWord(qm) + ' · Hold 4h: ' + markWord(hm)">
                   <span [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'">{{ qm }}</span><span [class.text-hold]="hm === '✓'" [class.text-close]="hm === '✗'" [class.text-muted-foreground]="hm === '~'">{{ hm }}</span>
                 </span>
-                <!-- Actions show on hover or keyboard focus (always on touch screens); a pinned star stays visible.
-                     The market cap at check time shares their slot and gives way to them. -->
-                @let mc = p.plan?.mcap ?? (rt && !rt.earlier ? ts?.fields?.mcapUsd : undefined);
-                <span class="grid shrink-0 items-center justify-items-end @max-[24rem]:order-last @max-[24rem]:basis-full @max-[24rem]:hidden @max-[24rem]:group-hover:grid @max-[24rem]:group-focus-within:grid [@media(hover:none)]:grid">
-                @if (mc) { <span class="whitespace-nowrap font-mono text-[11px] text-muted-foreground transition-opacity @max-[24rem]:hidden [grid-area:1/1] group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:hidden" title="Market cap when this check ran">MC {{ usdShort(mc) }}</span> }
-                <span class="flex items-center opacity-0 transition-opacity [grid-area:1/1] group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 @max-[24rem]:opacity-100">
-                  <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="togglePin(r.latest.pool)" [attr.aria-pressed]="r.pinned" [attr.aria-label]="r.pinned ? 'Unpin ' + p.symbol : 'Pin ' + p.symbol" [class.hidden]="r.pinned" title="Pin this pool (filled star, kept under Pinned)">☆</button>
-                  @if (p.mint) { <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + p.symbol + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /></a> }
-                  <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="recheckRow(r)" [disabled]="checkBusy()" [attr.aria-label]="'Re-check ' + p.symbol" title="Re-check now (opens the Pool check panel)">↻</button>
-                  <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="openCheck(p)" [attr.aria-label]="'Open the saved check for ' + p.symbol" title="Open this saved check">⧉</button>
-                  <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="removeRow(p)" [attr.aria-label]="'Remove this ' + p.symbol + ' check'" title="Remove this row (Undo for a few seconds)">×</button>
+                @if (warns.length) { <span class="shrink-0 text-xs text-close" [title]="warns.join(' · ')" [attr.aria-label]="'Warnings: ' + warns.join(', ')">⚠</span> }
+                @if (checkingPool() === p.pool) { <span class="flex shrink-0 items-center gap-1 text-xs text-hold"><hlm-spinner aria-label="Checking" /></span> } @else { <span class="w-8 shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground" [title]="age(p.t) + ' ago'">{{ shortAge(p.t) }}</span> }
+                <!-- Links: their own slot (nothing under them), shown on hover or keyboard focus (always on touch screens); in a narrow column the slot only takes room while shown. -->
+                <span class="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 @max-[24rem]:hidden @max-[24rem]:group-hover:flex @max-[24rem]:group-focus-within:flex @max-[24rem]:opacity-100">
+                  <a hlmBtn variant="ghost" size="icon-xs" [href]="cl.url" target="_blank" rel="noopener noreferrer" [title]="'Open the pool on ' + cl.site" [attr.aria-label]="'Open ' + p.symbol + ' on ' + cl.site"><img [src]="cl.icon" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">{{ cl.site === 'HawkFi' ? 'HF' : 'M' }}</span></a>
+                  @if (p.mint) { <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + p.symbol + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">G</span></a> }
                 </span>
-                </span>
-                @if (r.pinned) { <button hlmBtn variant="ghost" size="icon-xs" type="button" class="text-watch" (click)="togglePin(r.latest.pool)" aria-pressed="true" [attr.aria-label]="'Unpin ' + p.symbol">★</button> }
-                @if (checkingPool() === p.pool) { <span class="flex shrink-0 items-center gap-1 text-xs text-hold"><hlm-spinner aria-label="Checking" />checking</span> } @else { <span class="shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground" [title]="age(p.t) + ' ago'">{{ shortAge(p.t) }}</span> }
-                <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="toggleTimeline(p.id)" [attr.aria-expanded]="timelineOpen().has(p.id)" [attr.aria-label]="'Timeline of alerts and checks for ' + p.symbol" title="Every alert and check for this pool">{{ timelineOpen().has(p.id) ? '⌃' : '⌄' }}</button>
+                <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="toggleTimeline(p.id)" [attr.aria-expanded]="timelineOpen().has(p.id)" [attr.aria-label]="'Details for ' + p.symbol" title="Details: timeline, figures, re-check">{{ timelineOpen().has(p.id) ? '⌃' : '⌄' }}</button>
               </span>
-              <!-- Notes on their own line, so the name and calls above are never covered. -->
-              @let exits = exitsOf(p.mint);
-              @let sn = p.plan?.sanity;
-              @if (exits.length || p.gmgn === 'missing' || (sn && sn.level !== 'ok' && sn.level !== 'unknown')) {
-                <span class="flex flex-wrap items-center gap-1 pl-5">
-                  @for (x of exits; track x.kind) {
-                    <span class="whitespace-nowrap rounded-md border px-1.5 text-[11px] leading-5" [class.border-close]="x.level === 'close' || x.level === 'watch'" [class.text-close]="x.level === 'close' || x.level === 'watch'" [class.bg-close-bg]="x.level === 'close' || x.level === 'watch'" [class.border-hold]="x.level === 'adding'" [class.text-hold]="x.level === 'adding'" [class.bg-hold-bg]="x.level === 'adding'" [class.text-muted-foreground]="x.level === 'out'" [title]="x.text">{{ groupLabel[x.kind] }} {{ groupWord(x.level) }}</span>
-                  }
-                  @if (p.gmgn === 'missing') { <span class="whitespace-nowrap rounded-md border border-watch bg-watch-bg px-1.5 text-[11px] leading-5 text-watch" title="Made without GMGN data (rate limited or unreachable)">GMGN missing</span> }
-                  @if (sn && sn.solSide !== undefined && sn.solSide < 0.5) { <span class="whitespace-nowrap rounded-md border border-close bg-close-bg px-1.5 text-[11px] leading-5 text-close" title="Almost no SOL in the pool at check time: arb risk">{{ sn.solSide | number: '1.0-2' }} SOL side</span> }
-                  @if (sn && sn.gapPct !== undefined && (sn.gapPct > 5 || sn.gapPct < -5)) { <span class="whitespace-nowrap rounded-md border px-1.5 text-[11px] leading-5" [class.border-close]="sn.gapPct > 15 || sn.gapPct < -15" [class.text-close]="sn.gapPct > 15 || sn.gapPct < -15" [class.border-watch]="!(sn.gapPct > 15 || sn.gapPct < -15)" [class.text-watch]="!(sn.gapPct > 15 || sn.gapPct < -15)" title="Pool price vs the market at check time">price {{ sn.gapPct >= 0 ? '+' : '' }}{{ sn.gapPct | number: '1.0-0' }}%</span> }
-                </span>
-              }
-              @if (r.newest && r.count > 1) {
-                <button type="button" class="self-start pl-5 text-xs text-muted-foreground underline-offset-2 hover:underline" (click)="loadCheck(r)" [title]="'Open the check log for ' + p.symbol">{{ r.count }} checks</button>
-              }
-              @if (ts) {
-                @if (tingChips(ts.fields, ts.fee); as chips) {
-                  @if (chips.length) {
-                    <span class="flex flex-wrap items-center gap-1 pl-5" [class.opacity-70]="rt?.earlier" [title]="rt?.earlier ? 'From the earlier Ting alert for this token, not this check. Log only: not part of the score.' : 'Ting\'s figures when the alert came in. Log only: not part of the score.'">
-                      @if (rt?.earlier) { <span class="text-[11px] text-muted-foreground">from alert</span> }
-                      @for (c of chips; track $index) {
-                        <span class="whitespace-nowrap rounded-md border px-1.5 font-mono text-[11px] leading-5" [class.border-hold]="c.tone === 'high'" [class.text-hold]="c.tone === 'high'" [class.bg-hold-bg]="c.tone === 'high'" [class.border-watch]="c.tone === 'low'" [class.text-watch]="c.tone === 'low'" [class.bg-watch-bg]="c.tone === 'low'" [class.text-muted-foreground]="!c.tone" [title]="c.title ?? ''">{{ c.text }}</span>
-                      }
-                    </span>
-                  }
-                }
+              @if (timelineOpen().has(p.id)) {
+                <!-- Opened: warnings in words, the figures that used to be pills, then re-check and remove. -->
+                <div class="ml-5 flex flex-col gap-1 pb-1 text-xs">
+                  @if (warns.length) { <span class="text-close">⚠ {{ warns.join(' · ') }}</span> }
+                  @if (p.plan?.heldTokenNewPool) { <span class="text-watch">New pool of a token you hold</span> }
+                  <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
+                    @if (mc) { <span title="Market cap when this check ran">MC {{ usdShort(mc) }}</span> }
+                    @if (ts) { @for (c of tingChips(ts.fields, ts.fee); track $index) { <span class="font-mono" [class.text-hold]="c.tone === 'high'" [class.text-watch]="c.tone === 'low'" [title]="c.title ?? ''">{{ c.text }}</span> }@if (rt?.earlier) { <span>(from the earlier alert)</span> } }
+                    @if (p.plan?.smart; as sm) { <span class="truncate" title="From the Smart LP alert">🧠 {{ smartLine(sm) }}</span> }
+                  </span>
+                  <span class="flex items-center gap-1">
+                    <button hlmBtn variant="outline" size="xs" type="button" (click)="recheckRow(r)" [title]="checkBusy() ? 'A check is running: this one waits its turn' : 'Re-check now (opens the Pool check panel)'">Re-check@if (checkBusy()) { (queued) }</button>
+                    <button hlmBtn variant="ghost" size="xs" type="button" (click)="openCheck(p)">Open check</button>
+                    <button hlmBtn variant="ghost" size="xs" type="button" (click)="removeRow(p)" title="Remove this row (Undo for a few seconds)">Remove</button>
+                  </span>
+                </div>
               }
               <!-- Alerts folded into this check, and the pool's whole timeline of alerts and checks. -->
               @let fa = foldedOf(p.id);
-              @if (p.plan?.heldTokenNewPool) { <span class="pl-5 text-xs text-watch" title="An alert about another pool of a token you already hold: its first alert is checked">new pool of a token you hold</span> }
-              @if (fa.length || p.plan?.smart) {
+              @if (timelineOpen().has(p.id) && fa.length) {
                 <span class="flex items-center gap-2 pl-5 text-xs text-muted-foreground">
                   @if (fa.length) { <span [title]="'Alerts that started or reused this check'">{{ fa.length }} alert{{ fa.length === 1 ? '' : 's' }}@if (sharedCount(fa)) { · {{ sharedCount(fa) }} shared }</span> }
                   @if (p.plan?.smart; as sm) { <span class="truncate" title="From the Smart LP alert">🧠 {{ smartLine(sm) }}</span> }
@@ -242,6 +205,7 @@
                         <button type="button" class="flex items-center gap-1.5 text-left hover:text-foreground" (click)="openCheck(c)" title="Open this saved check">
                           <span class="w-4 text-center">{{ c.plan?.source === 'smartlp' ? '🧠' : c.plan?.source === 'ting' ? '🔥' : '↻' }}</span>
                           <span>check · {{ c.calls ? shortCall(c.calls.quick) + ' / ' + shortCall(c.calls.hold) : shortCall(c.verdict) }}</span>
+                          @if (c.calls) { <span title="How the calls turned out: Quick at 20 min, Hold at 4h">· Quick {{ markWord(quickMark(c)) }} · Hold {{ markWord(holdMark(c)) }}</span> }
                           @if (c.id === p.id) { <span class="text-foreground">(this row)</span> }
                           <span class="ml-auto">{{ clockTime(it.t) }}</span>
                         </button>

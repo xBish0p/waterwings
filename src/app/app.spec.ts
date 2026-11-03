@@ -56,50 +56,58 @@ describe('Pools card actions (clicks)', () => {
     return { fixture, app, el, btn, click };
   }
 
-  it('one row per check', async () => {
-    const { btn, fixture } = await setup();
-    expect(btn('Open the saved check for ABC-SOL').length).toBe(2);
-    fixture.destroy();
-  });
+  const textBtn = (el: HTMLElement, t: string) => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim().startsWith(t))!;
 
-  it('pin: filled star on the row, counted under Pinned, row stays in place', async () => {
-    const { btn, click, el, app, fixture } = await setup();
-    await click(btn('Pin ABC-SOL')[1]);
-    expect(btn('Unpin ABC-SOL').length).toBeGreaterThan(0);
-    expect(el.textContent).toContain('★');
-    app.feedFilter.set('pinned');
-    fixture.detectChanges();
-    expect(app.feedRows().length).toBe(2);
+  it('one row per token: the newest check leads, with a count', async () => {
+    const { app, el, fixture } = await setup();
+    expect(app.feedRows().length).toBe(1);
     expect(app.feedRows()[0].latest.id).toBe('c1');
+    expect(app.feedRows()[0].n).toBe(2);
+    expect(el.textContent).toContain('×2');
     fixture.destroy();
   });
 
-  it('open saved check: switches to Pool check with that check open in the log', async () => {
-    const { btn, click, app, fixture } = await setup();
-    await click(btn('Open the saved check for ABC-SOL')[1]);
+  it('click the row: switches to Pool check with that check open in the log', async () => {
+    const { el, click, app, fixture } = await setup();
+    const row = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => (b.title ?? '').includes('Click to open this check'))!;
+    await click(row);
     expect(app.tab()).toBe('check');
-    expect(app.logOpen().has('c2')).toBeTrue();
-    expect(app.revealed()).toBe('log-c2');
+    expect(app.logOpen().has('c1')).toBeTrue();
+    expect(app.revealed()).toBe('log-c1');
     fixture.destroy();
   });
 
-  it('remove: only that row goes, with Undo that brings it back', async () => {
+  it('remove (in the opened row): only that check goes, with Undo that brings it back', async () => {
     const { btn, click, el, app, fixture } = await setup();
-    await click(btn('Remove this ABC-SOL check')[0]);
+    await click(btn('Details for ABC-SOL')[0]);
+    await click(textBtn(el, 'Remove'));
     expect(app.feedRows().map((r: any) => r.latest.id)).toEqual(['c2']);
-    const undo = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Undo')!;
-    expect(undo).toBeTruthy();
-    await click(undo);
-    expect(app.feedRows().length).toBe(2);
+    await click(textBtn(el, 'Undo'));
+    expect(app.feedRows()[0].n).toBe(2);
     fixture.destroy();
   });
 
-  it('re-check: your own check, on the Pool check tab, panel brought into view', async () => {
-    const { btn, click, app, fixture } = await setup();
-    await click(btn('Re-check ABC-SOL')[0]);
+  it('re-check (in the opened row): your own check, on the Pool check tab, panel brought into view', async () => {
+    const { btn, click, el, app, fixture } = await setup();
+    await click(btn('Details for ABC-SOL')[0]);
+    await click(textBtn(el, 'Re-check'));
     expect(app.tab()).toBe('check');
     expect(app.checkInput).toBe(POOL);
     expect(app.revealed()).toBe('check-panel');
+    fixture.destroy();
+  });
+
+  it('an earlier Open is never hidden: on the row and under Missed Opens until opened', async () => {
+    const { app, el, fixture } = await setup();
+    localStorage.removeItem('lp-close-advisor-seen-opens');
+    app.seenOpens.set(new Set());
+    app.journal.predictions.set([check('c1', Date.now() - 60_000), { ...check('c2', Date.now() - 120_000), verdict: 'Go', calls: { quick: 'Go', hold: 'Caution' } }]);
+    fixture.detectChanges();
+    expect(app.feedRows()[0].openP.id).toBe('c2');
+    expect(app.missedOpens().length).toBe(1);
+    expect(el.textContent).toContain('Missed Opens');
+    app.openCheck(app.feedRows()[0].latest);
+    expect(app.missedOpens().length).toBe(0);
     fixture.destroy();
   });
 });
