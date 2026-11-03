@@ -4,7 +4,8 @@ Splitting the one App component (app.ts ~3,650 lines, app.html ~1,780) into stor
 with fewer outside API calls on the way. Agreed with Corey on 3 Nov 2026; first focus: shared data
 and API call reduction. Behaviour stays the same at every step unless a line says otherwise.
 
-How it's tracked: one commit per step, named after its line here; a step is ticked when it's merged.
+How it's tracked: one commit per step, named after its line here; a step is ticked when it's built
+and tested, and the merge into the live app is noted.
 Each step is built in a worktree, tested (`ng test`, `test:server`, build) and checked in a test copy.
 
 ## Measuring
@@ -27,8 +28,9 @@ TTL caches with in-flight dedupe, so every feature asks one place instead of cal
 - [x] 1.4 Meteora candles: every read goes through one cache (candles.service meteoraOhlcv, windows
       snapped to 30 s, in flight shared; windows that ended over 10 minutes ago kept an hour). Most
       of these callers read past windows (scoring, replays), so the saving is retries, not volume.
-- [ ] 1.5 GeckoTerminal candles per pool and timeframe shared by the candles, horizon and journal
-      services (today: 3 caches).
+- [x] 1.5 GeckoTerminal candles: already shared. gecko.ts caches every answer by URL (1m 55 s, 5m 2 min,
+      hourly 30 min, past windows a day) and the journal server's proxy keeps one budget and cache for
+      the machine; the same URL from the candles and horizon services is one call. No change needed.
 
 ## Phase 2: stores (shared state out of App)
 
