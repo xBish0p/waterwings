@@ -48,7 +48,9 @@ TTL caches with in-flight dedupe, so every feature asks one place instead of cal
       alarms, alerts and privacy through CardHost (App) until the alerts store exists. Measured in a
       test copy: 5 unrelated page updates re-ran the cards' PnL 0 times (before: every card, every
       update); a peaks change re-ran it once per card.
-- [ ] 3.1b Per-card computed values in place of the template's method calls.
+- [x] 3.1b Per-card computed values in place of the template's method calls (PnL, chips, range, TP,
+      reason, alert, trend): each is worked out once and kept until the position, a store signal it
+      reads or the clock changes (position-card.spec.ts checks this).
 - [ ] 3.2 PoolsSidebar: PoolsSidebar, MissedOpens, PoolRow, PoolRowDetails, PoolTimeline, SkippedFold.
 - [ ] 3.3 PositionsTab (summary, alerts box).
 - [ ] 3.4 PoolCheckTab: CheckPanel, CheckLog, CheckResult (@defer).

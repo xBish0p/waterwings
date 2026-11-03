@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
@@ -47,41 +47,46 @@ export class PositionCard {
   protected readonly journal = inject(JournalService);
   protected readonly rerange = inject(RerangeService);
 
-  // Store state and card lines, under the names the template has always used.
-  protected readonly tpByRow = this.store.tpByRow;
-  protected readonly liveByRow = this.store.liveByRow;
-  protected readonly hzByRow = this.store.hzByRow;
-  protected readonly expanded = this.store.expanded;
-  protected readonly waitingRows = this.store.waitingRows;
+  // Store state the template reads directly.
   protected readonly clock = this.store.clock;
-  protected readonly rowId = (a: Assessment) => this.store.rowId(a);
-  protected readonly cardPnl = (a: Assessment) => this.store.cardPnl(a);
-  protected readonly walkTp = (a: Assessment) => this.store.walkTp(a);
-  protected readonly tpTitle: PositionsStore['tpTitle'] = (a, wt, row) => this.store.tpTitle(a, wt, row);
-  protected readonly volVsEntry = (a: Assessment) => this.store.volVsEntry(a);
-  protected readonly rangeLabel = (a: Assessment) => this.store.rangeLabel(a);
-  protected readonly flagChips = (a: Assessment) => this.store.flagChips(a);
-  protected readonly facts = (a: Assessment) => this.store.facts(a);
-  protected readonly holderTrend = (a: Assessment) => this.store.holderTrend(a);
-  protected readonly poolAgeOf = (a: Assessment) => this.store.poolAgeOf(a);
-  protected readonly cardReason = (a: Assessment) => this.store.cardReason(a);
   protected readonly age = (ms: number | undefined) => this.store.age(ms);
+
+  // This card's figures, each worked out once and kept until something it reads changes (the
+  // position, a store signal, the clock), instead of on every redraw.
+  protected readonly id = computed(() => this.store.rowId(this.assessment()));
+  protected readonly domId = computed(() => this.cardDomId(this.id()));
+  protected readonly tpRow = computed(() => this.store.tpByRow().get(this.id()));
+  protected readonly live = computed(() => this.store.liveByRow().get(this.id()));
+  protected readonly hz = computed(() => this.store.hzByRow().get(this.id()));
+  protected readonly isOpen = computed(() => this.store.expanded().has(this.id()));
+  protected readonly waiting = computed(() => this.store.waitingRows().has(this.id()));
+  protected readonly activeAlarm = computed(() => this.host.alarmFor(this.id()));
+  protected readonly pnl = computed(() => this.store.cardPnl(this.assessment()));
+  protected readonly walk = computed(() => this.store.walkTp(this.assessment()));
+  protected readonly tpTitleText = computed(() => this.store.tpTitle(this.assessment(), this.walk(), this.tpRow()));
+  protected readonly chipList = computed(() => this.store.flagChips(this.assessment()));
+  protected readonly rangeText = computed(() => this.store.rangeLabel(this.assessment()));
+  protected readonly factsText = computed(() => this.store.facts(this.assessment()));
+  protected readonly volEntry = computed(() => this.store.volVsEntry(this.assessment()));
+  protected readonly cardAlert = computed(() => this.host.cardAlertFor(this.assessment()));
+  protected readonly reason = computed(() => this.store.cardReason(this.assessment()));
+  protected readonly holders = computed(() => this.store.holderTrend(this.assessment()));
+  protected readonly poolAge = computed(() => this.store.poolAgeOf(this.assessment()));
+  protected readonly mom = computed(() => momentum(this.assessment().pool, this.assessment().pace));
+  protected readonly mcap = computed(() => this.assessment().risks.map((r) => r.mcapUsd).find((m) => m !== undefined));
 
   // The page's parts (alarms, alerts, privacy) and the card's actions.
   protected readonly heldSmart = this.host.heldSmart;
-  protected readonly alarmFor = (id: string) => this.host.alarmFor(id);
   protected readonly acknowledge = (id: string) => this.host.acknowledge(id);
   protected readonly snoozeAlarm = (id: string) => this.host.snoozeAlarm(id);
   protected readonly toggle = (id: string) => this.host.toggle(id);
   protected readonly toggleWaiting = (id: string) => this.host.toggleWaiting(id);
   protected readonly walletText = (address: string) => this.host.walletText(address);
-  protected readonly cardAlertFor = (a: Assessment) => this.host.cardAlertFor(a);
   protected readonly alertLabel: CardHost['alertLabel'] = (kind, source) => this.host.alertLabel(kind, source);
   protected readonly alertTone: CardHost['alertTone'] = (kind) => this.host.alertTone(kind);
 
   // Formatting and links (pure).
   protected readonly asAssessment = (x: unknown) => x as Assessment;
-  protected readonly momentum = momentum;
   protected readonly short = short;
   protected readonly usd = usd;
   protected readonly usdShort = usdShort;
@@ -98,7 +103,6 @@ export class PositionCard {
   protected readonly rangeBar = rangeBar;
   protected readonly smartLine = smartLine;
   protected readonly stAsOf = asOf;
-  protected readonly mcapOf = (a: Assessment) => a.risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
   protected readonly sparkMax = (s: number[]) => Math.max(1e-9, ...s);
   protected readonly secondsAgo = (at: number) => Math.max(0, Math.round((Date.now() - at) / 1000));
   protected readonly nowSec = () => this.clock() / 1000;
