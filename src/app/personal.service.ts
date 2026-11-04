@@ -36,8 +36,11 @@ interface Stored {
   /** DAMM v2 closed positions, kept apart from the DLMM history: wallet totals only (no learning, no advice). */
   /** v: 3 = net valued 50/50 from the SOL side (older rows are read again). */
   damm?: { v?: number; positions: DammClosed[]; lastClosed: number };
-  /** HawkFi runs rebuilt from their positions' events (for the walk-away TP), and the runs already read. */
-  runPaths?: { v: 1 | 2; runs: RunPath[]; done: string[] };
+  /**
+   * HawkFi runs rebuilt from their positions' events (for the walk-away TP), the runs already read,
+   * each pool's last close when it was last read (`readAt`) and pools with a run too recent to count.
+   */
+  runPaths?: { v: 1 | 2; runs: RunPath[]; done: string[]; readAt?: Record<string, number>; pending?: string[] };
 }
 
 export interface WalletHistory {
@@ -325,10 +328,15 @@ export class PersonalService {
     // v2: runs split at gaps over 90 s (v1 merged reopens up to 15 minutes apart): read again once.
     const rp = s.runPaths?.v === 2 ? s.runPaths : { v: 2 as const, runs: [] as RunPath[], done: [] as string[] };
     const done = new Set(rp.done);
+    const pending = new Set(rp.pending ?? []);
     const fee = this.settings.thresholds().hawkfiFeePct;
     let sinceSave = 0;
+    // A pool is read again only when it has closes newer than its last read, or a run that was still
+    // too recent to count then (every pool used to be read every 30 minutes: ~300 calls an hour).
+    const readAt = { ...(rp.readAt ?? {}) };
     for (const p of s.pools) {
       if (this.stopping.has(w.address)) break;
+      if (readAt[p.pool] !== undefined && readAt[p.pool] >= p.lastClosedAt && !rp.pending?.includes(p.pool)) continue;
       const ps: any[] = [];
       for (let page = 1; page <= 10; page++) {
         const r = await this.get<any>(`${D}/positions/${p.pool}/pnl?user=${owner}&page=${page}&page_size=100&status=closed`);
@@ -336,6 +344,8 @@ export class PersonalService {
         if (!r.hasNext) break;
       }
       ps.sort((a, b) => num(a.createdAt) - num(b.createdAt));
+      pending.delete(p.pool);
+      readAt[p.pool] = p.lastClosedAt;
       const chains: any[][] = [];
       for (const x of ps) {
         const c = chains.at(-1);
@@ -345,7 +355,11 @@ export class PersonalService {
       for (const c of chains) {
         const key = String(c[0].positionAddress);
         // A run that closed in the last 20 minutes may still be continuing: read it next time.
-        if (done.has(key) || Date.now() / 1000 - Math.max(...c.map((q) => num(q.closedAt))) < 1200) continue;
+        if (done.has(key)) continue;
+        if (Date.now() / 1000 - Math.max(...c.map((q) => num(q.closedAt))) < 1200) {
+          pending.add(p.pool);
+          continue;
+        }
         const events: (PositionEvent & { pos: string; yUsd: number })[] = [];
         for (const x of c) {
           const h = await this.get<any>(`${D}/positions/${x.positionAddress}/historical?order_direction=asc`);
@@ -357,13 +371,13 @@ export class PersonalService {
         done.add(key);
         if (++sinceSave >= 10) {
           sinceSave = 0;
-          s.runPaths = rp;
+          s.runPaths = { ...rp, readAt, pending: [...pending] };
           await this.save(w, s);
           this.show(w, s, 'running');
         }
       }
     }
-    s.runPaths = rp;
+    s.runPaths = { ...rp, readAt, pending: [...pending] };
   }
 
   /** Closed DAMM v2 positions since the last one read (all of them the first time), 100 a call. */
