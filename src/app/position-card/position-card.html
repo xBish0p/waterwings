@@ -324,7 +324,6 @@
   @if ((lines ?? 0) >= 2) { <span hlmSkeleton class="my-0.5 h-3 w-12 rounded bg-muted"></span> }
 </ng-template>
 <ng-template #statTp let-raw let-row="row">
-  @let a = asAssessment(raw);
   @let wt = walk();
   <!-- Walk-away TP from your own HawkFi runs: from where this position is now, which TP made the most SOL, and the next levels. -->
   <span class="flex flex-col" [title]="tpTitleText()">
@@ -440,7 +439,6 @@
 </ng-template>
 <!-- Flags that can't wait for the card to be opened: rug risk and a fast drop. -->
 <ng-template #cardFlags let-raw>
-  @let a = asAssessment(raw);
   @let chips = chipList();
   @if (chips.length) {
     <span class="flex flex-wrap items-center gap-1.5">
@@ -450,7 +448,6 @@
 </ng-template>
 <!-- Status: the latest alert when it adds something, and the holders line. -->
 <ng-template #cardStatus let-raw>
-  @let a = asAssessment(raw);
   @let hzr = hz();
   @if (!hzr) {
     <span class="flex h-5 items-center gap-2 text-xs text-muted-foreground"><hlm-spinner aria-label="Reading the trend" /><span hlmSkeleton class="h-3 w-24 rounded bg-muted"></span></span>
