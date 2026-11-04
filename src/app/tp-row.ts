@@ -10,6 +10,8 @@ export interface TpRow {
   valueAt?: number;
   /** The positions that value covers (positionSet). */
   valueFor?: string;
+  /** The pool's active bin at that read, to tell a real drop from a read in the middle of a re-range. */
+  activeId?: number;
   note?: string;
   solUsd: number;
   /** Detected shape from the on-chain shares, e.g. "Curve-like (…), 62% SOL / 38% token, 69 bins". */

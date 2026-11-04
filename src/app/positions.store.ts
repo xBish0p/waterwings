@@ -18,6 +18,8 @@ import { TpRow } from './tp-row';
  * live calls, peaks, entry volume), which cards are open, and the card's derived lines (PnL, chips,
  * range). App refreshes and writes it; the cards read it.
  */
+const SOL = 'So11111111111111111111111111111111111111112';
+
 @Injectable({ providedIn: 'root' })
 export class PositionsStore {
   private readonly settings = inject(SettingsService);
@@ -105,7 +107,10 @@ export class PositionsStore {
     // Value now: from the on-chain bins at the pool's price when fresh (Meteora's balance can price the
     // token side well above the pool in a dump: CAPY read 0.64 SOL minutes before it withdrew 0.36).
     const row = this.tpByRow().get(this.rowId(a));
-    const live = row?.valueSol !== undefined && row.valueAt && Date.now() - row.valueAt < 3 * 60_000 && coversPositions(row.valueFor, h.positions) ? row.valueSol : undefined;
+    // All SOL (a TOKEN-SOL position with the price above its range): Meteora's balance has no token to
+    // misprice, so it's exact; the bins only add the risk of a read in the middle of a re-range.
+    const allSol = h.rangeSide === 'above' && h.tokenYMint === SOL && h.positions.length > 0 && h.positionsOutOfRange.length === h.positions.length;
+    const live = !allSol && row?.valueSol !== undefined && row.valueAt && Date.now() - row.valueAt < 3 * 60_000 && coversPositions(row.valueFor, h.positions) ? row.valueSol : undefined;
     const value = (live ?? h.balancesUsd / sol) + h.unclaimedFeesUsd / sol;
     // What left the run includes HawkFi's cut of each claim (it isn't yours): take it off once.
     const gross = value + r.leftSol + r.leftTokens * r.tokenPriceSol - r.freshSol;
@@ -310,6 +315,12 @@ export class PositionsStore {
       const m = new Map<string, PeakState>(JSON.parse(localStorage.getItem('lp-close-advisor-peaks') ?? '[]'));
       // Once: drop peaks a second position in the same pool inflated (MAMESUKE +101%, never above +5%):
       // a peak more than 50 points over the latest reading.
+      // Once: a low set by a read in the middle of a HawkFi re-range (Other-SOL −17% while at +25%): a low
+      // more than 30 points under a positive latest reading starts again from 0.
+      if (!localStorage.getItem('lp-close-advisor-peaks-v5')) {
+        localStorage.setItem('lp-close-advisor-peaks-v5', '1');
+        for (const [k, s] of m) if (s.last !== undefined && s.last > 0 && s.low !== undefined && s.last - s.low > 30) m.set(k, { ...s, low: 0 });
+      }
       if (!localStorage.getItem('lp-close-advisor-peaks-v4')) {
         localStorage.setItem('lp-close-advisor-peaks-v4', '1');
         for (const [k, s] of m) if (s.peak - (s.last ?? s.peak) > 50) m.delete(k);

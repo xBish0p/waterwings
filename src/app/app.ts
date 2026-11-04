@@ -38,6 +38,7 @@ import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './sm
 import { FeedFilter, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
 import { PositionsStore } from './positions.store';
+import { settledValue } from './value-read';
 import { PositionCard } from './position-card/position-card';
 import { CardHost } from './position-card/card-host';
 import { ShapeReport, TpRow } from './tp-row';
@@ -1213,10 +1214,10 @@ export class App implements CardHost {
           const half = Math.sqrt(step);
           const range = { lowPct: (Math.min(...bins.map((b) => b.ratio)) / half - 1) * 100, highPct: (Math.max(...bins.map((b) => b.ratio)) * half - 1) * 100 };
           // The position's value at the pool's price now, from its on-chain bins (not when the shape was assumed).
-          const valueSol = assumedSpot ? undefined : v0;
-          const valueAt = Date.now();
-          const valueFor = positionSet(h.positions);
-          out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport, range, at: Date.now(), valueSol, valueAt, valueFor } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport, range, valueSol, valueAt, valueFor });
+          // A read in the middle of a HawkFi in-place re-range misses the liquidity in transit: keep the last good value (value-read.ts).
+          const read = settledValue(this.tpByRow().get(id), { valueSol: assumedSpot ? undefined : v0, valueAt: Date.now(), valueFor: positionSet(h.positions), activeId: liq.activeId }, h.binStep);
+          const { valueSol, valueAt, valueFor, activeId } = read;
+          out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport, range, at: Date.now(), valueSol, valueAt, valueFor, activeId } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport, range, valueSol, valueAt, valueFor, activeId });
           this.posModels.set(id, posModel(bins, h.binStep, pool.lpFeePct, solUsd, follows ? HAWKFI_RESHAPE_BINS : undefined));
           // Fully out of range: compare staying with moving next to the price (logged and scored).
           const allOut = h.positions.length > 0 && h.positionsOutOfRange.length === h.positions.length;
