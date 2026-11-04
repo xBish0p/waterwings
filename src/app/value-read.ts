@@ -21,11 +21,14 @@ export const HOLD_MS = 3 * 60_000;
 
 /**
  * The value to use: the new read, or the last one kept (with its own time, so it still expires) when
- * the new read fell by more than MID_RERANGE_DROP over the same positions while the price fell less
- * than that.
+ * the new read fell by more than MID_RERANGE_DROP over the same positions, within 2 minutes of a
+ * liquidity change on the position, while the price fell less than that.
  */
-export function settledValue(prev: ValueRead | undefined, next: Required<Pick<ValueRead, 'valueAt' | 'valueFor'>> & ValueRead, binStep: number): ValueRead & { held?: boolean } {
+export function settledValue(prev: ValueRead | undefined, next: Required<Pick<ValueRead, 'valueAt' | 'valueFor'>> & ValueRead, binStep: number, lastChangeAt?: number): ValueRead & { held?: boolean } {
   if (next.valueSol === undefined || !prev || prev.valueSol === undefined || prev.valueAt === undefined) return next;
+  // Only around a liquidity change (an add or remove on the position in the last 2 minutes): otherwise a
+  // drop is believed, so a real loss is never held back.
+  if (lastChangeAt === undefined || next.valueAt - lastChangeAt > 2 * 60_000) return next;
   if (prev.valueFor !== next.valueFor || next.valueAt - prev.valueAt > HOLD_MS) return next;
   if (!(next.valueSol < prev.valueSol * (1 - MID_RERANGE_DROP))) return next;
   const priceRatio = prev.activeId !== undefined && next.activeId !== undefined ? Math.pow(1 + binStep / 10_000, next.activeId - prev.activeId) : 1;

@@ -1220,7 +1220,7 @@ export class App implements CardHost, PoolsHost {
           const range = { lowPct: (Math.min(...bins.map((b) => b.ratio)) / half - 1) * 100, highPct: (Math.max(...bins.map((b) => b.ratio)) * half - 1) * 100 };
           // The position's value at the pool's price now, from its on-chain bins (not when the shape was assumed).
           // A read in the middle of a HawkFi in-place re-range misses the liquidity in transit: keep the last good value (value-read.ts).
-          const read = settledValue(this.tpByRow().get(id), { valueSol: assumedSpot ? undefined : v0, valueAt: Date.now(), valueFor: positionSet(h.positions), activeId: liq.activeId }, h.binStep);
+          const read = settledValue(this.tpByRow().get(id), { valueSol: assumedSpot ? undefined : v0, valueAt: Date.now(), valueFor: positionSet(h.positions), activeId: liq.activeId }, h.binStep, h.lastRebalance);
           const { valueSol, valueAt, valueFor, activeId } = read;
           out.set(id, tp ? { tp, solUsd, shape, assumedSpot, follows, sl, shapeReport, range, at: Date.now(), valueSol, valueAt, valueFor, activeId } : { note: "Price hasn't moved recently, so no TP.", solUsd, shape, assumedSpot, sl, shapeReport, range, valueSol, valueAt, valueFor, activeId });
           this.posModels.set(id, posModel(bins, h.binStep, pool.lpFeePct, solUsd, follows ? HAWKFI_RESHAPE_BINS : undefined));
