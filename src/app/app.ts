@@ -2843,6 +2843,8 @@ export class App implements CardHost {
    */
   private readonly runsKey = 'lp-close-advisor-runs';
   private readonly runStarts = new Map<string, number>(this.loadRuns().starts);
+  /** The open position each run's start was traced from (this session). */
+  private readonly runStartHead = new Map<string, string>();
   private heldLast = new Set<string>(this.loadRuns().held);
   private loadRuns(): { starts: [string, number][]; held: string[] } {
     try {
@@ -3058,6 +3060,9 @@ export class App implements CardHost {
     for (const h of holdings) {
       if (!(h.wallet.hawkfi || !h.pnlReliable) || !h.positions.length) continue;
       const owner = resolved[wallets.findIndex((w) => w.address === h.wallet.address)]?.owner ?? h.wallet.address;
+      // A run's start doesn't change while its open position is the same one: traced again only after a rebalance.
+      const traced = this.runStartHead.get(holdingId(h));
+      if (traced === h.positions[0] && this.runStarts.has(holdingId(h))) continue;
       let pos = h.positions[0];
       let opened = (await this.meteora.positionOpened(pos)).openedAt;
       let start = opened;
@@ -3087,6 +3092,7 @@ export class App implements CardHost {
         start = prevOpened;
       }
       const key = holdingId(h);
+      if (chain && !opened) this.runStartHead.set(key, h.positions[0]);
       // A holding that was here last refresh keeps the earliest start found so far: after a rebalance
       // the chain may come up short (failed lookup), which mustn't reset the age to 0m.
       const merged = mergeRunStart(this.runStarts.get(key), start, this.heldLast.has(key));
