@@ -13,8 +13,14 @@ Each step is built in a worktree, tested (`ng test`, `test:server`, build) and c
 
 - [x] API usage log: every 10 minutes the app appends the last 10 minutes of outside calls per source
       and purpose to `data/api-usage.jsonl` (counts only). Needs the journal server restarted once.
-- [ ] Baseline: an hour or more of the log (or a Settings → API usage screenshot) before step 1 lands.
-- [ ] After: the same, once the data layer and stores are in.
+- [x] Baseline (3 Nov, 22:30-23:30 UTC, tab hidden): Meteora 1,274 calls an hour (candles 479, positions in
+      a pool 371, portfolio 194, position history 147), Solana RPC 342 (getTransaction 63), GeckoTerminal
+      196 sent / 41 refused.
+- [ ] After. First hour after the merge (4 Nov, 00:30-01:30, tab visible, so not like for like):
+      Meteora 1,125 (position history 40, candles 387), RPC 334 (getTransaction about 0), GeckoTerminal
+      124 sent / 5 refused. Positions in a pool stayed at 330-480 an hour: the closed-run history read
+      every pool every 30 minutes (fix on branch `fewer-history-reads`, not merged yet). The machine slept
+      from 07:40 to 14:00, so there's no clean hour after the run-start fix yet.
 
 ## Phase 1: shared data layer (API calls)
 
@@ -51,7 +57,12 @@ TTL caches with in-flight dedupe, so every feature asks one place instead of cal
 - [x] 3.1b Per-card computed values in place of the template's method calls (PnL, chips, range, TP,
       reason, alert, trend): each is worked out once and kept until the position, a store signal it
       reads or the clock changes (position-card.spec.ts checks this).
-- [ ] 3.2 PoolsSidebar: PoolsSidebar, MissedOpens, PoolRow, PoolRowDetails, PoolTimeline, SkippedFold.
+- [x] 3.2 PoolsSidebar (pools-sidebar/): the sidebar and one PoolRow per token (the row is the li itself),
+      both OnPush; each row's call, marks, warnings, link and MC are computed values. They read the page
+      through PoolsHost (App) until the checks store exists. Measured in a test copy with the real check
+      journal: 5 unrelated page updates re-ran the rows' warnings 0 times; a filter change once per row.
+      Built on branch `sidebar`, not merged (Corey's review first). MissedOpens, PoolRowDetails,
+      PoolTimeline and SkippedFold stay inside these two for now.
 - [ ] 3.3 PositionsTab (summary, alerts box).
 - [ ] 3.4 PoolCheckTab: CheckPanel, CheckLog, CheckResult (@defer).
 - [ ] 3.5 RecordTab (@defer).

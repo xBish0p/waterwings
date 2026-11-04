@@ -41,6 +41,8 @@ import { PositionsStore } from './positions.store';
 import { settledValue } from './value-read';
 import { PositionCard } from './position-card/position-card';
 import { CardHost } from './position-card/card-host';
+import { PoolsSidebar } from './pools-sidebar/pools-sidebar';
+import { PoolsHost } from './pools-sidebar/pools-host';
 import { ShapeReport, TpRow } from './tp-row';
 import { PeakState, gaveBack, updatePeak } from './giveback';
 import { Bar, volumePerMin, vsEntry } from './entry-volume';
@@ -90,13 +92,16 @@ interface WalletError {
 
 @Component({
   selector: 'app-root',
-  imports: [PositionCard, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports],
-  // The position cards reach alarms, alerts and privacy through CardHost (position-card/card-host.ts).
-  providers: [{ provide: CardHost, useExisting: forwardRef(() => App) }],
+  imports: [PositionCard, PoolsSidebar, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports],
+  // The position cards and the Pools sidebar reach the page through CardHost and PoolsHost.
+  providers: [
+    { provide: CardHost, useExisting: forwardRef(() => App) },
+    { provide: PoolsHost, useExisting: forwardRef(() => App) },
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
 })
-export class App implements CardHost {
+export class App implements CardHost, PoolsHost {
   protected readonly settings = inject(SettingsService);
   /** Open positions' shared state and card lines (positions.store.ts); the names below keep App's code and template as they were. */
   protected readonly positions = inject(PositionsStore);
@@ -107,7 +112,7 @@ export class App implements CardHost {
   protected readonly liveDrop = this.positions.liveDrop;
   protected readonly hzByRow = this.positions.hzByRow;
   protected readonly expanded = this.positions.expanded;
-  protected readonly clock = this.positions.clock;
+  readonly clock = this.positions.clock;
   protected readonly entryVol = this.positions.entryVol;
   protected readonly waitingRows = this.positions.waitingRows;
   protected readonly idleNote = this.positions.idleNote.bind(this.positions);
@@ -119,7 +124,7 @@ export class App implements CardHost {
   protected readonly runResult = this.positions.runResult.bind(this.positions);
   protected readonly personalLines = this.positions.personalLines.bind(this.positions);
   protected readonly hoursText = this.positions.hoursText.bind(this.positions);
-  protected readonly age = this.positions.age.bind(this.positions);
+  readonly age = this.positions.age.bind(this.positions);
   protected readonly volVsEntry = this.positions.volVsEntry.bind(this.positions);
   protected readonly heldMin = this.positions.heldMin.bind(this.positions);
   protected readonly rangeLabel = this.positions.rangeLabel.bind(this.positions);
@@ -219,7 +224,7 @@ export class App implements CardHost {
   protected checkInput = '';
   protected checkDepositSol = 1;
   protected checkBins = 60;
-  protected readonly checkBusy = signal(false);
+  readonly checkBusy = signal(false);
   /** The shown check's verdict is up; holders, Solana Tracker and GMGN are still being filled in. */
   protected readonly checkFilling = signal(false);
   /** "holders, Solana Tracker and GMGN" for the fill-in line. */
@@ -371,7 +376,7 @@ export class App implements CardHost {
     const tn = tingName(al.text);
     return { icon: tn.icon, name: tn.name, title: tn.call ? 'LP Army call' : 'Ting volume alert' };
   }
-  protected async toggleSmartLp(): Promise<void> {
+  async toggleSmartLp(): Promise<void> {
     await this.ting.setSmartLp(this.ting.status().smartLp?.enabled === false);
   }
   protected readonly shapeNote = shapeNote;
@@ -533,7 +538,7 @@ export class App implements CardHost {
 
   private readonly railKey = 'lp-close-advisor-rail';
   /** The Pools column folded into a rail (from 900px wide; below that it sits above the positions). */
-  protected readonly railFolded = signal(this.readFlag(this.railKey));
+  readonly railFolded = signal(this.readFlag(this.railKey));
   setRailFolded(v: boolean): void {
     this.railFolded.set(v);
     this.writeFlag(this.railKey, v);
@@ -566,9 +571,9 @@ export class App implements CardHost {
   }
 
   /** Alert checks running, waiting or retrying (the folded rail's amber badge; never-checked alerts aren't counted). */
-  protected readonly activeChecks = computed(() => this.nowLines().filter((l) => l.state === 'running' || l.state === 'waiting' || l.state === 'retrying').length);
+  readonly activeChecks = computed(() => this.nowLines().filter((l) => l.state === 'running' || l.state === 'waiting' || l.state === 'retrying').length);
   /** Open calls from Pool checks in the last 30 minutes (the folded rail's green badge). */
-  protected readonly newOpens = computed(() => {
+  readonly newOpens = computed(() => {
     const since = this.clock() - 30 * 60_000;
     return this.journal.checkRows().filter((p) => p.t >= since && isOpenCall(p)).length;
   });
@@ -1308,9 +1313,9 @@ export class App implements CardHost {
   }
 
   /** Checks you start (typed, pasted, picked or re-checked) running now, start to finish. */
-  protected readonly userChecks = signal(0);
+  readonly userChecks = signal(0);
   /** The pool your running check is for, shown while it runs. */
-  protected readonly checkingName = signal('');
+  readonly checkingName = signal('');
 
   /**
    * A check you started: shown in the Pool check panel, ahead of background (Ting / Smart LP) checks
@@ -1338,7 +1343,7 @@ export class App implements CardHost {
     }
   }
   /** The pool your running check is for (its rows in the Pools card show "checking…"). */
-  protected readonly checkingPool = signal('');
+  readonly checkingPool = signal('');
 
   private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; heldTokenNewPool?: boolean; gmgnRetry?: boolean } = {}): Promise<EntryVerdict> {
     const now = Date.now();
@@ -1695,7 +1700,7 @@ export class App implements CardHost {
   /** What each processed alert turned into, for the sidebar. */
   protected readonly tingResults = signal<Map<number, TingResult>>(this.loadTingResults());
 
-  protected tingState(): string {
+  tingState(): string {
     const s = this.ting.status();
     if (s.state === 'unavailable') return 'journal server not running';
     if (!s.enabled) return 'off';
@@ -1813,12 +1818,12 @@ export class App implements CardHost {
     ),
   );
   /** Alerts folded into each check row (they started it, or reused its result). */
-  protected readonly foldedOf = (checkId: string) => this.feed().byCheck.get(checkId) ?? [];
+  readonly foldedOf = (checkId: string) => this.feed().byCheck.get(checkId) ?? [];
   /** The Now strip: your running check first, then alerts without a check yet. */
   protected readonly nowLines = computed(() => nowOrder(this.feed().pending));
   protected readonly nowOpen = signal(false);
-  protected readonly feedFilter = signal<FeedFilter>('all');
-  protected readonly feedFilters: { id: FeedFilter; label: string }[] = [
+  readonly feedFilter = signal<FeedFilter>('all');
+  readonly feedFilters: { id: FeedFilter; label: string }[] = [
     { id: 'all', label: 'All' },
     { id: 'alerts', label: 'Alerts' },
     { id: 'opens', label: 'Opens' },
@@ -1857,8 +1862,8 @@ export class App implements CardHost {
     if (f !== 'all') return { rows: groups, skipped: [] as typeof groups };
     return { rows: groups.filter((g) => !g.skip), skipped: groups.filter((g) => g.skip) };
   });
-  protected readonly feedRows = computed(() => this.feedSplit().rows);
-  protected readonly skippedRows = computed(() => this.feedSplit().skipped);
+  readonly feedRows = computed(() => this.feedSplit().rows);
+  readonly skippedRows = computed(() => this.feedSplit().skipped);
 
   /** Open calls you haven't looked at (last 24h, one per token), cleared when you open them. */
   protected readonly seenOpens = signal<Set<string>>(this.loadSeenOpens());
@@ -1869,7 +1874,7 @@ export class App implements CardHost {
       return new Set();
     }
   }
-  protected markOpensSeen(ids: string[]): void {
+  markOpensSeen(ids: string[]): void {
     const next = new Set(this.seenOpens());
     for (const id of ids) next.add(id);
     this.seenOpens.set(next);
@@ -1877,7 +1882,7 @@ export class App implements CardHost {
       localStorage.setItem('lp-close-advisor-seen-opens', JSON.stringify([...next].slice(-500)));
     } catch {}
   }
-  protected readonly missedOpens = computed(() => {
+  readonly missedOpens = computed(() => {
     const since = this.clock() - 24 * 3600_000;
     const seen = this.seenOpens();
     const opens = this.recentChecks().map((r) => r.latest).filter((p) => p.t >= since && isOpenCall(p) && !seen.has(p.id)).sort((a, b) => b.t - a.t);
@@ -1886,7 +1891,7 @@ export class App implements CardHost {
     return [...byToken.values()].map((ps) => ({ p: ps[0], ids: ps.map((x) => x.id) }));
   });
   /** Alerts waiting for a check, in one line: running, waiting, and not checked (with a Check). */
-  protected readonly pendingSummary = computed(() => {
+  readonly pendingSummary = computed(() => {
     const nl = this.nowLines();
     const by = (s: string) => nl.filter((l) => l.state === s);
     const unchecked = nl.filter((l) => l.state === 'unchecked' || l.state === 'failed');
@@ -1894,7 +1899,7 @@ export class App implements CardHost {
   });
 
   /** Serious warnings for a check, in words (one ⚠ on the row, the list on hover). */
-  protected checkWarnings(p: any): string[] {
+  checkWarnings(p: any): string[] {
     const out: string[] = [];
     for (const x of this.exitsOf(p.mint)) if (x.level === 'close' || x.level === 'watch') out.push(`${this.groupLabel[x.kind]} ${this.groupWord(x.level)}`);
     const rug = p.snapshot?.r?.rug?.level;
@@ -1906,19 +1911,19 @@ export class App implements CardHost {
     return out;
   }
   /** The row's call: one word when Quick and Hold agree, "Open · Wait" when they differ. */
-  protected callText(p: any): { text: string; tone: 'hold' | 'watch' | 'muted' } {
+  callText(p: any): { text: string; tone: 'hold' | 'watch' | 'muted' } {
     const q = p.calls ? this.shortCall(p.calls.quick) : this.shortCall(p.verdict);
     const h = p.calls ? this.shortCall(p.calls.hold) : q;
     const tone = isOpenCall(p) ? 'hold' : q === 'Skip' && h === 'Skip' ? 'muted' : 'watch';
     return { text: q === h ? q : `${q} · ${h}`, tone };
   }
-  protected markWord(m: string): string {
+  markWord(m: string): string {
     return m === '✓' ? 'right' : m === '✗' ? 'wrong' : 'pending';
   }
 
   /** Re-checks asked for while a check runs wait their turn instead of being refused. */
   private readonly recheckQueue: { latest: any }[] = [];
-  protected queuedRecheck = signal(0);
+  queuedRecheck = signal(0);
   private readonly recheckDrain = effect(() => {
     if (this.checkBusy() || !this.queuedRecheck()) return;
     const next = this.recheckQueue.shift();
@@ -1926,16 +1931,16 @@ export class App implements CardHost {
     if (next) untracked(() => void this.recheck(next));
   });
   /** The "N skipped" row under All, opened to list them. */
-  protected readonly skipsOpen = signal(false);
-  protected readonly sourceIcon: Record<string, string> = { ting: '🔥', call: '📣', smartlp: '🧠' };
-  protected readonly sourceName: Record<string, string> = { ting: 'Ting volume alert', call: 'LP Army call', smartlp: 'Smart LP alert' };
+  readonly skipsOpen = signal(false);
+  readonly sourceIcon: Record<string, string> = { ting: '🔥', call: '📣', smartlp: '🧠' };
+  readonly sourceName: Record<string, string> = { ting: 'Ting volume alert', call: 'LP Army call', smartlp: 'Smart LP alert' };
   /** Distinct alert sources folded into a row, for its icons. */
   protected foldedSources(checkId: string): string[] {
     return [...new Set(this.foldedOf(checkId).map((a) => a.source))];
   }
   /** Rows whose timeline is open. */
-  protected readonly timelineOpen = signal<Set<string>>(new Set());
-  protected toggleTimeline(id: string): void {
+  readonly timelineOpen = signal<Set<string>>(new Set());
+  toggleTimeline(id: string): void {
     this.timelineOpen.update((s) => {
       const n = new Set(s);
       if (n.has(id)) n.delete(id);
@@ -1944,26 +1949,26 @@ export class App implements CardHost {
     });
   }
   /** Every alert and check about a row's pool or token, newest first. */
-  protected timelineOf(p: { pool: string; mint?: string }): TimelineItem[] {
+  timelineOf(p: { pool: string; mint?: string }): TimelineItem[] {
     const checks = this.journal.checkRows().map((c) => ({ id: c.id, t: c.t, pool: c.pool, mint: c.mint }));
     const tokens = new Map(this.feedAlerts().map((a) => [a.id, a.raw.addresses.map((x) => x.address)] as const));
     return timeline(p.pool, p.mint, checks, this.feedAlerts(), this.tingResults(), tokens);
   }
-  protected timelineText(items: TimelineItem[]): string {
+  timelineText(items: TimelineItem[]): string {
     const byId = new Map(this.journal.checkRows().map((c) => [c.id, c] as const));
     return timelineSummary(items, (id) => {
       const c = byId.get(id);
       return c ? this.shortCall(c.calls?.hold ?? c.verdict) : undefined;
     });
   }
-  protected sharedCount(fa: { shared: boolean }[]): number {
+  sharedCount(fa: { shared: boolean }[]): number {
     return fa.filter((a) => a.shared).length;
   }
-  protected checkById(id: string) {
+  checkById(id: string) {
     return this.journal.checkRows().find((c) => c.id === id);
   }
   /** An alert without a check (failed, or came in while the app was closed): check it now, as your own check. */
-  protected checkAlertNow(alertId: number): void {
+  checkAlertNow(alertId: number): void {
     const al = this.feedAlerts().find((a) => a.id === alertId)?.raw;
     const address = this.tingResults().get(alertId)?.pool ?? al?.addresses[0]?.address;
     if (!address) return;
@@ -2177,12 +2182,12 @@ export class App implements CardHost {
   protected readonly checkPrefs = signal<CheckPrefs>(this.loadPrefs());
   /** Replays of past checks against real candles, by prediction id. */
   protected readonly replays = signal<Map<string, Replay>>(new Map());
-  protected readonly markOf = (call: string, id: string, depositSol?: number, atMin?: number): Mark =>
+  readonly markOf = (call: string, id: string, depositSol?: number, atMin?: number): Mark =>
     markVerdict(call as any, this.replays().get(id), depositSol ?? 1, atMin);
   /** Quick calls judged at 20 minutes (TP/SL exits count), Hold calls at 4h on the net result. */
-  protected readonly quickMark = (p: { id: string; calls?: { quick: string }; plan?: CheckPlan }): Mark =>
+  readonly quickMark = (p: { id: string; calls?: { quick: string }; plan?: CheckPlan }): Mark =>
     p.calls ? markVerdict(p.calls.quick as any, this.replays().get(p.id), p.plan?.depositSol ?? 1, 20) : '~';
-  protected readonly holdMark = (p: { id: string; calls?: { hold: string }; plan?: CheckPlan }): Mark =>
+  readonly holdMark = (p: { id: string; calls?: { hold: string }; plan?: CheckPlan }): Mark =>
     p.calls ? markHold(p.calls.hold as any, this.replays().get(p.id), p.plan?.depositSol ?? 1, 240, this.settings.thresholds().assumeSl > 0) : '~';
 
   /** Hit rate per horizon and call, over checks that have both calls and have reached that horizon. */
@@ -2212,7 +2217,7 @@ export class App implements CardHost {
 
   /** One row per pool: its latest check, the verdict before that, pinned rows first, capped at 50. */
   /** Every check its own row, newest first (see recentRows). */
-  protected readonly recentChecks = computed(() => recentRows(this.journal.checkRows(), this.checkPrefs()));
+  readonly recentChecks = computed(() => recentRows(this.journal.checkRows(), this.checkPrefs()));
   protected readonly isOpenCall = isOpenCall;
   /** A watched group's state in a word, for chips. */
   protected groupWord(level: string): string {
@@ -2227,11 +2232,11 @@ export class App implements CardHost {
     return worthOpening(calls) ? checkPoolLink(pool, this.settings.wallets()) : undefined;
   }
   /** A Recent checks row's Ting stats: its own, or for a check run by hand the token's earlier ones. */
-  protected rowTing(p: Prediction): { stats: TingStats; earlier: boolean } | undefined {
+  rowTing(p: Prediction): { stats: TingStats; earlier: boolean } | undefined {
     return tingFor(p, this.journal.checkRows(), this.ting.status().byAddress);
   }
   /** A call as a short badge label: Open, Wait or Skip. */
-  protected shortCall(c: string): string {
+  shortCall(c: string): string {
     return c === 'Go' ? 'Open' : c === 'Caution' ? 'Wait' : c === 'Skip' ? 'Skip' : c;
   }
   protected readonly tingChips = tingChips;
@@ -2248,11 +2253,11 @@ export class App implements CardHost {
   protected readonly savedResult = savedResult;
   protected readonly when = (t: number) => new Date(t).toLocaleString();
   /** "40m", "19h", "3d": one short word, so it never wraps in narrow rows (the full age is in its title). */
-  protected shortAge(ms: number): string {
+  shortAge(ms: number): string {
     const m = Math.max(0, Math.floor((this.clock() - ms) / 60_000));
     return m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
   }
-  protected readonly clockTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  readonly clockTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   private showLog(pool: string, mint: string | undefined): void {
     if (this.logFor()?.pool !== pool) this.logOpen.set(new Set());
@@ -2333,7 +2338,7 @@ export class App implements CardHost {
     for (const pool of pools) this.removeCheck(pool);
   }
   /** Whether the Recent checks list is scrolled to its end (hides the fade). */
-  protected readonly checksAtEnd = signal(false);
+  readonly checksAtEnd = signal(false);
 
   removeCheck(pool: string): void {
     const p = this.checkPrefs();
@@ -2341,11 +2346,11 @@ export class App implements CardHost {
   }
 
   /** The row just removed, offered back for a few seconds. */
-  protected readonly removedRow = signal<{ id: string; symbol: string } | null>(null);
+  readonly removedRow = signal<{ id: string; symbol: string } | null>(null);
   private removedTimer?: ReturnType<typeof setTimeout>;
 
   /** Removes one check's row (the pool's other checks stay), with Undo for 8 seconds. */
-  protected removeRow(p: { id: string; symbol: string }): void {
+  removeRow(p: { id: string; symbol: string }): void {
     const prefs = this.checkPrefs();
     this.savePrefs({ ...prefs, hiddenIds: [...(prefs.hiddenIds ?? []), p.id].slice(-500) });
     this.removedRow.set({ id: p.id, symbol: p.symbol });
@@ -2353,7 +2358,7 @@ export class App implements CardHost {
     this.removedTimer = setTimeout(() => this.removedRow.set(null), 8000);
   }
 
-  protected undoRemoveRow(): void {
+  undoRemoveRow(): void {
     const r = this.removedRow();
     if (!r) return;
     const prefs = this.checkPrefs();
@@ -2366,7 +2371,7 @@ export class App implements CardHost {
    * the log, scrolled into view and briefly highlighted (the card can be far from it on a narrow
    * window).
    */
-  protected openCheck(p: { id: string; pool: string; mint?: string; plan?: unknown }): void {
+  openCheck(p: { id: string; pool: string; mint?: string; plan?: unknown }): void {
     // Opening a check counts as seeing its token's Open calls.
     const tok = p.mint ?? p.pool;
     this.markOpensSeen(this.recentChecks().map((r) => r.latest).filter((x) => (x.mint ?? x.pool) === tok && isOpenCall(x)).map((x) => x.id));
@@ -2376,7 +2381,7 @@ export class App implements CardHost {
   }
 
   /** Re-check from the Pools card: your own check, so the Pool check panel opens and comes into view. */
-  protected recheckRow(r: { latest: any }): void {
+  recheckRow(r: { latest: any }): void {
     if (this.checkBusy()) {
       this.recheckQueue.push(r);
       this.queuedRecheck.set(this.recheckQueue.length);
@@ -2395,7 +2400,7 @@ export class App implements CardHost {
   }
 
   /** Hover text for a Recent checks row: the calls, the plan, and how it turned out. */
-  protected recentTip(r: { latest: any; previous?: any; count: number }): string {
+  recentTip(r: { latest: any; previous?: any; count: number }): string {
     const p = r.latest;
     const pl: CheckPlan | undefined = p.plan;
     const lines = [

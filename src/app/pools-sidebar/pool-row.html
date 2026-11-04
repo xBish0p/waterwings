@@ -1,0 +1,88 @@
+@let p = row().latest;
+@let qm = quickM();
+@let hm = holdM();
+@let rt = tingOf();
+@let ts = rt?.stats;
+@let ct = call();
+@let earlierOpen = earlier();
+@let warns = warnings();
+@let cl = link();
+@let mc = mcap();
+<span class="flex h-7 items-center gap-1.5">
+  @if (p.plan?.source === 'ting') { <span class="w-4 shrink-0 text-center text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> } @else if (p.plan?.source === 'smartlp') { <span class="w-4 shrink-0 text-center text-xs" [title]="'From a Smart LP alert' + (p.plan?.smart ? ': ' + smartLine(p.plan!.smart!) : '')">🧠</span> } @else { <span class="w-4 shrink-0 text-center text-xs text-muted-foreground" title="Checked by hand">↻</span> }
+  <button type="button" class="flex min-w-0 flex-1 items-baseline gap-1.5 text-left" (click)="openCheck(p)" [title]="recentTip(row()) + ' · Click to open this check'">
+    <span class="truncate font-medium" [class.text-muted-foreground]="ct.tone === 'muted'">{{ p.symbol.replace('-SOL', '') }}</span>
+    @if (row().n > 1) { <span class="shrink-0 font-mono text-[11px] text-muted-foreground" [title]="row().n + ' checks of this token (the newest leads; all in the timeline)'">×{{ row().n }}</span> }
+  </button>
+  <span class="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs" [class.text-hold]="ct.tone === 'hold'" [class.text-watch]="ct.tone === 'watch'" [class.text-muted-foreground]="ct.tone === 'muted'" title="Quick (next 20 min) · Hold (1-4h) call">
+    @if (ct.tone !== 'muted') { <span class="size-2 rounded-full" [class.bg-hold]="ct.tone === 'hold'" [class.bg-watch]="ct.tone === 'watch'" aria-hidden="true"></span> }{{ ct.text }}
+  </span>
+  @if (earlierOpen) { <span class="shrink-0 whitespace-nowrap text-[11px] text-hold" [title]="'An earlier check said Open, ' + age(earlierOpen.t) + ' ago'">Open {{ shortAge(earlierOpen.t) }}</span> }
+  <span class="shrink-0 font-mono text-[10px]" [attr.aria-label]="'Quick 20 min: ' + markWord(qm) + ', Hold 4h: ' + markWord(hm)" [title]="'How the calls turned out · Quick 20 min: ' + markWord(qm) + ' · Hold 4h: ' + markWord(hm)">
+    <span [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'">{{ qm }}</span><span [class.text-hold]="hm === '✓'" [class.text-close]="hm === '✗'" [class.text-muted-foreground]="hm === '~'">{{ hm }}</span>
+  </span>
+  @if (warns.length) { <span class="shrink-0 text-xs text-close" [title]="warns.join(' · ')" [attr.aria-label]="'Warnings: ' + warns.join(', ')">⚠</span> }
+  @if (checkingPool() === p.pool) { <span class="flex shrink-0 items-center gap-1 text-xs text-hold"><hlm-spinner aria-label="Checking" /></span> } @else { <span class="w-8 shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground" [title]="age(p.t) + ' ago'">{{ shortAge(p.t) }}</span> }
+  <!-- Links: their own slot (nothing under them), shown on hover or keyboard focus (always on touch screens); in a narrow column the slot only takes room while shown. -->
+  <span class="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 @max-[24rem]:hidden @max-[24rem]:group-hover:flex @max-[24rem]:group-focus-within:flex @max-[24rem]:opacity-100">
+    <a hlmBtn variant="ghost" size="icon-xs" [href]="cl.url" target="_blank" rel="noopener noreferrer" [title]="'Open the pool on ' + cl.site" [attr.aria-label]="'Open ' + p.symbol + ' on ' + cl.site"><img [src]="cl.icon" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">{{ cl.site === 'HawkFi' ? 'HF' : 'M' }}</span></a>
+    @if (p.mint) { <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + p.symbol + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">G</span></a> }
+  </span>
+  <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="toggleTimeline(p.id)" [attr.aria-expanded]="timelineOpen().has(p.id)" [attr.aria-label]="'Details for ' + p.symbol" title="Details: timeline, figures, re-check">{{ timelineOpen().has(p.id) ? '⌃' : '⌄' }}</button>
+</span>
+@if (timelineOpen().has(p.id)) {
+  <!-- Opened: warnings in words, the figures that used to be pills, then re-check and remove. -->
+  <div class="ml-5 flex flex-col gap-1 pb-1 text-xs">
+    @if (warns.length) { <span class="text-close">⚠ {{ warns.join(' · ') }}</span> }
+    @if (p.plan?.heldTokenNewPool) { <span class="text-watch">New pool of a token you hold</span> }
+    <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
+      @if (mc) { <span title="Market cap when this check ran">MC {{ usdShort(mc) }}</span> }
+      @if (ts) { @for (c of tingChips(ts.fields, ts.fee); track $index) { <span class="font-mono" [class.text-hold]="c.tone === 'high'" [class.text-watch]="c.tone === 'low'" [title]="c.title ?? ''">{{ c.text }}</span> }@if (rt?.earlier) { <span>(from the earlier alert)</span> } }
+      @if (p.plan?.smart; as sm) { <span class="truncate" title="From the Smart LP alert">🧠 {{ smartLine(sm) }}</span> }
+    </span>
+    <span class="flex items-center gap-1">
+      <button hlmBtn variant="outline" size="xs" type="button" (click)="recheckRow(row())" [title]="checkBusy() ? 'A check is running: this one waits its turn' : 'Re-check now (opens the Pool check panel)'">Re-check@if (checkBusy()) { (queued) }</button>
+      <button hlmBtn variant="ghost" size="xs" type="button" (click)="openCheck(p)">Open check</button>
+      <button hlmBtn variant="ghost" size="xs" type="button" (click)="removeRow(p)" title="Remove this row (Undo for a few seconds)">Remove</button>
+    </span>
+  </div>
+}
+<!-- Alerts folded into this check, and the pool's whole timeline of alerts and checks. -->
+@let fa = foldedOf(p.id);
+@if (timelineOpen().has(p.id) && fa.length) {
+  <span class="flex items-center gap-2 pl-5 text-xs text-muted-foreground">
+    @if (fa.length) { <span [title]="'Alerts that started or reused this check'">{{ fa.length }} alert{{ fa.length === 1 ? '' : 's' }}@if (sharedCount(fa)) { · {{ sharedCount(fa) }} shared }</span> }
+    @if (p.plan?.smart; as sm) { <span class="truncate" title="From the Smart LP alert">🧠 {{ smartLine(sm) }}</span> }
+  </span>
+}
+@if (timelineOpen().has(p.id)) {
+  @let tl = timelineOf(p);
+  <div class="ml-5 flex flex-col gap-0.5 border-l pl-2 text-xs text-muted-foreground">
+    <span class="font-medium">{{ timelineText(tl) }}</span>
+    @for (it of tl; track it.kind + (it.kind === 'alert' ? it.alert.id : it.check.id)) {
+      @if (it.kind === 'alert') {
+        <span class="flex items-center gap-1.5">
+          <span class="w-4 text-center">{{ sourceIcon[it.alert.source] }}</span>
+          <span class="truncate">{{ sourceName[it.alert.source] }}</span>
+          @if (it.result?.call) { <span>· {{ shortCall(it.result!.call!) }}@if (it.result!.sharedFrom) { (shared with the check at {{ clockTime(it.result!.sharedFrom!) }}) }</span> }
+          @else if (it.result?.heldSkip) { <span title="You hold this pool or token, so no Pool check ran; the alert is on the position card">· held, see position</span> }
+          @else if (it.result?.noPool) { <span>· no pool</span> }
+          @else if (it.result?.note) { <span class="text-watch" [title]="it.result!.note!">· check failed</span> }
+          @else { <span>· not checked</span> }
+          <span class="ml-auto">{{ clockTime(it.t) }}</span>
+        </span>
+      } @else {
+        @let c = checkById(it.check.id);
+        @if (c) {
+          <button type="button" class="flex items-center gap-1.5 text-left hover:text-foreground" (click)="openCheck(c)" title="Open this saved check">
+            <span class="w-4 text-center">{{ c.plan?.source === 'smartlp' ? '🧠' : c.plan?.source === 'ting' ? '🔥' : '↻' }}</span>
+            <span>check · {{ c.calls ? shortCall(c.calls.quick) + ' / ' + shortCall(c.calls.hold) : shortCall(c.verdict) }}</span>
+            @if (c.calls) { <span title="How the calls turned out: Quick at 20 min, Hold at 4h">· Quick {{ markWord(quickMark(c)) }} · Hold {{ markWord(holdMark(c)) }}</span> }
+            @if (c.id === p.id) { <span class="text-foreground">(this row)</span> }
+            <span class="ml-auto">{{ clockTime(it.t) }}</span>
+          </button>
+        }
+      }
+    }
+  </div>
+}
