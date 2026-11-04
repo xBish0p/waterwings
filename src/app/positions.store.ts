@@ -20,6 +20,11 @@ import { TpRow } from './tp-row';
  */
 const SOL = 'So11111111111111111111111111111111111111112';
 
+/** Two deposit totals (USD at each deposit's time) that agree, within a cent or 0.5%. */
+export function sameDeposit(a: number, b: number): boolean {
+  return Math.abs(a - b) <= Math.max(0.01, 0.005 * Math.max(a, b));
+}
+
 @Injectable({ providedIn: 'root' })
 export class PositionsStore {
   private readonly settings = inject(SettingsService);
@@ -102,6 +107,9 @@ export class PositionsStore {
     const rs = h.positions.map((p) => this.personal.runs().get(p));
     const sol = this.solUsdNow();
     if (!rs.length || rs.some((x) => !x)) return undefined;
+    // Money added to or taken from the position since its run was read (Meteora's deposit total moved):
+    // the value already has it and the deposits don't yet. Wait for the re-read (AMD read +65% at +10%).
+    if (!h.cardNo && rs.length === 1 && rs[0]!.depositUsd !== undefined && !sameDeposit(rs[0]!.depositUsd, h.totalDepositUsd)) return undefined;
     const r = rs.reduce((s, x) => ({ freshSol: s.freshSol + x!.freshSol, leftSol: s.leftSol + x!.leftSol, leftTokens: s.leftTokens + x!.leftTokens * x!.tokenPriceSol, claimsSol: s.claimsSol + x!.claimsSol, tokenPriceSol: 1 }), { freshSol: 0, leftSol: 0, leftTokens: 0, claimsSol: 0, tokenPriceSol: 1 });
     if (!sol || !(r.freshSol > 0)) return undefined;
     // Value now: from the on-chain bins at the pool's price when fresh (Meteora's balance can price the
@@ -317,6 +325,12 @@ export class PositionsStore {
       // a peak more than 50 points over the latest reading.
       // Once: a low set by a read in the middle of a HawkFi re-range (Other-SOL −17% while at +25%): a low
       // more than 30 points under a positive latest reading starts again from 0.
+      // Once: a peak set by money added to the position counted as profit (AMD +65% at +10%): a peak
+      // more than 40 points over the latest reading starts again from it.
+      if (!localStorage.getItem('lp-close-advisor-peaks-v6')) {
+        localStorage.setItem('lp-close-advisor-peaks-v6', '1');
+        for (const [k, s] of m) if (s.last !== undefined && s.peak - s.last > 40) m.set(k, { ...s, peak: Math.max(0, s.last), peakAt: Date.now(), alarmedAt: undefined });
+      }
       if (!localStorage.getItem('lp-close-advisor-peaks-v5')) {
         localStorage.setItem('lp-close-advisor-peaks-v5', '1');
         for (const [k, s] of m) if (s.last !== undefined && s.last > 0 && s.low !== undefined && s.last - s.low > 30) m.set(k, { ...s, low: 0 });

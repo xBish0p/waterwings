@@ -136,12 +136,13 @@ export class PersonalService {
    * Re-reads closed positions for pools you hold right now (at most every 5 minutes per pool), so a
    * HawkFi run's realised result is current. One call per held pool.
    */
-  async refreshHeld(held: { wallet: TrackedWallet; pool: string; positions?: string[] }[]): Promise<void> {
-    for (const { wallet: w, pool, positions } of held) {
+  async refreshHeld(held: { wallet: TrackedWallet; pool: string; positions?: string[]; depositUsd?: number }[]): Promise<void> {
+    for (const { wallet: w, pool, positions, depositUsd } of held) {
       if (!this.enabled(w)) continue;
       const key = `${w.address}:${pool}`;
-      // Every 5 minutes, or at once when the open positions changed (a HawkFi rebalance).
-      const sig = (positions ?? []).slice().sort().join(',');
+      // Every 5 minutes, or at once when the open positions changed (a HawkFi rebalance) or money was
+      // added to or taken from one (Meteora's deposit total moved: AMD showed a 0.5 SOL add as +65%).
+      const sig = (positions ?? []).slice().sort().join(',') + (depositUsd !== undefined ? `|${Math.round(depositUsd * 100)}` : '');
       const moved = sig !== (this.heldSig.get(key) ?? sig);
       this.heldSig.set(key, sig);
       // A read taken mid-rebalance is tried again on the next refresh.
@@ -150,7 +151,7 @@ export class PersonalService {
       try {
         const owner = w.owner ?? (await this.solana.resolve(w.address)).owner;
         // The open run first (the card's PnL), ahead of any history reading.
-        if (w.hawkfi) await this.refreshRun(w, owner, pool).catch(() => undefined);
+        if (w.hawkfi) await this.refreshRun(w, owner, pool, moved, depositUsd).catch(() => undefined);
         // The stored history is left to the backfill while it runs.
         if (this.running.has(w.address)) continue;
         const s = await this.load(w);
@@ -169,7 +170,7 @@ export class PersonalService {
   private readonly heldSig = new Map<string, string>();
 
   /** Each held HawkFi run's own money (fresh capital, what left, claims), from its positions' events; by open position. */
-  readonly runs = signal<Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string }>>(PersonalService.loadRuns());
+  readonly runs = signal<Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string; depositUsd?: number }>>(PersonalService.loadRuns());
   /** The open positions' latest events, and runs whose last read was mid-rebalance (not used). */
   private readonly openEvents = new Map<string, PositionEvent[]>();
   readonly unsettled = new Set<string>();
@@ -181,9 +182,11 @@ export class PersonalService {
    * and the ones it replaced, so two positions in one pool keep their own money. Keyed by the open
    * position's address.
    */
-  private async refreshRun(w: TrackedWallet, owner: string, pool: string): Promise<void> {
+  /** `depositUsd`: the pool's deposit total (Meteora's portfolio) now, kept on each run to tell when it's out of date. */
+  private async refreshRun(w: TrackedWallet, owner: string, pool: string, moved = false, depositUsd?: number): Promise<void> {
     // Shared with the card split (MeteoraService): one read per pool per refresh.
-    const r = await this.meteora.poolPnl(pool, owner);
+    // Just after a change, a newer list than the shared one (it may predate the change).
+    const r = await this.meteora.poolPnl(pool, owner, moved ? 0 : undefined);
     const solUsd = num(r.solPrice);
     const raw = new Map<string, any>((r.positions ?? []).map((p: any) => [String(p.positionAddress), p]));
     const chains = runChains([...raw.values()].map(poolPosition));
@@ -216,7 +219,7 @@ export class PersonalService {
         unsettled = true;
         continue;
       }
-      next.set(head, { ...acct, tokenPriceSol: last ? last.xUsd / solUsd / last.x : 0, positions: chain.length, at: Date.now(), open: head });
+      next.set(head, { ...acct, tokenPriceSol: last ? last.xUsd / solUsd / last.x : 0, positions: chain.length, at: Date.now(), open: head, depositUsd });
     }
     if (unsettled) this.unsettled.add(`${w.address}:${pool}`);
     else this.unsettled.delete(`${w.address}:${pool}`);
@@ -437,9 +440,9 @@ export class PersonalService {
       localStorage.setItem('lp-close-advisor-run-accounts', JSON.stringify([...this.runs()]));
     } catch {}
   }
-  private static loadRuns(): Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string }> {
+  private static loadRuns(): Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string; depositUsd?: number }> {
     try {
-      const m = new Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string }>(JSON.parse(localStorage.getItem('lp-close-advisor-run-accounts') ?? '[]'));
+      const m = new Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string; depositUsd?: number }>(JSON.parse(localStorage.getItem('lp-close-advisor-run-accounts') ?? '[]'));
       // Older than a day: a different run by now.
       for (const [k, v] of m) if (Date.now() - v.at > 86_400_000) m.delete(k);
       return m;

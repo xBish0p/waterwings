@@ -3054,10 +3054,11 @@ export class App implements CardHost, PoolsHost {
   private async updateRuns(holdings: Assessment['holding'][], resolved: ResolvedAddress[], wallets: TrackedWallet[]): Promise<void> {
     void this.updateEntryVolumes(holdings);
     // Keep the realised part of HawkFi runs current for the "your stop" line.
-    const byPool = new Map<string, { wallet: TrackedWallet; pool: string; positions: string[] }>();
+    const byPool = new Map<string, { wallet: TrackedWallet; pool: string; positions: string[]; depositUsd: number }>();
     for (const h of holdings.filter((h) => h.wallet.hawkfi || !h.pnlReliable)) {
-      const g = byPool.get(`${h.wallet.address}:${h.poolAddress}`) ?? { wallet: h.wallet, pool: h.poolAddress, positions: [] };
+      const g = byPool.get(`${h.wallet.address}:${h.poolAddress}`) ?? { wallet: h.wallet, pool: h.poolAddress, positions: [], depositUsd: 0 };
       g.positions.push(...h.positions);
+      g.depositUsd += h.totalDepositUsd;
       byPool.set(`${h.wallet.address}:${h.poolAddress}`, g);
     }
     void this.personal.refreshHeld([...byPool.values()]);
