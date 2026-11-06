@@ -53,7 +53,7 @@
       <!-- Search: the clipboard's address filled in, Enter to check. -->
       <form class="flex items-center gap-2" (submit)="$event.preventDefault(); run()">
         <input #search hlmInput class="h-11 flex-1 font-mono" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-          placeholder="Paste a pool or token address" aria-label="Pool or token address" [ngModel]="text()" (ngModelChange)="text.set($event); fromClipboard.set(false)" name="address" />
+          placeholder="Paste a pool or token address: it checks at once" aria-label="Pool or token address" [ngModel]="text()" (ngModelChange)="text.set($event); fromClipboard.set(false)" (paste)="onPaste($event)" name="address" />
         <button hlmBtn type="submit" class="h-11" [disabled]="!text().trim() || host.checkBusy()">
           @if (host.checkBusy() && started()) { <hlm-spinner aria-label="Checking" /> } @else { Check }
         </button>

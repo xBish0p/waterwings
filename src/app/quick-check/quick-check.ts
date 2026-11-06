@@ -85,11 +85,29 @@ export class QuickCheck {
     }
   }
 
+  /** The address of the check this box started and is still running (Enter after a paste doesn't run it twice). */
+  private running?: string;
+
   protected async run(): Promise<void> {
     const a = this.text().trim();
-    if (!a) return;
+    if (!a || this.running === a) return;
+    this.running = a;
     this.started.set(true);
-    await this.host.quickCheck(a);
+    try {
+      await this.host.quickCheck(a);
+    } finally {
+      this.running = undefined;
+    }
+  }
+
+  /** Pasting an address checks it at once (no need to press Check). */
+  protected onPaste(e: ClipboardEvent): void {
+    const pasted = e.clipboardData?.getData('text')?.trim();
+    if (!pasted || !isSolanaAddress(pasted)) return;
+    e.preventDefault();
+    this.text.set(pasted);
+    this.fromClipboard.set(false);
+    void this.run();
   }
 
   protected another(): void {

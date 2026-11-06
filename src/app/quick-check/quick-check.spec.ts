@@ -60,6 +60,44 @@ describe('QuickCheck', () => {
     fixture.destroy();
   });
 
+  it('pasting an address checks it at once', async () => {
+    const { el, key, fixture } = await setup();
+    await key({ key: '/' });
+    const input = el.querySelector<HTMLInputElement>('input[aria-label="Pool or token address"]')!;
+    const data = new DataTransfer();
+    data.setData('text', 'So11111111111111111111111111111111111111112');
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(checked).toEqual(['So11111111111111111111111111111111111111112']);
+    expect(el.textContent).toContain('NEWTKN-SOL');
+    fixture.destroy();
+  });
+
+  it('a paste that is not an address is just pasted, and Enter right after a paste does not check twice', async () => {
+    let finish!: () => void;
+    const { el, key, fixture } = await setup();
+    const h = TestBed.inject(QuickCheckHost);
+    h.quickCheck = (a: string) => (checked.push(a), new Promise<void>((ok) => (finish = ok)));
+    await key({ key: '/' });
+    const input = el.querySelector<HTMLInputElement>('input[aria-label="Pool or token address"]')!;
+    const paste = (text: string) => {
+      const data = new DataTransfer();
+      data.setData('text', text);
+      const ev = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      input.dispatchEvent(ev);
+      return ev;
+    };
+    expect(paste('hello').defaultPrevented).toBeFalse();
+    expect(checked).toEqual([]);
+    paste('So11111111111111111111111111111111111111112');
+    fixture.detectChanges();
+    el.querySelector('form')!.dispatchEvent(new Event('submit'));
+    expect(checked.length).toBe(1);
+    finish();
+    fixture.destroy();
+  });
+
   it('runs the Pool check on Enter and shows the result in the same box', async () => {
     const { el, key, fixture } = await setup();
     await key({ key: '/' });
