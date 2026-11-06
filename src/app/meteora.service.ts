@@ -80,11 +80,11 @@ export class MeteoraService {
 
   /**
    * A position's event history (oldest first), shared by the open time, the last change and the HawkFi
-   * run's deposits; kept a minute (in flight counts).
+   * run's deposits; kept a minute (in flight counts). `maxAgeMs` 0 asks for a new read.
    */
-  history(position: string): Promise<any> {
+  history(position: string, maxAgeMs = 60_000): Promise<any> {
     const hit = this.historyCache.get(position);
-    if (hit && Date.now() - hit.at < 60_000) {
+    if (hit && Date.now() - hit.at < maxAgeMs) {
       recordCall(`${DLMM}/positions/${position}/historical`, 'cached');
       return hit.value;
     }

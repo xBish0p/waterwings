@@ -327,6 +327,12 @@ export class PositionsStore {
       // more than 30 points under a positive latest reading starts again from 0.
       // Once: a peak set by money added to the position counted as profit (AMD +65% at +10%): a peak
       // more than 40 points over the latest reading starts again from it.
+      // Once: a low set when a closed position was read without its last remove (Diamond −43% at +35%,
+      // peak +47%): a low under −30% on a card that has also been over +30% starts again from 0.
+      if (!localStorage.getItem('lp-close-advisor-peaks-v7')) {
+        localStorage.setItem('lp-close-advisor-peaks-v7', '1');
+        for (const [k, s] of m) if (s.low !== undefined && s.low < -30 && s.peak > 30) m.set(k, { ...s, low: 0, last: undefined, alarmedAt: undefined });
+      }
       if (!localStorage.getItem('lp-close-advisor-peaks-v6')) {
         localStorage.setItem('lp-close-advisor-peaks-v6', '1');
         for (const [k, s] of m) if (s.last !== undefined && s.peak - s.last > 40) m.set(k, { ...s, peak: Math.max(0, s.last), peakAt: Date.now(), alarmedAt: undefined });

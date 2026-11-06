@@ -195,16 +195,29 @@ export class PersonalService {
     const next = new Map(this.runs());
     for (const [head, chain] of chains) {
       const events: PositionEvent[] = [];
+      let incomplete = false;
       for (const { address: addr } of chain) {
         const closed = !!raw.get(addr)?.isClosed;
         let evs = closed ? this.closedEvents.get(addr) : undefined;
         if (!evs) {
-          const h = await this.meteora.history(addr);
+          // A closed position is read afresh (a shared read from before it closed lacks its last remove).
+          const h = await this.meteora.history(addr, closed ? 0 : undefined);
           evs = (h.events ?? []).map((e: any) => ({ type: String(e.eventType), t: num(e.blockTime), x: num(e.amountX), y: num(e.amountY), xUsd: num(e.amountXUsd), yUsd: num(e.amountYUsd) }));
+          // Kept for good only once its closing remove is in (Diamond: a closed position read without it
+          // left the money it moved out of the run, and the next position's add counted as new money:
+          // −42% at +35%).
+          if (closed && !closedComplete(evs!, num(raw.get(addr)?.closedAt))) {
+            incomplete = true;
+            break;
+          }
           if (closed) this.closedEvents.set(addr, evs!);
         }
         if (!closed) this.openEvents.set(addr, evs!);
         events.push(...evs!);
+      }
+      if (incomplete) {
+        unsettled = true;
+        continue;
       }
       const last = [...events].reverse().find((e) => e.x > 0 && e.xUsd > 0);
       // Mid-rebalance: Meteora may have the old position's remove but not yet the new one's add, which
@@ -505,4 +518,10 @@ export class PersonalService {
   private async save(w: TrackedWallet, s: Stored): Promise<void> {
     await fetch(`/api/journal/personal/${await this.id(w)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(s) });
   }
+}
+
+/** Whether a closed position's events include its closing remove (at or after its close, a minute's slack). */
+export function closedComplete(events: PositionEvent[], closedAtS: number): boolean {
+  if (!closedAtS) return events.some((e) => e.type === 'remove');
+  return events.some((e) => e.type === 'remove' && e.t >= closedAtS * 1000 - 60_000);
 }

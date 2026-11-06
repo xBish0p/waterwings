@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { PositionsStore, sameDeposit } from './positions.store';
-import { PersonalService } from './personal.service';
+import { PersonalService, closedComplete } from './personal.service';
 import { Assessment } from './models';
 
 const SOL = 'So11111111111111111111111111111111111111112';
@@ -38,5 +38,17 @@ describe('PositionsStore HawkFi PnL', () => {
     expect(sameDeposit(100, 100.4)).toBeTrue();
     expect(sameDeposit(100, 101)).toBeFalse();
     expect(sameDeposit(0, 0.005)).toBeTrue();
+  });
+});
+
+describe('closedComplete', () => {
+  it('a closed position counts as read only once its closing remove is in', () => {
+    const add = { type: 'add', t: 1_000_000, x: 0, y: 1, xUsd: 0 };
+    const remove = { type: 'remove', t: 2_000_000, x: 0, y: 1, xUsd: 0 };
+    // Read before it closed: the add only (Diamond's −42%).
+    expect(closedComplete([add], 2000)).toBeFalse();
+    expect(closedComplete([add, remove], 2000)).toBeTrue();
+    // A remove long before the close (a re-range) isn't the closing one.
+    expect(closedComplete([add, { ...remove, t: 1_500_000 }], 2000)).toBeFalse();
   });
 });
