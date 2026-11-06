@@ -1,0 +1,103 @@
+<!-- Phone: a round search button above the thumb (wider screens use the header's Check pool button or "/"). -->
+@if (!open()) {
+  <button hlmBtn type="button" class="fixed right-4 bottom-6 z-40 size-14 rounded-full shadow-lg sm:hidden" (click)="show()" aria-label="Check a pool" title="Check a pool">
+    <svg aria-hidden="true" class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg>
+  </button>
+}
+
+@if (open()) {
+  <div class="fixed inset-0 z-50 bg-background/70 backdrop-blur-[1px]" (click)="close()" aria-hidden="true"></div>
+  <!-- A sheet from the bottom on a phone, a box near the top on a wider screen. -->
+  <div role="dialog" aria-modal="true" aria-label="Check a pool"
+    class="fixed inset-x-0 bottom-0 z-50 flex max-h-[85vh] flex-col gap-3 overflow-y-auto rounded-t-2xl border bg-card p-4 pb-6 shadow-2xl sm:inset-x-auto sm:top-20 sm:bottom-auto sm:left-1/2 sm:max-h-[80vh] sm:w-[560px] sm:-translate-x-1/2 sm:rounded-xl">
+    <span class="mx-auto -mt-1 h-1 w-10 rounded-full bg-border sm:hidden" aria-hidden="true"></span>
+
+    @if (result(); as r) {
+      <!-- The result, in the same box. -->
+      <div class="flex items-center gap-2">
+        <span class="text-lg font-semibold">{{ r.name }}</span>
+        <span class="text-xs text-muted-foreground">{{ r.binStep }} bin@if (r.feePct) { · {{ r.feePct | number: '1.0-2' }}% fee }</span>
+        <span class="flex-1"></span>
+        <button hlmBtn variant="ghost" size="xs" type="button" (click)="close()" title="Close (Esc)">Esc</button>
+      </div>
+      @if (r.quick && r.hold) {
+        <div class="grid grid-cols-2 gap-2">
+          <div class="rounded-md bg-muted/50 px-3 py-2">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Quick · 20 min</div>
+            <div class="text-lg" [class.text-hold]="r.quick.call === 'Open'" [class.text-watch]="r.quick.call === 'Wait'" [class.text-muted-foreground]="r.quick.call === 'Skip'">{{ r.quick.call }}</div>
+            @if (r.quick.gainPct !== undefined) { <div class="text-xs text-muted-foreground">TP +{{ r.quick.gainPct | number: '1.0-1' }}%</div> }
+          </div>
+          <div class="rounded-md bg-muted/50 px-3 py-2">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Hold · 1-4h</div>
+            <div class="text-lg" [class.text-hold]="r.hold.call === 'Open'" [class.text-watch]="r.hold.call === 'Wait'" [class.text-muted-foreground]="r.hold.call === 'Skip'">{{ r.hold.call }}</div>
+            @if (r.hold.pProfit !== undefined) { <div class="text-xs text-muted-foreground">{{ r.hold.pProfit * 100 | number: '1.0-0' }}% chance of profit</div> }
+          </div>
+        </div>
+      }
+      <div class="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+        @if (r.rangeDropPct !== undefined) { <span>Range <b class="font-mono">−{{ r.rangeDropPct | number: '1.0-0' }}%</b></span> }
+        @if (r.stopPct) { <span>your stop <b class="font-mono text-close">−{{ r.stopPct }}%</b></span> }
+        @if (r.mcap) { <span>MC {{ usdShort(r.mcap) }}</span> }
+        @if (r.tvl) { <span>TVL {{ usdShort(r.tvl) }}</span> }
+      </div>
+      @if (r.warnings.length) { <div class="text-xs text-close">⚠ {{ r.warnings.join(' · ') }}</div> }
+      @if (r.filling) { <div class="flex items-center gap-1.5 text-xs text-muted-foreground"><hlm-spinner aria-label="Filling in" />Filling in holders and GMGN…</div> }
+      <div class="flex flex-wrap items-center gap-2">
+        <button hlmBtn variant="outline" size="sm" type="button" (click)="fullCheck()">Full check ↗</button>
+        @if (link(); as l) { <a hlmBtn variant="outline" size="sm" [href]="l.url" target="_blank" rel="noopener noreferrer">{{ l.site }}</a> }
+        @if (r.mint) { <a hlmBtn variant="outline" size="sm" [href]="gmgnUrl(r.mint)" target="_blank" rel="noopener noreferrer">GMGN</a> }
+        <span class="flex-1"></span>
+        <button hlmBtn size="sm" type="button" (click)="another()">Check another</button>
+      </div>
+    } @else {
+      <!-- Search: the clipboard's address filled in, Enter to check. -->
+      <form class="flex items-center gap-2" (submit)="$event.preventDefault(); run()">
+        <input #search hlmInput class="h-11 flex-1 font-mono" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+          placeholder="Paste a pool or token address" aria-label="Pool or token address" [ngModel]="text()" (ngModelChange)="text.set($event); fromClipboard.set(false)" name="address" />
+        <button hlmBtn type="submit" class="h-11" [disabled]="!text().trim() || host.checkBusy()">
+          @if (host.checkBusy() && started()) { <hlm-spinner aria-label="Checking" /> } @else { Check }
+        </button>
+      </form>
+      @if (fromClipboard()) { <span class="-mt-2 text-xs text-muted-foreground">From your clipboard · Enter to check</span> }
+      @if (started() && host.checkBusy()) { <span class="flex items-center gap-1.5 text-xs text-muted-foreground"><hlm-spinner aria-label="Checking" />Checking…</span> }
+      @if (started() && host.checkMessage()) { <span class="text-xs text-close">{{ host.checkMessage() }}</span> }
+      @if (started() && host.checkChoices().length) {
+        <div class="flex flex-col gap-1">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Pick a pool</span>
+          @for (c of host.checkChoices(); track c.address) {
+            <button type="button" class="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted/50" (click)="host.pickPool(c)">
+              <span class="font-medium">{{ c.tokenX }}-{{ c.tokenY }}</span><span class="text-xs text-muted-foreground">{{ c.binStep }} bin</span><span class="flex-1"></span><span class="text-xs text-muted-foreground">TVL {{ usdShort(c.tvl) }}</span>
+            </button>
+          }
+        </div>
+      }
+      @if (host.missedOpens().length) {
+        <div class="flex flex-col gap-0.5">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Missed Opens</span>
+          @for (m of host.missedOpens().slice(0, 4); track m.p.id) {
+            <button type="button" class="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted/50" (click)="openCheck(m.p)">
+              <span class="size-2 shrink-0 rounded-full bg-hold" aria-hidden="true"></span>
+              <span class="min-w-0 flex-1 truncate">{{ m.p.symbol.replace('-SOL', '') }}</span>
+              <span class="text-xs text-hold">{{ host.callText(m.p).text }}</span>
+              <span class="w-9 text-right text-xs text-muted-foreground">{{ host.shortAge(m.p.t) }}</span>
+            </button>
+          }
+        </div>
+      }
+      @if (recent().length) {
+        <div class="flex flex-col gap-0.5">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Recent</span>
+          @for (r of recent(); track r.latest.id) {
+            @let ct = host.callText(r.latest);
+            <button type="button" class="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted/50" (click)="openCheck(r.latest)">
+              <span class="min-w-0 flex-1 truncate">{{ r.latest.symbol.replace('-SOL', '') }}@if (r.n > 1) { <span class="font-mono text-[11px] text-muted-foreground"> ×{{ r.n }}</span> }</span>
+              <span class="text-xs" [class.text-hold]="ct.tone === 'hold'" [class.text-watch]="ct.tone === 'watch'" [class.text-muted-foreground]="ct.tone === 'muted'">{{ ct.text }}</span>
+              <span class="w-9 text-right text-xs text-muted-foreground">{{ host.shortAge(r.latest.t) }}</span>
+            </button>
+          }
+        </div>
+      }
+      <span class="hidden text-xs text-muted-foreground sm:block">Enter to check · Esc to close · opens from anywhere with / or Ctrl+K</span>
+    }
+  </div>
+}

@@ -1,0 +1,79 @@
+import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { QuickCheck } from './quick-check';
+import { QuickCheckHost, QuickView } from './quick-check-host';
+
+describe('QuickCheck', () => {
+  const view = signal<QuickView | undefined>(undefined);
+  let checked: string[];
+  const host = (): QuickCheckHost => ({
+    quickView: view,
+    checkBusy: signal(false),
+    checkMessage: signal(''),
+    checkChoices: signal([]),
+    missedOpens: signal([]),
+    feedRows: signal([]),
+    quickCheck: async (a: string) => {
+      checked.push(a);
+      view.set({ name: 'NEWTKN-SOL', pool: 'P', binStep: 100, quick: { call: 'Open' }, hold: { call: 'Wait' }, warnings: [], filling: false });
+    },
+    pickPool: async () => undefined,
+    openCheck: () => undefined,
+    openFullCheck: () => undefined,
+    callText: () => ({ text: 'Wait', tone: 'watch' }),
+    shortAge: () => '1h',
+  });
+
+  beforeEach(() => {
+    checked = [];
+    view.set(undefined);
+    TestBed.configureTestingModule({ providers: [{ provide: QuickCheckHost, useFactory: host }] });
+  });
+
+  async function setup() {
+    const fixture = TestBed.createComponent(QuickCheck);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const el: HTMLElement = fixture.nativeElement;
+    const key = async (init: KeyboardEventInit, target: EventTarget = document) => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    return { fixture, el, key };
+  }
+
+  it('opens from anywhere with / or Ctrl+K, not while typing in a field, and closes with Esc', async () => {
+    const { el, key, fixture } = await setup();
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    await key({ key: '/' }, field);
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+    await key({ key: '/' });
+    expect(el.querySelector('[role="dialog"]')).not.toBeNull();
+    await key({ key: 'Escape' });
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+    await key({ key: 'k', ctrlKey: true });
+    expect(el.querySelector('[role="dialog"]')).not.toBeNull();
+    field.remove();
+    fixture.destroy();
+  });
+
+  it('runs the Pool check on Enter and shows the result in the same box', async () => {
+    const { el, key, fixture } = await setup();
+    await key({ key: '/' });
+    const input = el.querySelector<HTMLInputElement>('input[aria-label="Pool or token address"]')!;
+    input.value = 'So11111111111111111111111111111111111111112';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    el.querySelector('form')!.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(checked).toEqual(['So11111111111111111111111111111111111111112']);
+    expect(el.textContent).toContain('NEWTKN-SOL');
+    expect(el.textContent).toContain('Open');
+    expect(el.textContent).toContain('Check another');
+    fixture.destroy();
+  });
+});

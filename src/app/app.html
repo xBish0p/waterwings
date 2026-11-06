@@ -8,6 +8,11 @@
     <button hlmTabsTrigger="settings" type="button">Settings</button>
   </hlm-tabs-list>
   <span class="flex-1"></span>
+  <!-- Pool search from anywhere (quick-check/): this button, "/" or Ctrl+K; on a phone a floating button. -->
+  <button hlmBtn variant="outline" size="sm" type="button" class="hidden gap-2 sm:inline-flex" (click)="qc.show()" title="Check a pool or token from anywhere (/ or Ctrl+K)">
+    <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg>
+    Check pool <span class="rounded border px-1 font-mono text-[11px] text-muted-foreground">/</span>
+  </button>
   @let mc = marketClock();
   <span class="text-sm text-muted-foreground" [title]="rhythm.rhythm() ? 'Hour-of-day volume of ' + rhythm.rhythm()!.pools + ' big meme pools, last ' + rhythm.rhythm()!.days + ' days (GeckoTerminal)' : rhythm.error() || 'Loading the market volume curve'">
     <span class="hidden min-[1100px]:inline">{{ mc.session }}</span>@if (mc.usual) { <span class="hidden xl:inline">&nbsp;· {{ mc.usual }}</span> }@if (mc.nowVsNormal !== undefined) { <span class="hidden min-[1100px]:inline">&nbsp;·</span> market <span class="font-mono text-foreground" [class.text-hold]="mc.nowVsNormal > 1.2" [class.text-close]="mc.nowVsNormal < 0.8">{{ mc.nowVsNormal | number: '1.1-1' }}×</span> normal }
@@ -29,6 +34,7 @@
   <!-- One button: check now, with the time of the last check. -->
   <button hlmBtn type="button" class="whitespace-nowrap" (click)="analyze()" [disabled]="loading() || !settings.wallets().length" [title]="lastRun() ? 'Last checked ' + lastRun()!.toLocaleTimeString() : 'Check your positions now'">{{ loading() ? 'Checking…' : 'Check now' }}@if (!loading() && lastRun(); as t) { <span class="font-mono text-xs opacity-80">· {{ clockTime(t.getTime()) }}</span> }</button>
 </header>
+<app-quick-check #qc />
 <!-- Health: what's down or paused, in words (instead of silent fallbacks). -->
 @if (health().length) {
   <div class="flex flex-col gap-1 px-4 pt-2" role="status">

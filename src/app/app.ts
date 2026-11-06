@@ -43,6 +43,8 @@ import { PositionCard } from './position-card/position-card';
 import { CardHost } from './position-card/card-host';
 import { PoolsSidebar } from './pools-sidebar/pools-sidebar';
 import { PoolsHost } from './pools-sidebar/pools-host';
+import { QuickCheck } from './quick-check/quick-check';
+import { QuickCheckHost, QuickView } from './quick-check/quick-check-host';
 import { ShapeReport, TpRow } from './tp-row';
 import { PeakState, gaveBack, updatePeak } from './giveback';
 import { Bar, volumePerMin, vsEntry } from './entry-volume';
@@ -92,16 +94,17 @@ interface WalletError {
 
 @Component({
   selector: 'app-root',
-  imports: [PositionCard, PoolsSidebar, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports],
+  imports: [PositionCard, PoolsSidebar, QuickCheck, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports],
   // The position cards and the Pools sidebar reach the page through CardHost and PoolsHost.
   providers: [
     { provide: CardHost, useExisting: forwardRef(() => App) },
     { provide: PoolsHost, useExisting: forwardRef(() => App) },
+    { provide: QuickCheckHost, useExisting: forwardRef(() => App) },
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
 })
-export class App implements CardHost, PoolsHost {
+export class App implements CardHost, PoolsHost, QuickCheckHost {
   protected readonly settings = inject(SettingsService);
   /** Open positions' shared state and card lines (positions.store.ts); the names below keep App's code and template as they were. */
   protected readonly positions = inject(PositionsStore);
@@ -235,8 +238,8 @@ export class App implements CardHost, PoolsHost {
   /** Bumped by each shown check, so an older check's late data doesn't overwrite a newer one. */
   private checkGen = 0;
   private checkTagShown?: string;
-  protected readonly checkMessage = signal('');
-  protected readonly checkChoices = signal<(PoolSummary & { tvl: number; volume24h: number })[]>([]);
+  readonly checkMessage = signal('');
+  readonly checkChoices = signal<(PoolSummary & { tvl: number; volume24h: number })[]>([]);
   protected readonly checkResult = signal<CheckResult | undefined>(undefined);
   /** The result view's context, typed (a live result, or a saved copy from the check log). */
   protected readonly asResult = (x: unknown) => x as CheckResult;
@@ -1299,6 +1302,42 @@ export class App implements CardHost, PoolsHost {
       this.checkBusy.set(false);
     }
   }
+
+  // ---- Pool search from anywhere (quick-check/): the same check, its result in a few lines
+
+  /** Runs a Pool check from the search box, as if typed in the Pool check tab. */
+  async quickCheck(address: string): Promise<void> {
+    this.checkInput = address;
+    await this.poolCheck();
+  }
+  openFullCheck(): void {
+    this.setTab('check');
+  }
+  /** The running or last check you started, for the search box. */
+  readonly quickView = computed((): QuickView | undefined => {
+    const r = this.checkResult();
+    if (!r) return undefined;
+    const h = r.a.holding;
+    const warnings: string[] = [];
+    if (r.rug && (r.rug.level === 'High' || r.rug.level === 'Elevated')) warnings.push(`Rug risk ${r.rug.level}`);
+    if (r.sanity?.level === 'bad') warnings.push('Pool price far from the market, or almost no SOL side');
+    if (r.gmgn?.state === 'missing') warnings.push('Made without GMGN data');
+    return {
+      name: r.name,
+      pool: h.poolAddress,
+      mint: this.tokenMint(h),
+      binStep: h.binStep,
+      feePct: r.a.pool?.baseFeePct,
+      quick: r.calls ? { call: this.shortCall(r.calls.quick.call), gainPct: r.calls.quick.gainPct } : undefined,
+      hold: r.calls ? { call: this.shortCall(r.calls.hold.call), pProfit: r.calls.hold.pProfit } : undefined,
+      rangeDropPct: r.ranges?.hold?.dropPct,
+      stopPct: this.settings.thresholds().personalStopPct || undefined,
+      mcap: r.mcap,
+      tvl: r.a.pool?.tvl,
+      warnings,
+      filling: !!r.filling && Object.values(r.filling).some((x) => x),
+    };
+  });
 
   async pickPool(p: PoolSummary): Promise<void> {
     this.checkChoices.set([]);

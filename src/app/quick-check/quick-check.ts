@@ -1,0 +1,111 @@
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { DecimalPipe } from '@angular/common';
+import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
+import { SettingsService, isSolanaAddress } from '../settings.service';
+import { checkPoolLink, gmgnUrl } from '../links';
+import { usdShort } from '../poolcheck';
+import { QuickCheckHost } from './quick-check-host';
+
+/**
+ * Pool search from anywhere: "/" or Ctrl+K (or the header's Check pool button, or the floating button
+ * on a phone) opens a box with the address on your clipboard filled in, Missed Opens and recent
+ * checks. Enter runs the same Pool check as the tab, and the result shows in the box; Full check opens
+ * the tab. A sheet from the bottom on a phone, a box in the middle on a wider screen.
+ */
+@Component({
+  selector: 'app-quick-check',
+  templateUrl: './quick-check.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, DecimalPipe, HlmButton, HlmInput, HlmSpinnerImports],
+  host: {
+    class: 'contents',
+    '(document:keydown)': 'onKey($event)',
+  },
+})
+export class QuickCheck {
+  protected readonly host = inject(QuickCheckHost);
+  private readonly settings = inject(SettingsService);
+  private readonly input = viewChild<ElementRef<HTMLInputElement>>('search');
+
+  protected readonly open = signal(false);
+  protected readonly text = signal('');
+  /** The address came from the clipboard (shown next to it). */
+  protected readonly fromClipboard = signal(false);
+  /** A check started from this box: its result shows here until another one starts. */
+  protected readonly started = signal(false);
+  protected readonly result = computed(() => (this.started() ? this.host.quickView() : undefined));
+  protected readonly recent = computed(() => this.host.feedRows().slice(0, 5));
+  protected readonly link = computed(() => {
+    const r = this.result();
+    return r ? checkPoolLink(r.pool, this.settings.wallets()) : undefined;
+  });
+  protected readonly gmgnUrl = gmgnUrl;
+  protected readonly usdShort = usdShort;
+
+  async show(): Promise<void> {
+    this.open.set(true);
+    this.started.set(false);
+    this.fromClipboard.set(false);
+    this.text.set('');
+    setTimeout(() => this.input()?.nativeElement.focus(), 0);
+    // The clipboard's address, if it holds one (the browser may ask once, or refuse: then it's left empty).
+    try {
+      const clip = (await navigator.clipboard?.readText())?.trim();
+      if (clip && isSolanaAddress(clip) && !this.text()) {
+        this.text.set(clip);
+        this.fromClipboard.set(true);
+        setTimeout(() => this.input()?.nativeElement.select(), 0);
+      }
+    } catch {
+      // No clipboard access: type or paste.
+    }
+  }
+
+  close(): void {
+    this.open.set(false);
+  }
+
+  /** "/" or Ctrl+K opens it (not while typing in a field); Esc closes it. */
+  protected onKey(e: KeyboardEvent): void {
+    if (this.open()) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.close();
+      }
+      return;
+    }
+    const t = e.target as HTMLElement | null;
+    const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+    if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+      e.preventDefault();
+      void this.show();
+    }
+  }
+
+  protected async run(): Promise<void> {
+    const a = this.text().trim();
+    if (!a) return;
+    this.started.set(true);
+    await this.host.quickCheck(a);
+  }
+
+  protected another(): void {
+    this.started.set(false);
+    this.fromClipboard.set(false);
+    this.text.set('');
+    setTimeout(() => this.input()?.nativeElement.focus(), 0);
+  }
+
+  protected openCheck(p: Parameters<QuickCheckHost['openCheck']>[0]): void {
+    this.host.openCheck(p);
+    this.close();
+  }
+
+  protected fullCheck(): void {
+    this.host.openFullCheck();
+    this.close();
+  }
+}
