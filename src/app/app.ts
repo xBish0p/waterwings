@@ -48,7 +48,7 @@ import { QuickCheckHost, QuickView } from './quick-check/quick-check-host';
 import { ShapeReport, TpRow } from './tp-row';
 import { PeakState, gaveBack, updatePeak } from './giveback';
 import { Bar, volumePerMin, vsEntry } from './entry-volume';
-import { coversPositions, positionSet, tpAdvice } from './personal';
+import { REBALANCE_GAP_S, coversPositions, positionSet, tpAdvice } from './personal';
 import { cardKeys, holdingId, numberCards, runChains, splitHolding } from './cards';
 import { Bucket, afterDip, hawkfiFee, hourBucket, losingAfter, poolAgeBucket, progressPct, sparkPoints, sparkZero, stopTest } from './personal';
 import { checkPoolLink, gmgnUrl, meteoraUrl, poolLink, worthOpening } from './links';
@@ -3133,7 +3133,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
         }
       }
       for (let step = 0; step < 40 && opened; step++) {
-        const prev = await this.solana.previousPosition(owner, h.poolAddress, pos, opened, async (a) => (await this.meteora.positionOpened(a)).pool);
+        const prev = await this.solana.previousPosition(owner, h.poolAddress, pos, opened, async (a) => (await this.meteora.positionOpened(a)).pool, REBALANCE_GAP_S);
         // undefined: the lookup failed (tried again next refresh); null: no earlier position.
         if (!prev) break;
         const prevOpened = (await this.meteora.positionOpened(prev)).openedAt;

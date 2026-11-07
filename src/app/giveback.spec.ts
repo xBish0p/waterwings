@@ -15,6 +15,16 @@ describe('give-back', () => {
     expect(updatePeak(s, 0, 3, 50).peak).toBe(30);
   });
 
+  it('a start that moves later (positions that were never part of this run) starts the peak and low over', () => {
+    // scamsem #1: traced from 01:24 through two earlier closed positions (+25% peak); with the 10 s rule its run starts at 02:25.
+    let s = updatePeak(undefined, 100, 0, 1000);
+    for (const [i, p] of [4, 8, 12, 16, 20, 24, 25, 25].entries()) s = updatePeak(s, 100, p, 1100 + i);
+    expect(s.peak).toBe(25);
+    s = updatePeak(s, 160, -33, 1300);
+    expect(s.peak).toBe(0);
+    expect(s.low).toBe(-33);
+  });
+
   it('alarms once a +20% peak has given back half; never below the minimum peak; 0 turns it off', () => {
     const s = updatePeak(updatePeak(updatePeak(undefined, 1, 0, 0), 1, 88, 1), 1, 88, 2);
     expect(gaveBack(s, 50, 20, 50)).toBeFalse();

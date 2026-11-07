@@ -21,10 +21,11 @@ export interface PeakState {
 
 export function updatePeak(prev: PeakState | undefined, since: number, pct: number, now: number): PeakState {
   if (!prev) return { since, peak: Math.max(0, pct), peakAt: now, low: Math.min(0, pct) };
-  // A start that moved but is still before the peak is the same run, its start found later (HawkFi
-  // runs are traced back after the first refresh); a start after it is a new run.
+  // A start found earlier is the same run traced further back (HawkFi runs are traced after the first
+  // refresh). A start that moved later is a different run: the old start belonged to positions that
+  // aren't part of it (a new position after a close, or a run traced too far back).
   if (prev.since !== since) {
-    if (since > prev.peakAt) return { since, peak: Math.max(0, pct), peakAt: now, low: Math.min(0, pct) };
+    if (since > prev.since) return { since, peak: Math.max(0, pct), peakAt: now, low: Math.min(0, pct) };
     prev = { ...prev, since };
   }
   // A reading more than 5 points from the last one counts only once the next reading confirms it

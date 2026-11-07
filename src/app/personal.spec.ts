@@ -4,16 +4,18 @@ const H = 3600;
 const pos = (pool: string, created: number, closed: number, dep: number, wd: number, fee = 0): ClosedPosition => ({ pool, pair: pool + '-SOL', created, closed, depositSol: dep, withdrawSol: wd, feesSol: fee });
 
 describe('personal history', () => {
-  // A HawkFi run in pool A: three rebalances a few minutes apart, then a new run hours later.
+  // A HawkFi run in pool A: two rebalances (HawkFi reopens in the same second), then a new run hours later.
   const hawk = [
     pos('A', 0, 1 * H, 10, 9.5, 0.2),
-    pos('A', 1 * H + 60, 2 * H, 9.7, 9.0, 0.1),
-    pos('A', 2 * H + 30, 3 * H, 9.1, 9.3, 0.3),
+    pos('A', 1 * H, 2 * H, 9.7, 9.0, 0.1),
+    pos('A', 2 * H, 3 * H, 9.1, 9.3, 0.3),
     pos('A', 10 * H, 11 * H, 5, 5.5, 0.1),
   ];
 
   it('chains HawkFi rebalances into one holding; a direct wallet keeps every close', () => {
     expect(holdings(hawk, true).length).toBe(2);
+    // You closing and reopening 46 s later (scamsem): a new run, not a rebalance.
+    expect(holdings([pos('C', 0, 1 * H, 1, 1.3), pos('C', 1 * H + 46, 2 * H, 1, 0.7)], true).length).toBe(2);
     expect(holdings(hawk, false).length).toBe(4);
   });
 

@@ -327,6 +327,13 @@ export class PositionsStore {
       // more than 30 points under a positive latest reading starts again from 0.
       // Once: a peak set by money added to the position counted as profit (AMD +65% at +10%): a peak
       // more than 40 points over the latest reading starts again from it.
+      // Once: run starts are traced again with the 10 s rebalance rule (90 s chained your own reopens:
+      // scamsem #1 counted two earlier closed positions). A card whose start moves later starts its peak
+      // and low over (giveback.ts); the others keep theirs.
+      if (!localStorage.getItem('lp-close-advisor-runs-v8')) {
+        localStorage.setItem('lp-close-advisor-runs-v8', '1');
+        localStorage.removeItem('lp-close-advisor-runs');
+      }
       // Once: a low set when a closed position was read without its last remove (Diamond −43% at +35%,
       // peak +47%): a low under −30% on a card that has also been over +30% starts again from 0.
       if (!localStorage.getItem('lp-close-advisor-peaks-v7')) {

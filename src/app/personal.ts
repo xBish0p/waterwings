@@ -33,10 +33,12 @@ export interface Holding {
 }
 
 /**
- * A HawkFi rebalance: the next position opens within this long of the last close (HawkFi closes and
- * reopens in the same second or two). A longer gap is you closing and opening a new position: a new run.
+ * A HawkFi rebalance: the next position opens within this long of the last close. HawkFi closes and
+ * reopens in the same second (1,827 of your 1,852 close-reopen pairs had a 0 s gap); the other 25 came
+ * 16-180 s later and were you closing and opening a new position: a new run. 90 s chained those (scamsem
+ * #1 counted two earlier closed positions' taken profit: +23% at -34%).
  */
-export const REBALANCE_GAP_S = 90;
+export const REBALANCE_GAP_S = 10;
 
 export function holdings(positions: ClosedPosition[], hawkfi: boolean): Holding[] {
   const byPool = new Map<string, ClosedPosition[]>();

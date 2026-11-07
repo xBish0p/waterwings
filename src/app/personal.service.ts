@@ -40,7 +40,7 @@ interface Stored {
    * HawkFi runs rebuilt from their positions' events (for the walk-away TP), the runs already read,
    * each pool's last close when it was last read (`readAt`) and pools with a run too recent to count.
    */
-  runPaths?: { v: 1 | 2; runs: RunPath[]; done: string[]; readAt?: Record<string, number>; pending?: string[] };
+  runPaths?: { v: 1 | 2 | 3; runs: RunPath[]; done: string[]; readAt?: Record<string, number>; pending?: string[] };
 }
 
 export interface WalletHistory {
@@ -341,8 +341,8 @@ export class PersonalService {
 
   /** Rebuilds closed HawkFi runs from their positions' events: one call per pool, one per new position. */
   private async syncRunPaths(w: TrackedWallet, owner: string, s: Stored): Promise<void> {
-    // v2: runs split at gaps over 90 s (v1 merged reopens up to 15 minutes apart): read again once.
-    const rp = s.runPaths?.v === 2 ? s.runPaths : { v: 2 as const, runs: [] as RunPath[], done: [] as string[] };
+    // v3: runs split at gaps over 10 s (v2 used 90 s, v1 15 minutes): read again once.
+    const rp = s.runPaths?.v === 3 ? s.runPaths : { v: 3 as const, runs: [] as RunPath[], done: [] as string[] };
     const done = new Set(rp.done);
     const pending = new Set(rp.pending ?? []);
     const fee = this.settings.thresholds().hawkfiFeePct;

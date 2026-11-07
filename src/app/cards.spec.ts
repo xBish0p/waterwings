@@ -39,7 +39,7 @@ describe('runChains', () => {
     const ps = [
       pos('A', 1000, 5000, 1, 1.02),
       pos('B', 3000, 5010, 2, 1.95),
-      pos('C', 5005, 9000, 1.02, 1.05),
+      pos('C', 5003, 9000, 1.02, 1.05),
       pos('D', 5012, 9020, 1.95, 2.1),
       pos('E', 9004, undefined, 1.05, 0),
       pos('F', 9025, undefined, 2.1, 0),
@@ -56,8 +56,23 @@ describe('runChains', () => {
     expect(c.get('D')!.map((p) => p.address)).toEqual(['D', 'A']);
   });
 
-  it('a reopen more than 90 seconds after a close starts a new chain', () => {
-    const c = runChains([pos('A', 0, 1000, 1, 1), pos('B', 1200, undefined, 1, 0)]);
+  it('scamsem: rebalances (same second) chain, your own reopens 46-51 s later and a token-only open in between do not', () => {
+    const ps = [
+      pos('P9', 7000, 7222, 1.09, 1.09),
+      pos('P10', 7273, 8687, 4.3, 4.5), // opened 51 s after P9 closed: you, not HawkFi
+      pos('P11', 8733, 8887, 1, 1), // 46 s after P10: you again
+      pos('P12', 8887, 10474, 3.07, 3.1),
+      pos('P13', 9012, undefined, 0.49, 0), // your second position (token only)
+      pos('P14', 10474, 10535, 1.07, 1.07),
+      pos('P15', 10535, undefined, 8.1, 6.9),
+    ];
+    const c = runChains(ps);
+    expect(c.get('P15')!.map((p) => p.address)).toEqual(['P15', 'P14', 'P12', 'P11']);
+    expect(c.get('P13')!.map((p) => p.address)).toEqual(['P13']);
+  });
+
+  it('a reopen more than 10 seconds after a close starts a new chain', () => {
+    const c = runChains([pos('A', 0, 1000, 1, 1), pos('B', 1020, undefined, 1, 0)]);
     expect(c.get('B')!.map((p) => p.address)).toEqual(['B']);
   });
 });
