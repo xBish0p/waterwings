@@ -2982,6 +2982,11 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
         const id = this.rowId(a);
         const pct = this.heldPct(a);
         if (pct === undefined) continue;
+        // A HawkFi run's start is traced after the first refresh: until then its open time isn't the
+        // run's start, and a start that seems to move later would start the peak over (NIO and Elysion
+        // lost theirs on the reload after the 10 s rule). Wait for the traced start.
+        const hawk = a.holding.wallet.hawkfi || !a.holding.pnlReliable;
+        if (hawk && a.holding.runStart === undefined) continue;
         const since = a.holding.runStart ?? a.holding.openedAt ?? 0;
         const old = prev.get(id);
         let s = updatePeak(old, since, pct, now);
