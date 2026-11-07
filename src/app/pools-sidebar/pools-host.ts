@@ -33,7 +33,7 @@ export abstract class PoolsHost {
   abstract readonly checksAtEnd: WritableSignal<boolean>;
   abstract readonly missedOpens: Signal<{ p: Prediction; ids: string[] }[]>;
   abstract markOpensSeen(ids: string[]): void;
-  abstract readonly pendingSummary: Signal<{ running?: string; waiting: number; retrying: number; unchecked: number; firstUnchecked?: number }>;
+  abstract readonly pendingSummary: Signal<{ running?: string; waiting: number; retrying: number; unchecked: number; firstUnchecked?: number; expired: number; newestExpired?: { id: number; t: number } }>;
   abstract readonly activeChecks: Signal<number>;
   abstract readonly newOpens: Signal<number>;
   abstract readonly userChecks: Signal<number>;

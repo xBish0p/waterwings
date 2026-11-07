@@ -56,6 +56,10 @@
       <span class="flex-1"></span>
       @if (ps.waiting) { <span title="Alerts in line for a check; a check you start goes first">{{ ps.waiting }} waiting</span> }
       @if (queuedRecheck()) { <span title="Re-checks you asked for, run in turn">{{ queuedRecheck() }} re-check{{ queuedRecheck() === 1 ? '' : 's' }} queued</span> }
+      @if (ps.expired) {
+        <span [title]="ps.expired + ' alert' + (ps.expired === 1 ? '' : 's') + ' too old when their turn came (Settings: Alerts and refresh), not checked. Newest ' + (ps.newestExpired ? shortAge(ps.newestExpired.t) + ' old' : '') + '.'">{{ ps.expired }} expired</span>
+        <button hlmBtn variant="ghost" size="xs" type="button" (click)="checkAlertNow(ps.newestExpired!.id)" title="Check the newest expired alert anyway (as your own check)">Check anyway</button>
+      }
       @if (ps.unchecked) {
         <span title="Came in while the app was closed or reloading, or the check failed">{{ ps.unchecked }} not checked</span>
         <button hlmBtn variant="ghost" size="xs" type="button" (click)="checkAlertNow(ps.firstUnchecked!)" title="Check the newest one now (as your own check)">Check</button>

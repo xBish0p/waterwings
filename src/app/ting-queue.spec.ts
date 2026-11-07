@@ -1,4 +1,4 @@
-import { TING_REUSE_MS, TingDedupe, TingResult, backfillIds, nextPoolLookup, withTimeout, heldMatch } from './ting-queue';
+import { TING_REUSE_MS, TingDedupe, TingResult, backfillIds, checkOrder, isExpired, nextPoolLookup, withTimeout, heldMatch } from './ting-queue';
 
 describe('one Ting check per pool or token at a time', () => {
   it('shares a running check with later alerts on the same token or pool', async () => {
@@ -85,5 +85,29 @@ describe('alerts about what you hold', () => {
     d.forget(['P']);
     await d.run(['P'], 5 * 60_000 + 1, start).result;
     expect(runs).toBe(3);
+  });
+});
+
+describe('alert expiry', () => {
+  const MIN = 60_000;
+  it('checks new alerts newest first and leaves out the ones past the cutoff (0 keeps all)', () => {
+    const now = 1000 * MIN;
+    const a = [{ id: 1, t: now - 13 * 60 * MIN }, { id: 2, t: now - 3 * MIN }, { id: 3, t: now - 1 * MIN }];
+    const r = checkOrder(a, now, 5);
+    expect(r.check.map((x) => x.id)).toEqual([3, 2]);
+    expect(r.expired.map((x) => x.id)).toEqual([1]);
+    expect(checkOrder(a, now, 0).check.map((x) => x.id)).toEqual([3, 2, 1]);
+  });
+
+  it('an alert expires if its turn comes after the cutoff', () => {
+    expect(isExpired(0, 4 * MIN, 5)).toBeFalse();
+    expect(isExpired(0, 6 * MIN, 5)).toBeTrue();
+    expect(isExpired(0, 600 * MIN, 0)).toBeFalse();
+  });
+
+  it('the missed-while-closed pass uses the same cutoff', () => {
+    const now = 1000 * MIN;
+    const a = [{ id: 1, t: now - 30 * MIN }, { id: 2, t: now - 2 * MIN }];
+    expect(backfillIds(a, new Map(), now, 10, 5)).toEqual([2]);
   });
 });

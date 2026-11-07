@@ -113,9 +113,23 @@ export function nextPoolLookup(alertAt: number, tries: number): number | undefin
 }
 
 /** Alerts that came in while the app was closed or reloading: the last hour's without a result, newest first, at most `max`. */
-export function backfillIds(alerts: { id: number; t: number }[], results: Map<number, unknown>, now: number, max = 10): number[] {
+/**
+ * New alerts in the order to check them, newest first, without the ones older than `maxAgeMin`
+ * minutes now (expired: a volume alert is about that moment; hours later it says nothing). 0 keeps all.
+ */
+export function checkOrder<A extends { id: number; t: number }>(alerts: A[], now: number, maxAgeMin: number): { check: A[]; expired: A[] } {
+  const old = (a: A) => maxAgeMin > 0 && now - a.t > maxAgeMin * 60_000;
+  return { check: alerts.filter((a) => !old(a)).sort((a, b) => b.t - a.t || b.id - a.id), expired: alerts.filter(old) };
+}
+
+/** Whether an alert is too old to check now (its turn came after the cutoff). */
+export function isExpired(t: number, now: number, maxAgeMin: number): boolean {
+  return maxAgeMin > 0 && now - t > maxAgeMin * 60_000;
+}
+
+export function backfillIds(alerts: { id: number; t: number }[], results: Map<number, unknown>, now: number, max = 10, windowMin = 60): number[] {
   return alerts
-    .filter((a) => now - a.t < 60 * 60_000 && !results.has(a.id))
+    .filter((a) => now - a.t < windowMin * 60_000 && !results.has(a.id))
     .sort((a, b) => b.t - a.t)
     .slice(0, max)
     .map((a) => a.id);

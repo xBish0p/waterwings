@@ -92,6 +92,8 @@ export interface Thresholds {
   skipHeldAlerts: number;
   /** A pool checked this recently isn't checked again for a new alert; the alert shares that result. */
   alertRecheckMin: number;
+  /** An alert older than this when its turn comes is marked expired instead of checked (minutes; 0 = never). */
+  alertMaxAgeMin: number;
   /** Close alarm: siren repeated until acknowledged, sticky notification, flashing tab, ringed card (1 = on). */
   closeAlarm: number;
   /** Quiet hours for the Close alarm's sounds and sticky notification, local hour 0-23 (-1 = off). */
@@ -174,6 +176,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   giveBackSharePct: 50,
   skipHeldAlerts: 1,
   alertRecheckMin: 15,
+  alertMaxAgeMin: 5,
   stRenewDay: 1,
   rerangeMarginPct: 2,
   rugScoreClose: 60,

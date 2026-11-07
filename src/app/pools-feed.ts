@@ -32,7 +32,7 @@ export interface FeedCheck {
   mint?: string;
 }
 
-export type PendingState = 'running' | 'waiting' | 'retrying' | 'failed' | 'unchecked';
+export type PendingState = 'running' | 'waiting' | 'retrying' | 'failed' | 'unchecked' | 'expired';
 
 export interface PendingLine {
   alert: FeedAlert;
@@ -54,7 +54,8 @@ const FOLD_SLACK_MS = 5_000;
 /**
  * Folds alerts into the checks they started or reused (the first check of that pool at or after the
  * alert, or after the earlier check it shared), and lists the rest as pending lines.
- * `running` and `waiting` are alert ids being checked now, or in line for a check.
+ * `running` and `waiting` are alert ids being checked now, or in line for a check. An alert with no
+ * result from before `expiredBefore` (epoch ms) is expired: too old to be worth a check.
  */
 export function foldAlerts(
   checks: FeedCheck[],
@@ -62,6 +63,7 @@ export function foldAlerts(
   results: Map<number, FeedResult>,
   running: Set<number>,
   waiting: Set<number>,
+  expiredBefore?: number,
 ): { byCheck: Map<string, FoldedAlert[]>; pending: PendingLine[] } {
   const byPool = new Map<string, FeedCheck[]>();
   for (const c of [...checks].sort((a, b) => a.t - b.t)) byPool.set(c.pool, [...(byPool.get(c.pool) ?? []), c]);
@@ -84,16 +86,17 @@ export function foldAlerts(
     else if (r?.noPool?.retryAt) pending.push({ alert: a, state: 'retrying', retryAt: r.noPool.retryAt, note: r.note });
     else if (r?.call && r.pool) continue; // Checked, but its check isn't in the list (removed, or older than it keeps).
     else if (r?.noPool || r?.note) pending.push({ alert: a, state: 'failed', note: r.note });
+    else if (expiredBefore !== undefined && a.t < expiredBefore) pending.push({ alert: a, state: 'expired' });
     else pending.push({ alert: a, state: 'unchecked' });
   }
   return { byCheck, pending };
 }
 
-const ORDER: Record<PendingState, number> = { running: 0, waiting: 1, retrying: 2, failed: 3, unchecked: 4 };
+const ORDER: Record<PendingState, number> = { running: 0, waiting: 1, retrying: 2, failed: 3, unchecked: 4, expired: 5 };
 
-/** Pending lines for the Now strip: running first, then waiting (oldest first), retrying, failed, never checked (newest first). */
+/** Pending lines for the Now strip: running first, then waiting, retrying, failed, never checked and expired, newest first. */
 export function nowOrder(lines: PendingLine[]): PendingLine[] {
-  return [...lines].sort((a, b) => ORDER[a.state] - ORDER[b.state] || (a.state === 'waiting' ? a.alert.t - b.alert.t : b.alert.t - a.alert.t));
+  return [...lines].sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.alert.t - a.alert.t);
 }
 
 export type FeedFilter = 'all' | 'alerts' | 'mine' | 'opens' | 'pinned' | 'skips';

@@ -3,7 +3,7 @@ import { PoolSanity, poolSanity } from './pool-sanity';
 import { RugRisk, feeTier, gambleView, rugRisk } from './rug-risk';
 import { sellImpact } from './cluster';
 import { ALARM_ICON, Alarm, SNOOZE_MS, alarmActive, inQuietHours, sirenDue } from './close-alarm';
-import { TING_CHECK_TIMEOUT_MS, TingDedupe, TingResult, backfillIds, heldMatch, nextPoolLookup, withTimeout } from './ting-queue';
+import { TING_CHECK_TIMEOUT_MS, TingDedupe, TingResult, backfillIds, checkOrder, heldMatch, isExpired, nextPoolLookup, withTimeout } from './ting-queue';
 import { geckoJson } from './gecko';
 import { RpcBudgetService } from './rpc-budget.service';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
@@ -800,6 +800,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     { key: 'giveBackSharePct', label: '…alarm when it has given back this share of its peak', unit: '% of the peak (0 = off)' },
     { key: 'hawkfiFeePct', label: 'HawkFi fee on collected fees (estimate, for the wallet figures)', unit: '%' },
     { key: 'skipHeldAlerts', label: 'Alerts about a pool I hold don\u2019t start a Pool check (shown on the position card instead); the first alert about another pool of a token I hold still does', unit: '1 = on, 0 = check anyway' },
+    { key: 'alertMaxAgeMin', label: 'An alert older than this when its turn comes is marked expired instead of checked (Check anyway on the Pools card)', unit: 'minutes (0 = check all)' },
     { key: 'alertRecheckMin', label: 'A pool checked this recently isn\u2019t checked again for a new alert (it shares that check)', unit: 'minutes' },
     { key: 'feeRealized', label: 'Fee estimates use what the pool actually earned (fees ÷ volume, last hour), never below its base fee', unit: '1 = on, 0 = the higher of the base fee and Meteora current-fee field' },
     { key: 'horizonAlerts', label: 'Judge volume on a sliding horizon: live alerts and card verdicts (candles grow with time held, vs each pool’s own normal)', unit: '1 = on, 0 = old fixed windows' },
@@ -838,7 +839,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   /** Settings sections; anything not listed lands under Advanced. */
   protected readonly thresholdGroups = (() => {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
-      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertRecheckMin', 'hawkfiFeePct'], open: true },
+      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertMaxAgeMin', 'alertRecheckMin', 'hawkfiFeePct'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct', 'feeRealized'] },
       { title: 'Exit: SL and sell-offs', keys: ['personalStopPct', 'personalStopHours', 'giveBackMinPct', 'giveBackSharePct', 'slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
@@ -1802,24 +1803,27 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       } catch {}
       return;
     }
+    // Alerts older than the cutoff when their turn comes are expired, not checked (Settings → Alerts).
+    const maxAge = this.settings.thresholds().alertMaxAgeMin;
     if (!this.backfilled.has(seenKey)) {
       this.backfilled.add(seenKey);
-      const ids = new Set(backfillIds(alerts.filter((a) => a.id <= seen), this.tingResults(), Date.now()));
+      const ids = new Set(backfillIds(alerts.filter((a) => a.id <= seen), this.tingResults(), Date.now(), 10, maxAge > 0 ? Math.min(60, maxAge) : 60));
       const missed = alerts.filter((a) => ids.has(a.id)).sort((a, b) => b.id - a.id);
       this.queueAlerts(missed);
       for (const alert of missed) {
         this.unqueueAlert(alert.id);
-        await this.handleTingAlert(alert);
+        if (!isExpired(alert.t, Date.now(), maxAge)) await this.handleTingAlert(alert);
       }
     }
-    const fresh = alerts.filter((a) => a.id > seen).sort((a, b) => a.id - b.id);
+    // New ones newest first (the freshest is the one worth acting on); the old ones were seen as expired.
+    const fresh = checkOrder(alerts.filter((a) => a.id > seen), Date.now(), maxAge).check;
+    try {
+      localStorage.setItem(seenKey, String(newest));
+    } catch {}
     this.queueAlerts(fresh);
     for (const alert of fresh) {
       this.unqueueAlert(alert.id);
-      await this.handleTingAlert(alert);
-      try {
-        localStorage.setItem(seenKey, String(alert.id));
-      } catch {}
+      if (!isExpired(alert.t, Date.now(), maxAge)) await this.handleTingAlert(alert);
     }
   }
 
@@ -1854,6 +1858,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       this.tingResults(),
       this.tingPending(),
       this.bgQueued(),
+      this.settings.thresholds().alertMaxAgeMin > 0 ? this.clock() - this.settings.thresholds().alertMaxAgeMin * 60_000 : undefined,
     ),
   );
   /** Alerts folded into each check row (they started it, or reused its result). */
@@ -1934,7 +1939,8 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     const nl = this.nowLines();
     const by = (s: string) => nl.filter((l) => l.state === s);
     const unchecked = nl.filter((l) => l.state === 'unchecked' || l.state === 'failed');
-    return { running: by('running')[0]?.alert.name, waiting: by('waiting').length, retrying: by('retrying').length, unchecked: unchecked.length, firstUnchecked: unchecked[0]?.alert.id };
+    const expired = by('expired');
+    return { running: by('running')[0]?.alert.name, waiting: by('waiting').length, retrying: by('retrying').length, unchecked: unchecked.length, firstUnchecked: unchecked[0]?.alert.id, expired: expired.length, newestExpired: expired[0] ? { id: expired[0].alert.id, t: expired[0].alert.t } : undefined };
   });
 
   /** Serious warnings for a check, in words (one ⚠ on the row, the list on hover). */

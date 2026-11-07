@@ -123,3 +123,12 @@ describe('one row per token', () => {
     expect(g.map((x) => [x.row.t, x.all.length, x.open?.t])).toEqual([[3, 3, 1], [2, 1, undefined]]);
   });
 });
+
+describe('expired alerts', () => {
+  it('an unchecked alert older than the cutoff is expired, not "not checked", and sorts last', () => {
+    const now = 100 * MIN;
+    const al = (id: number, t: number): FeedAlert => ({ id, t, source: 'ting', name: 'A' + id });
+    const { pending } = foldAlerts([], [al(1, now - 600 * MIN), al(2, now - 2 * MIN), al(3, now - 1 * MIN)], new Map(), new Set(), new Set([3]), now - 5 * MIN);
+    expect(nowOrder(pending).map((l) => [l.alert.id, l.state])).toEqual([[3, 'waiting'], [2, 'unchecked'], [1, 'expired']]);
+  });
+});
