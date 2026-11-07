@@ -10,7 +10,7 @@ describe('give-back', () => {
     s = updatePeak(s, 1, 27, 30);
     expect(s.peak).toBe(30);
     expect(s.peakAt).toBe(25);
-    expect(updatePeak(s, 41, 3, 45).peak).toBe(3);
+    expect(updatePeak(s, 3_600_001, 3, 45).peak).toBe(3);
     // The run's start found later (earlier than the peak): same run, peak kept.
     expect(updatePeak(s, 0, 3, 50).peak).toBe(30);
   });
@@ -20,7 +20,9 @@ describe('give-back', () => {
     let s = updatePeak(undefined, 100, 0, 1000);
     for (const [i, p] of [4, 8, 12, 16, 20, 24, 25, 25].entries()) s = updatePeak(s, 100, p, 1100 + i);
     expect(s.peak).toBe(25);
-    s = updatePeak(s, 160, -33, 1300);
+    // The same start a second later (read from another source): same run.
+    expect(updatePeak(s, 1100, 24, 1250).peak).toBe(25);
+    s = updatePeak(s, 100 + 3_660_000, -33, 1300);
     expect(s.peak).toBe(0);
     expect(s.low).toBe(-33);
   });

@@ -71,6 +71,45 @@ export function runChains(ps: readonly PoolPosition[], gapS = REBALANCE_GAP_S): 
   return out;
 }
 
+/** The part of a position event that tells a rebalance from a new position: its transaction and slot. */
+export interface LinkEvent {
+  type: string;
+  /** Epoch ms. */
+  t: number;
+  sig?: string;
+  slot?: number;
+}
+
+/**
+ * Whether `next` was opened by the HawkFi rebalance that closed `prev`: the old position's last withdrawal
+ * and the new one's first deposit are in the same transaction, or within 2 slots (about a second). Your
+ * own reopens land in later blocks (scamsem: 46 and 51 s). Undefined when either event isn't read yet:
+ * the caller waits rather than guessing by time.
+ */
+export function rebalanceLink(prev: readonly LinkEvent[], next: readonly LinkEvent[]): boolean | undefined {
+  const out = prev.filter((e) => e.type === 'remove').sort((a, b) => a.t - b.t || (a.slot ?? 0) - (b.slot ?? 0)).at(-1);
+  const into = next.filter((e) => e.type === 'add').sort((a, b) => a.t - b.t || (a.slot ?? 0) - (b.slot ?? 0))[0];
+  if (!out || !into) return undefined;
+  if (out.sig && into.sig && out.sig === into.sig) return true;
+  if (out.slot === undefined || into.slot === undefined) return undefined;
+  return Math.abs(into.slot - out.slot) <= 2;
+}
+
+/**
+ * A run (newest first, from runChains) cut at the first link the positions' events don't confirm as a
+ * rebalance. `unknown` when a link couldn't be judged (events not read): the run isn't settled yet.
+ */
+export function verifiedChain(chain: readonly string[], events: (address: string) => readonly LinkEvent[] | undefined): { chain: string[]; unknown: boolean } {
+  for (let i = 0; i + 1 < chain.length; i++) {
+    const next = events(chain[i]);
+    const prev = events(chain[i + 1]);
+    const link = next && prev ? rebalanceLink(prev, next) : undefined;
+    if (link === true) continue;
+    return { chain: chain.slice(0, i + 1), unknown: link === undefined };
+  }
+  return { chain: [...chain], unknown: false };
+}
+
 /**
  * Splits a pool's holding into one per open position. The pool-wide balance and unclaimed fees are
  * shared out by each position's value (deposits − withdrawals + PnL); deposit and PnL are its own.

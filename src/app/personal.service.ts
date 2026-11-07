@@ -5,7 +5,7 @@ import { SettingsService } from './settings.service';
 import { SolanaService } from './solana.service';
 import { MeteoraService } from './meteora.service';
 import { TrackedWallet } from './models';
-import { poolPosition, runChains } from './cards';
+import { poolPosition, rebalanceLink, runChains, verifiedChain } from './cards';
 import { ClosedPosition, DammClosed, DammSummary, PositionEvent, REBALANCE_GAP_S, RunAccount, RunPath, dammNet, runAccount, runPath, Holding, HistoryProgress, WalletSummary, cumulative, dammSummary, holdings, realisedRun, summary } from './personal';
 
 const D = 'https://dlmm.datapi.meteora.ag';
@@ -40,7 +40,7 @@ interface Stored {
    * HawkFi runs rebuilt from their positions' events (for the walk-away TP), the runs already read,
    * each pool's last close when it was last read (`readAt`) and pools with a run too recent to count.
    */
-  runPaths?: { v: 1 | 2 | 3; runs: RunPath[]; done: string[]; readAt?: Record<string, number>; pending?: string[] };
+  runPaths?: { v: 1 | 2 | 3 | 4; runs: RunPath[]; done: string[]; readAt?: Record<string, number>; pending?: string[] };
 }
 
 export interface WalletHistory {
@@ -170,7 +170,7 @@ export class PersonalService {
   private readonly heldSig = new Map<string, string>();
 
   /** Each held HawkFi run's own money (fresh capital, what left, claims), from its positions' events; by open position. */
-  readonly runs = signal<Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string; depositUsd?: number }>>(PersonalService.loadRuns());
+  readonly runs = signal<Map<string, RunAccount & RunInfo>>(PersonalService.loadRuns());
   /** The open positions' latest events, and runs whose last read was mid-rebalance (not used). */
   private readonly openEvents = new Map<string, PositionEvent[]>();
   readonly unsettled = new Set<string>();
@@ -193,16 +193,19 @@ export class PersonalService {
     if (!chains.size || !solUsd) return;
     let unsettled = false;
     const next = new Map(this.runs());
-    for (const [head, chain] of chains) {
-      const events: PositionEvent[] = [];
+    for (const [head, candidates] of chains) {
+      // Each position's events (closed ones read afresh and kept only once complete), then the run cut at
+      // the first close-reopen that wasn't one rebalance (cards.ts verifiedChain): timing only picks the
+      // candidates, the transaction or block decides.
+      const byPos = new Map<string, PositionEvent[]>();
       let incomplete = false;
-      for (const { address: addr } of chain) {
+      for (const { address: addr } of candidates) {
         const closed = !!raw.get(addr)?.isClosed;
         let evs = closed ? this.closedEvents.get(addr) : undefined;
         if (!evs) {
           // A closed position is read afresh (a shared read from before it closed lacks its last remove).
           const h = await this.meteora.history(addr, closed ? 0 : undefined);
-          evs = (h.events ?? []).map((e: any) => ({ type: String(e.eventType), t: num(e.blockTime), x: num(e.amountX), y: num(e.amountY), xUsd: num(e.amountXUsd), yUsd: num(e.amountYUsd) }));
+          evs = (h.events ?? []).map(toEvent);
           // Kept for good only once its closing remove is in (Diamond: a closed position read without it
           // left the money it moved out of the run, and the next position's add counted as new money:
           // −42% at +35%).
@@ -213,12 +216,18 @@ export class PersonalService {
           if (closed) this.closedEvents.set(addr, evs!);
         }
         if (!closed) this.openEvents.set(addr, evs!);
-        events.push(...evs!);
+        byPos.set(addr, evs!);
       }
-      if (incomplete) {
+      const verified = incomplete ? undefined : verifiedChain(candidates.map((p) => p.address), (a) => byPos.get(a));
+      if (!verified || verified.unknown) {
         unsettled = true;
         continue;
       }
+      const chain = verified.chain;
+      const events = chain.flatMap((a) => byPos.get(a) ?? []);
+      // When the run began (its oldest position), and whether it goes on past the 100 newest positions read.
+      const oldest = candidates.find((p) => p.address === chain.at(-1))!;
+      const offEnd = chain.length === candidates.length && raw.size >= 100 && oldest.created <= Math.min(...[...raw.values()].map((p: any) => num(p.createdAt)));
       const last = [...events].reverse().find((e) => e.x > 0 && e.xUsd > 0);
       // Mid-rebalance: Meteora may have the old position's remove but not yet the new one's add, which
       // would count that money twice (out of the run and in the new position). Keep the last good read.
@@ -232,7 +241,7 @@ export class PersonalService {
         unsettled = true;
         continue;
       }
-      next.set(head, { ...acct, tokenPriceSol: last ? last.xUsd / solUsd / last.x : 0, positions: chain.length, at: Date.now(), open: head, depositUsd });
+      next.set(head, { ...acct, tokenPriceSol: last ? last.xUsd / solUsd / last.x : 0, positions: chain.length, at: Date.now(), open: head, depositUsd, start: oldest.created * 1000, oldest: oldest.address, offEnd });
     }
     if (unsettled) this.unsettled.add(`${w.address}:${pool}`);
     else this.unsettled.delete(`${w.address}:${pool}`);
@@ -341,8 +350,9 @@ export class PersonalService {
 
   /** Rebuilds closed HawkFi runs from their positions' events: one call per pool, one per new position. */
   private async syncRunPaths(w: TrackedWallet, owner: string, s: Stored): Promise<void> {
-    // v3: runs split at gaps over 10 s (v2 used 90 s, v1 15 minutes): read again once.
-    const rp = s.runPaths?.v === 3 ? s.runPaths : { v: 3 as const, runs: [] as RunPath[], done: [] as string[] };
+    // v4: a run is positions linked by the same transaction or block (v3 used a 10 s gap, v2 90 s, v1
+    // 15 minutes): read again once, through the history gate (about one call a second).
+    const rp = s.runPaths?.v === 4 ? s.runPaths : { v: 4 as const, runs: [] as RunPath[], done: [] as string[] };
     const done = new Set(rp.done);
     const pending = new Set(rp.pending ?? []);
     const fee = this.settings.thresholds().hawkfiFeePct;
@@ -376,13 +386,27 @@ export class PersonalService {
           pending.add(p.pool);
           continue;
         }
-        const events: (PositionEvent & { pos: string; yUsd: number })[] = [];
-        for (const x of c) {
-          const h = await this.get<any>(`${D}/positions/${x.positionAddress}/historical?order_direction=asc`);
-          for (const e of h.events ?? []) events.push({ pos: String(x.positionAddress), type: String(e.eventType), t: num(e.blockTime), x: num(e.amountX), y: num(e.amountY), xUsd: num(e.amountXUsd), yUsd: num(e.amountYUsd) });
+        // Each position's events; a candidate run split wherever a close and the next open weren't one
+        // rebalance (cards.ts rebalanceLink). A link that can't be judged leaves the run for next time.
+        const byPos = new Map<string, PositionEvent[]>();
+        for (const x of c) byPos.set(String(x.positionAddress), ((await this.get<any>(`${D}/positions/${x.positionAddress}/historical?order_direction=asc`)).events ?? []).map(toEvent));
+        const parts: any[][] = [[c[0]]];
+        let unknown = false;
+        for (let k = 1; k < c.length; k++) {
+          const link = rebalanceLink(byPos.get(String(c[k - 1].positionAddress)) ?? [], byPos.get(String(c[k].positionAddress)) ?? []);
+          if (link === undefined) unknown = true;
+          if (link) parts.at(-1)!.push(c[k]);
+          else parts.push([c[k]]);
         }
-        const run = runPath(key, events, /^SOL-/.test(p.pair), fee);
-        if (run) rp.runs.push(run);
+        if (unknown) {
+          pending.add(p.pool);
+          continue;
+        }
+        for (const part of parts) {
+          const events = part.flatMap((x) => (byPos.get(String(x.positionAddress)) ?? []).map((e) => ({ ...e, pos: String(x.positionAddress), yUsd: e.yUsd ?? 0 })));
+          const run = runPath(String(part[0].positionAddress), events, /^SOL-/.test(p.pair), fee);
+          if (run) rp.runs.push(run);
+        }
         rp.done.push(key);
         done.add(key);
         if (++sinceSave >= 10) {
@@ -453,9 +477,9 @@ export class PersonalService {
       localStorage.setItem('lp-close-advisor-run-accounts', JSON.stringify([...this.runs()]));
     } catch {}
   }
-  private static loadRuns(): Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string; depositUsd?: number }> {
+  private static loadRuns(): Map<string, RunAccount & RunInfo> {
     try {
-      const m = new Map<string, RunAccount & { tokenPriceSol: number; positions: number; at: number; open?: string; depositUsd?: number }>(JSON.parse(localStorage.getItem('lp-close-advisor-run-accounts') ?? '[]'));
+      const m = new Map<string, RunAccount & RunInfo>(JSON.parse(localStorage.getItem('lp-close-advisor-run-accounts') ?? '[]'));
       // Older than a day: a different run by now.
       for (const [k, v] of m) if (Date.now() - v.at > 86_400_000) m.delete(k);
       return m;
@@ -524,4 +548,24 @@ export class PersonalService {
 export function closedComplete(events: PositionEvent[], closedAtS: number): boolean {
   if (!closedAtS) return events.some((e) => e.type === 'remove');
   return events.some((e) => e.type === 'remove' && e.t >= closedAtS * 1000 - 60_000);
+}
+
+/** A held run's account plus what the cards need from it. */
+export interface RunInfo {
+  tokenPriceSol: number;
+  positions: number;
+  at: number;
+  open?: string;
+  /** The pool's deposit total (Meteora's portfolio) when this run was read, to tell when it's out of date. */
+  depositUsd?: number;
+  /** When the run began (its oldest position opened), epoch ms, and that position's address. */
+  start?: number;
+  oldest?: string;
+  /** The run goes back past the 100 newest positions read: its start is traced further another way. */
+  offEnd?: boolean;
+}
+
+/** One Meteora position event, with its transaction and slot (to tell a rebalance from a new position). */
+function toEvent(e: any): PositionEvent {
+  return { type: String(e.eventType), t: num(e.blockTime), x: num(e.amountX), y: num(e.amountY), xUsd: num(e.amountXUsd), yUsd: num(e.amountYUsd), sig: e.signature ? String(e.signature) : undefined, slot: e.slot !== undefined ? num(e.slot) : undefined };
 }

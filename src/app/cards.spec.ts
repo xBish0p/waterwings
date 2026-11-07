@@ -1,5 +1,5 @@
 import { PoolHolding } from './models';
-import { PoolPosition, cardKeys, cardTag, holdingId, numberCards, runChains, splitHolding } from './cards';
+import { LinkEvent, PoolPosition, cardKeys, cardTag, holdingId, numberCards, rebalanceLink, runChains, splitHolding, verifiedChain } from './cards';
 
 const pos = (address: string, created: number, closed: number | undefined, depositSol: number, withdrawSol: number, pnlUsd = 0): PoolPosition => ({
   address,
@@ -132,5 +132,35 @@ describe('holdingId and numberCards', () => {
     const t = cardTag('SomeLongPositionAddress1111111111111111111');
     expect(t.length).toBe(6);
     expect(t).toBe(cardTag('SomeLongPositionAddress1111111111111111111'));
+  });
+});
+
+describe('rebalanceLink and verifiedChain (scamsem, from the Meteora events)', () => {
+  const ev = (type: string, t: number, slot: number, sig: string): LinkEvent => ({ type, t, slot, sig });
+  // Each position: its first add and its last remove (times in ms, slots as on chain).
+  const P: Record<string, LinkEvent[]> = {
+    P2: [ev('add', 1000, 100, 'a'), ev('remove', 2000, 200, 'r2')],
+    P3: [ev('add', 2000, 200, 'r2'), ev('remove', 3000, 300, 'r3')], // same transaction as P2's last remove
+    P11: [ev('add', 50_000, 5000, 'a11'), ev('remove', 60_000, 5100, 'r11')],
+    P12: [ev('add', 60_000, 5101, 'a12'), ev('remove', 70_000, 5200, 'r12')], // another transaction, 1 slot later
+    P9: [ev('add', 0, 0, 'x'), ev('remove', 10_000, 900, 'r9')],
+    P10: [ev('add', 61_000, 1027, 'a10'), ev('remove', 49_000, 4880, 'r10')], // you, 51 s (127 slots) later
+    Pquick: [ev('add', 11_000, 905, 'q')], // you again, 5 slots (2 s) later: a different block
+  };
+  const get = (a: string) => P[a];
+
+  it('chains same-transaction and within-2-slot rebalances; your own reopens are new runs, however quick', () => {
+    expect(rebalanceLink(P['P2'], P['P3'])).toBeTrue();
+    expect(rebalanceLink(P['P11'], P['P12'])).toBeTrue();
+    expect(rebalanceLink(P['P9'], P['P10'])).toBeFalse();
+    expect(rebalanceLink(P['P9'], P['Pquick'])).toBeFalse();
+  });
+
+  it('cuts a run at the first link that is not a rebalance, and waits when events are missing', () => {
+    expect(verifiedChain(['P12', 'P11', 'P10', 'P9'], get)).toEqual({ chain: ['P12', 'P11'], unknown: false });
+    expect(verifiedChain(['P3', 'P2'], get)).toEqual({ chain: ['P3', 'P2'], unknown: false });
+    // Not read yet: the run waits instead of guessing.
+    expect(verifiedChain(['P3', 'Pmissing'], get)).toEqual({ chain: ['P3'], unknown: true });
+    expect(rebalanceLink([], P['P3'])).toBeUndefined();
   });
 });

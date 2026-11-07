@@ -412,6 +412,9 @@ export interface PositionEvent {
   xUsd: number;
   /** USD value of the SOL side, when known. */
   yUsd?: number;
+  /** Its transaction and slot: a rebalance closes and reopens in the same one (cards.ts rebalanceLink). */
+  sig?: string;
+  slot?: number;
 }
 
 /** A run's own money, from its positions' events (in-run moves netted out). */

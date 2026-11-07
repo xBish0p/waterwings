@@ -3120,22 +3120,16 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       const traced = this.runStartHead.get(holdingId(h));
       if (traced === h.positions[0] && this.runStarts.has(holdingId(h))) continue;
       let pos = h.positions[0];
-      let opened = (await this.meteora.positionOpened(pos)).openedAt;
-      let start = opened;
-      // The run's earlier positions from the pool's position list (one Meteora read, shared with the
-      // card split and the run reader). Only when the chain runs off the end of that list (100 newest
-      // positions) is the rest walked back through the RPC.
-      const ps = await this.meteora.poolPositions(h.poolAddress, owner).catch(() => undefined);
-      const chain = ps && runChains(ps).get(pos);
-      if (chain) {
-        const oldest = chain.at(-1)!;
-        start = Math.min(start ?? Infinity, oldest.created * 1000);
-        const offEnd = ps.length >= 100 && oldest.created <= Math.min(...ps.map((p) => p.created));
-        if (!offEnd) opened = undefined;
-        else {
-          pos = oldest.address;
-          opened = oldest.created * 1000;
-        }
+      // The run's start from its verified chain (personal.service: positions linked by one transaction or
+      // block, never by timing alone). Until the run reader has it, the card waits (its peak too).
+      const run = this.personal.runs().get(pos);
+      if (run?.start === undefined) continue;
+      let start: number | undefined = run.start;
+      // Only a run older than the 100 newest positions read is walked back further, through the RPC.
+      let opened: number | undefined;
+      if (run.offEnd && run.oldest) {
+        pos = run.oldest;
+        opened = run.start;
       }
       for (let step = 0; step < 40 && opened; step++) {
         const prev = await this.solana.previousPosition(owner, h.poolAddress, pos, opened, async (a) => (await this.meteora.positionOpened(a)).pool, REBALANCE_GAP_S);
@@ -3148,10 +3142,10 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
         start = prevOpened;
       }
       const key = holdingId(h);
-      if (chain && !opened) this.runStartHead.set(key, h.positions[0]);
-      // A holding that was here last refresh keeps the earliest start found so far: after a rebalance
-      // the chain may come up short (failed lookup), which mustn't reset the age to 0m.
-      const merged = mergeRunStart(this.runStarts.get(key), start, this.heldLast.has(key));
+      if (!opened) this.runStartHead.set(key, h.positions[0]);
+      // A verified start stands as it is; one traced back through the RPC keeps the earliest found so far
+      // (a failed lookup can come up short, which mustn't reset the age to 0m).
+      const merged = run.offEnd ? mergeRunStart(this.runStarts.get(key), start, this.heldLast.has(key)) : start;
       if (merged && this.runStarts.get(key) !== merged) {
         this.runStarts.set(key, merged);
         changed = true;

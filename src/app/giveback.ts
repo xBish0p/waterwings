@@ -25,7 +25,8 @@ export function updatePeak(prev: PeakState | undefined, since: number, pct: numb
   // refresh). A start that moved later is a different run: the old start belonged to positions that
   // aren't part of it (a new position after a close, or a run traced too far back).
   if (prev.since !== since) {
-    if (since > prev.since) return { since, peak: Math.max(0, pct), peakAt: now, low: Math.min(0, pct) };
+    // (A minute's slack: the same start read from another source can differ by a second.)
+    if (since > prev.since + 60_000) return { since, peak: Math.max(0, pct), peakAt: now, low: Math.min(0, pct) };
     prev = { ...prev, since };
   }
   // A reading more than 5 points from the last one counts only once the next reading confirms it
