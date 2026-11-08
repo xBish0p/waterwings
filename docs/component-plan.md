@@ -25,16 +25,17 @@ Each step is built in a worktree, tested (`ng test`, `test:server`, build) and c
       journal restart). **Not fully like for like: 1 pool held against 3 at the baseline**, so per-position
       reads are lower partly because there was less to read.
 
-      | Sent per hour | Baseline (3 Nov) | After (8 Nov) | Known LPs share of "after" |
-      |---|---|---|---|
-      | Meteora | 1,274 | 338 | about 94 (LP scoring) |
-      | Solana RPC | 342 | 160 | 17 (getProgramAccounts) |
-      | GeckoTerminal | 196 sent / 41 refused | 63 sent / 15 refused | none |
+      | Sent per hour | Baseline (3 Nov) | After (8 Nov) |
+      |---|---|---|
+      | Meteora | 1,274 | 338 |
+      | Solana RPC | 342 | 160 |
+      | GeckoTerminal | 196 sent / 41 refused | 63 sent / 15 refused |
 
       Meteora by purpose: candles 479 → 162, positions in a pool 371 → 9, position history 147 → 19,
-      portfolio 194 → 118 (about 24 your own history, about 94 Known LPs scoring at about one a minute,
-      the slow lane's pace in a background tab). Without Known LPs: Meteora about 244, RPC about 143.
-      Known LPs ran on about 17 pool checks in the hour (Ting and Smart LP auto checks included).
+      portfolio 194 → 118 (your own history). RPC getProgramAccounts 42 → 17 (the pool-bins read).
+      Known LPs most likely made no calls this hour: it runs only while a Pool check result is on
+      screen, and no lp-presence row was written. Its calls share purpose names with the bins read and
+      the history read ("getProgramAccounts", "portfolio"), so they can't be told apart in this log.
 
 ## Phase 1: shared data layer (API calls)
 
