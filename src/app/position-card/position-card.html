@@ -23,17 +23,13 @@
   <!-- The links sit in the header area (below a Close alarm strip, never over it). -->
   <div class="relative flex flex-1 flex-col">
   <span class="absolute top-3 right-3 z-10 flex items-center gap-0.5">
-    <!-- How long this position (a HawkFi run: from its start) has been open, coloured against your time stop. -->
-    @let since = h.wallet.hawkfi || !h.pnlReliable ? h.runStart : (h.runStart ?? h.openedAt);
-    <!-- Beside the links on a wider card; on a narrow one (a phone) it drops under the name instead. -->
-    @if (since) { <span class="mr-2 hidden @[440px]/card:inline-flex"><app-card-clock [since]="since" [stopHours]="settings.thresholds().personalStopMin / 60" /></span> }
     <a hlmBtn variant="ghost" size="icon-xs" [href]="pl.url" target="_blank" rel="noopener noreferrer" [title]="'Open on ' + pl.site" [attr.aria-label]="'Open ' + h.tokenX + '-' + h.tokenY + ' on ' + pl.site"><img [src]="pl.icon" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">{{ pl.site === 'HawkFi' ? 'HF' : 'M' }}</span></a>
     @if (tokenMint(h); as m) {
       <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(m)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + h.tokenX + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">G</span></a>
     }
     <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="toggle(id())" [attr.aria-expanded]="open" [attr.aria-label]="(open ? 'Close ' : 'Open ') + h.tokenX + '-' + h.tokenY" [title]="open ? 'Close the card' : 'Open the card'"><svg aria-hidden="true" class="size-3.5 transition-transform" [class.rotate-180]="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg></button>
   </span>
-  <button type="button" class="flex w-full flex-1 cursor-pointer flex-col gap-4 px-5 pt-5 pb-4 text-left" (click)="toggle(id())" [attr.aria-expanded]="open">
+  <button type="button" class="flex w-full flex-1 cursor-pointer flex-col gap-4 px-4 pt-4 pb-5 text-left" (click)="toggle(id())" [attr.aria-expanded]="open">
     <ng-container [ngTemplateOutlet]="cardHeader" [ngTemplateOutletContext]="{ $implicit: a, open }" />
 
     <!-- The face: what to do (reason, live volume, flags), the range, then five numbers. -->
@@ -57,7 +53,7 @@
     </span>
 
     <!-- Value, TP, Volume, Shape. No SL here: the stop is set up in the Pool check (your stop, Settings → Exit). -->
-    <span class="grid grid-cols-2 gap-x-4 gap-y-3 @[440px]/card:grid-cols-4">
+    <span class="grid grid-cols-2 items-start gap-4 @[440px]/card:grid-cols-4">
       <ng-container [ngTemplateOutlet]="statValue" [ngTemplateOutletContext]="{ $implicit: a }" />
       <ng-container [ngTemplateOutlet]="statTp" [ngTemplateOutletContext]="{ $implicit: a, row }" />
       <ng-container [ngTemplateOutlet]="statVolume" [ngTemplateOutletContext]="{ $implicit: a, m }" />
@@ -299,10 +295,13 @@
   <span class="flex items-start gap-3">
     <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-0.5 h-6 px-2.5 text-sm font-semibold">{{ a.verdict }}</span>
     <span class="min-w-0 flex-1">
-      <span class="block truncate pr-20 text-lg font-semibold leading-tight @[440px]/card:pr-40">{{ h.tokenX }}-{{ h.tokenY }}@if (h.cardNo; as no) { <span class="text-sm font-normal text-muted-foreground" [title]="'You hold ' + no.of + ' positions in this pool; each has its own card (#1 opened first).'">#{{ no.n }}</span> }</span>
+      <span class="block truncate pr-20 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}@if (h.cardNo; as no) { <span class="text-sm font-normal text-muted-foreground" [title]="'You hold ' + no.of + ' positions in this pool; each has its own card (#1 opened first).'">#{{ no.n }}</span> }</span>
+      <!-- Who, when it last rebalanced; at the right, how long it has been open (a HawkFi run: from its start), coloured against your time stop. -->
       @let since = h.wallet.hawkfi || !h.pnlReliable ? h.runStart : (h.runStart ?? h.openedAt);
-      @if (since) { <span class="mt-1 flex @[440px]/card:hidden"><app-card-clock [since]="since" [stopHours]="settings.thresholds().personalStopMin / 60" /></span> }
-      <span class="block truncate text-xs text-muted-foreground">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.lastRebalance) { · rebalanced {{ age(h.lastRebalance) }} ago }@if (a.pace?.fromCacheAt; as fc) { <span class="text-watch" title="This refresh couldn't get candles (rate limited); showing the last good ones. Retrying."> · candles as of {{ age(fc) }} ago</span> }@if (a.risks[0]?.gmgnStatus?.state === 'missing') { <span class="text-watch" [title]="'GMGN missing: ' + (a.risks[0]!.gmgnStatus!.message ?? '') + ' Tried again on the next refresh.'"> · GMGN missing</span> }</span>
+      <span class="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+        <span class="min-w-0 flex-1 truncate">{{ h.wallet.label || walletText(h.wallet.address) }}@if (h.lastRebalance) { · rebalanced {{ age(h.lastRebalance) }} ago }@if (a.pace?.fromCacheAt; as fc) { <span class="text-watch" title="This refresh couldn't get candles (rate limited); showing the last good ones. Retrying."> · candles as of {{ age(fc) }} ago</span> }@if (a.risks[0]?.gmgnStatus?.state === 'missing') { <span class="text-watch" [title]="'GMGN missing: ' + (a.risks[0]!.gmgnStatus!.message ?? '') + ' Tried again on the next refresh.'"> · GMGN missing</span> }</span>
+        @if (since) { <app-card-clock class="shrink-0" size="sm" [since]="since" [stopHours]="settings.thresholds().personalStopMin / 60" /> }
+      </span>
     </span>
   </span>
 </ng-template>
@@ -439,8 +438,7 @@
   @let a = asAssessment(raw);
   @let ca = cardAlert();
   @if (a.verdict !== 'Hold' && reason(); as line) {
-    @if (lv) { <span class="-mb-3 flex justify-end gap-1.5 text-xs text-muted-foreground"><span hlmBadge [variant]="verdictBadge(lv.level)">{{ lv.level }}</span><span class="whitespace-nowrap">live · {{ secondsAgo(lv.at) }}s</span></span> }
-    <span class="line-clamp-2 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'" [title]="line">{{ line }}@if (ca?.repeat) { <span class="whitespace-nowrap text-xs text-muted-foreground"><span hlmBadge [variant]="alertTone(ca!.al.latestKind)" class="ml-1">{{ alertLabel(ca!.al.latestKind, ca!.al.source) }}</span> alerted {{ age(ca!.al.t) }} ago</span> }</span>
+    <span class="line-clamp-2 text-sm" [class.text-close]="a.verdict === 'Close'" [class.text-watch]="a.verdict === 'Watch'" [title]="line">{{ line }}@if (lv) { <span class="whitespace-nowrap text-xs text-muted-foreground"><span hlmBadge [variant]="verdictBadge(lv.level)" class="ml-1">{{ lv.level }}</span> live · {{ secondsAgo(lv.at) }}s</span> }@if (ca?.repeat) { <span class="whitespace-nowrap text-xs text-muted-foreground"><span hlmBadge [variant]="alertTone(ca!.al.latestKind)" class="ml-1">{{ alertLabel(ca!.al.latestKind, ca!.al.source) }}</span> alerted {{ age(ca!.al.t) }} ago</span> }</span>
   }
 </ng-template>
 <!-- Flags that can't wait for the card to be opened: rug risk and a fast drop. -->

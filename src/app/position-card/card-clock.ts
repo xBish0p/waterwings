@@ -34,14 +34,16 @@ export function stopText(hours: number): string {
 @Component({
   selector: 'app-card-clock',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'inline-flex items-center gap-1.5 font-mono text-[18px] leading-none font-semibold tabular-nums', '[class.text-hold]': "tone() === 'young'", '[class.text-watch]': "tone() === 'near'", '[class.text-close]': "tone() === 'past'", '[class.text-muted-foreground]': "tone() === 'none'", '[attr.title]': 'title()', role: 'timer', '[attr.aria-label]': "'Open for ' + text()" },
-  template: `<span class="size-2 rounded-full bg-current motion-safe:animate-pulse" aria-hidden="true"></span>{{ text() }}`,
+  host: { class: 'inline-flex items-center gap-1.5 font-mono leading-none font-semibold tabular-nums', '[class.text-[18px]]': "size() === 'lg'", '[class.text-sm]': "size() === 'sm'", '[class.text-hold]': "tone() === 'young'", '[class.text-watch]': "tone() === 'near'", '[class.text-close]': "tone() === 'past'", '[class.text-muted-foreground]': "tone() === 'none'", '[attr.title]': 'title()', role: 'timer', '[attr.aria-label]': "'Open for ' + text()" },
+  template: `<span class="size-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden="true"></span>{{ text() }}`,
 })
 export class CardClock {
   /** When the position (or HawkFi run) opened, epoch ms. */
   readonly since = input.required<number>();
   /** Your time stop, hours (0 = off). */
   readonly stopHours = input(0);
+  /** 'sm' on the card's sub line (14 px), 'lg' on its own (18 px). */
+  readonly size = input<'sm' | 'lg'>('lg');
 
   protected readonly elapsed = computed(() => tick() - this.since());
   protected readonly text = computed(() => clockText(this.elapsed()));
