@@ -55,12 +55,17 @@ export class KnownLpsService {
     return value;
   }
 
-  /** Reads a pool's LPs, shows the summary, scores up to SCORES_PER_CHECK new owners in the background and logs the counts. */
+  /**
+   * Reads a pool's LPs, shows and logs the summary as it stands, then scores up to SCORES_PER_CHECK new
+   * owners in the background. Logged at once, not after scoring: in a background tab the scoring lane
+   * runs about one call a minute, so waiting for it meant a busy app never logged at all.
+   */
   async check(pool: string): Promise<void> {
     const owners = await this.owners(pool).catch(() => undefined);
     if (!owners) return;
     const mine = this.mine();
     this.show(pool, owners, mine);
+    this.log(pool);
     const todo = owners.filter((o) => !mine.has(o) && !this.scores().has(o) && !this.listed().includes(o) && !this.scoring.has(o)).slice(0, SCORES_PER_CHECK);
     for (const o of todo) {
       this.scoring.add(o);
@@ -76,7 +81,6 @@ export class KnownLpsService {
         this.scoring.delete(o);
       }
     }
-    this.log(pool);
   }
 
   private show(pool: string, owners: string[], mine: Set<string>): void {
@@ -90,7 +94,7 @@ export class KnownLpsService {
     const key = `${pool}:${Math.floor(Date.now() / 600_000)}`;
     if (!s || this.logged.has(key)) return;
     this.logged.add(key);
-    void fetch('/api/journal/lp-presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([{ id: key, t: s.at, pool, owners: s.owners, scored: s.scored, known: s.known, yours: s.yours, bots: s.bots }]) }).catch(() => undefined);
+    void fetch('/api/journal/lp-presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([{ id: key, t: s.at, pool, owners: s.owners, scored: s.scored, pending: s.pending, known: s.known, yours: s.yours, bots: s.bots }]) }).catch(() => undefined);
   }
 
   /** Your own wallets and position owners: never counted. */
