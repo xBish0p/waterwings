@@ -106,7 +106,7 @@ createServer(async (req, res) => {
     // named by a hash of the wallet (no address in the name). Local only; data/ is git-ignored.
     // Wallet list and settings from the browser (no API keys), so the daily backup can restore them.
     if (kind === 'settings-export' && req.method === 'POST') {
-      const v = JSON.parse((await body(req, MAX_BODY)) || '{}');
+      const v = (await body(req, MAX_BODY)) ?? {};
       if (!Array.isArray(v.wallets)) return send(res, 400, { error: 'wallets missing' });
       const clean = { at: Date.now(), wallets: v.wallets, watched: Array.isArray(v.watched) ? v.watched : [], thresholds: v.thresholds ?? {} };
       await writeFile(join(DATA, 'settings-export.json'), JSON.stringify(clean, null, 2));
