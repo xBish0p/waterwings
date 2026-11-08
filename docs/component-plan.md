@@ -21,6 +21,20 @@ Each step is built in a worktree, tested (`ng test`, `test:server`, build) and c
       124 sent / 5 refused. Positions in a pool stayed at 330-480 an hour: the closed-run history read
       every pool every 30 minutes (fix on branch `fewer-history-reads`, not merged yet). The machine slept
       from 07:40 to 14:00, so there's no clean hour after the run-start fix yet.
+- [x] Clean hour after everything (8 Nov, 21:23-22:23 UTC, tab hidden like the baseline, after the
+      journal restart). **Not fully like for like: 1 pool held against 3 at the baseline**, so per-position
+      reads are lower partly because there was less to read.
+
+      | Sent per hour | Baseline (3 Nov) | After (8 Nov) | Known LPs share of "after" |
+      |---|---|---|---|
+      | Meteora | 1,274 | 338 | about 94 (LP scoring) |
+      | Solana RPC | 342 | 160 | 17 (getProgramAccounts) |
+      | GeckoTerminal | 196 sent / 41 refused | 63 sent / 15 refused | none |
+
+      Meteora by purpose: candles 479 → 162, positions in a pool 371 → 9, position history 147 → 19,
+      portfolio 194 → 118 (about 24 your own history, about 94 Known LPs scoring at about one a minute,
+      the slow lane's pace in a background tab). Without Known LPs: Meteora about 244, RPC about 143.
+      Known LPs ran on about 17 pool checks in the hour (Ting and Smart LP auto checks included).
 
 ## Phase 1: shared data layer (API calls)
 
