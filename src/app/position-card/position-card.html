@@ -294,7 +294,7 @@
   @let a = asAssessment(raw);
   @let h = a.holding;
   <span class="flex items-start gap-3">
-    <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-0.5 h-6 px-2.5 text-sm font-semibold">{{ a.verdict }}</span>
+    <span hlmBadge [variant]="verdictBadge(a.verdict)" class="mt-1 h-5 px-2 text-xs font-medium">{{ a.verdict }}</span>
     <span class="min-w-0 flex-1">
       <span class="block truncate pr-20 text-lg font-semibold leading-tight">{{ h.tokenX }}-{{ h.tokenY }}@if (h.cardNo; as no) { <span class="text-sm font-normal text-muted-foreground" [title]="'You hold ' + no.of + ' positions in this pool; each has its own card (#1 opened first).'">#{{ no.n }}</span> }</span>
       <!-- Who, when it last rebalanced; at the right, how long it has been open (a HawkFi run: from its start), coloured against your time stop. -->
