@@ -12,6 +12,7 @@ import { SettingsService } from '../settings.service';
 import { JournalService } from '../journal.service';
 import { RerangeService } from '../rerange.service';
 import { CardHost } from './card-host';
+import { CardClock } from './card-clock';
 import { momentum, short, usd } from '../advisor';
 import { usdShort } from '../poolcheck';
 import { gmgnUrl, meteoraUrl, poolLink } from '../links';
@@ -34,7 +35,7 @@ const SOL = 'So11111111111111111111111111111111111111112';
   selector: 'app-position-card',
   templateUrl: './position-card.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, NgTemplateOutlet, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmSpinnerImports, HlmSkeletonImports],
+  imports: [CardClock, DecimalPipe, NgTemplateOutlet, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmSpinnerImports, HlmSkeletonImports],
   // The card's article is the grid item (it spans the row when opened).
   host: { class: 'contents' },
 })
