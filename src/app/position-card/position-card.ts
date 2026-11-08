@@ -23,6 +23,7 @@ import { trendText } from '../monitor';
 import { rangeBar } from '../range-bar';
 import { smartLine } from '../smart-lp';
 import { asOf } from '../st-budget';
+import { withoutFirstSeen } from '../alerts';
 
 const SOL = 'So11111111111111111111111111111111111111112';
 
@@ -137,6 +138,10 @@ export class PositionCard {
   /** The tone of any verdict-like word: red for Close / Don't open, amber for Watch / Wait, green for Hold / Open. */
   protected verdictBadge(v: string | undefined): BadgeVariants['variant'] {
     return v === 'Close' || v === 'Skip' || v === "Don't open" ? 'close' : v === 'Watch' || v === 'Close soon' || v === 'Caution' || v === 'Wait' ? 'watch' : 'hold';
+  }
+  /** Two reason lines that say the same thing, one with "(first seen …)" and one without. */
+  protected sameReason(a: string | undefined, b: string | undefined): boolean {
+    return !!a && !!b && withoutFirstSeen(a) === withoutFirstSeen(b);
   }
   /** A DOM-safe id for a position's card. */
   protected cardDomId(rowId: string): string {

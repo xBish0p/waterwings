@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { PositionsStore, sameDeposit } from './positions.store';
 import { PersonalService, closedComplete } from './personal.service';
 import { Assessment } from './models';
+import { SettingsService } from './settings.service';
 
 const SOL = 'So11111111111111111111111111111111111111112';
 const hawkfi = (balancesUsd: number, totalDepositUsd: number): Assessment =>
@@ -50,5 +51,26 @@ describe('closedComplete', () => {
     expect(closedComplete([add, remove], 2000)).toBeTrue();
     // A remove long before the close (a re-range) isn't the closing one.
     expect(closedComplete([add, { ...remove, t: 1_500_000 }], 2000)).toBeFalse();
+  });
+});
+
+describe('time stop chip', () => {
+  beforeEach(() => spyOn(window, 'fetch').and.callFake((async () => new Response('[]', { status: 200 })) as typeof fetch));
+
+  it('names your setting in minutes, not how long the position has been open (PIRATE: "Time stop 2h" at 1h 31m with a 30m stop)', () => {
+    const store = TestBed.inject(PositionsStore);
+    const settings = TestBed.inject(SettingsService);
+    settings.thresholds.update((t) => ({ ...t, personalStopMin: 30 }));
+    store.clock.set(Date.now());
+    const a = {
+      holding: { wallet: { address: 'W', label: 'Main', hawkfi: false }, poolAddress: 'P', tokenX: 'PIRATE', tokenY: 'SOL', tokenXMint: 'M', tokenYMint: SOL, binStep: 100, balancesUsd: 74, unclaimedFeesUsd: 0, totalDepositUsd: 90, pnlUsd: -16.5, pnlPct: -18.3, feePerTvl24h: 0, positions: ['POS'], positionsOutOfRange: [], pnlReliable: true, openedAt: Date.now() - 91 * 60_000 },
+      risks: [],
+      verdict: 'Watch',
+      reasons: [],
+    } as unknown as Assessment;
+    const chip = store.flagChips(a).find((c) => c.text.startsWith('Time stop'));
+    expect(chip?.text).toBe('Time stop 30m');
+    settings.thresholds.update((t) => ({ ...t, personalStopMin: 120 }));
+    expect(store.flagChips(a).some((c) => c.text.startsWith('Time stop'))).toBeFalse();
   });
 });

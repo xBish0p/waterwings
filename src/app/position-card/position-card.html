@@ -34,7 +34,8 @@
 
     <!-- The face: what to do (reason, live volume, flags), the range, then five numbers. -->
     @let lvRow = live();
-    @let dup = !!lvRow && a.verdict !== 'Hold' && reason() === lvRow.reason;
+    <!-- The live call repeats the reason (give or take its "(first seen …)"): shown on the reason's line, not as a row of its own. -->
+    @let dup = !!lvRow && a.verdict !== 'Hold' && sameReason(reason(), lvRow.reason);
     <ng-container [ngTemplateOutlet]="cardReasonView" [ngTemplateOutletContext]="{ $implicit: a, lv: dup ? lvRow : undefined }" />
     @if (dup) {
     } @else if (lvRow; as lv) {

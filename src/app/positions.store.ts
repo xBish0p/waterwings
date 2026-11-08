@@ -248,7 +248,8 @@ export class PositionsStore {
     }
     const pct = this.heldPct(a);
     for (const pl of this.personalLines(a)) {
-      const text = pl.badge === 'Your time stop' ? `Time stop ${this.hoursText(this.heldMin(a) / 60)}` : `${pl.badge} ${pct !== undefined ? pct.toFixed(1) + '%' : ''}`.trim();
+      // The time stop chip names your setting ("Time stop 30m"); how long it has been open is on the clock and in the text.
+      const text = pl.badge === 'Your time stop' ? `Time stop ${stopText(this.settings.thresholds().personalStopMin / 60)}` : `${pl.badge} ${pct !== undefined ? pct.toFixed(1) + '%' : ''}`.trim();
       chips.push({ tone: pl.tone, text, title: `${pl.text}. ${pl.title}` });
     }
     const pk = this.peakLine(a);
