@@ -55,6 +55,18 @@ export function stopMinutes(t: Thresholds & { personalStopHours?: number }, stor
   return rest;
 }
 
+/** Your time stop set to 30 minutes once, as you asked (8 Nov 2026, after the hold-time test); change it any time in Settings → Exit. */
+function stop30(t: Thresholds): Thresholds {
+  const flag = 'lp-close-advisor-timestop-30';
+  try {
+    if (localStorage.getItem(flag)) return t;
+    localStorage.setItem(flag, '1');
+  } catch {
+    return t;
+  }
+  return { ...t, personalStopMin: 30 };
+}
+
 /** The give-back alarm's minimum peak moved from 20% to 10% (1 Nov 2026): an untouched 20 moves once. */
 function giveBackDefault(t: Thresholds): Thresholds {
   const flag = 'lp-close-advisor-giveback-v2';
@@ -75,7 +87,7 @@ export class SettingsService {
   readonly wallets = signal<TrackedWallet[]>(this.stored.wallets ?? []);
   readonly watched = signal<WatchedWallet[]>(this.stored.watched ?? []);
   readonly keys = signal<ApiKeys>({ jupiter: '', solanaTracker: '', solanaRpc: '', gmgn: '', ...this.stored.keys });
-  readonly thresholds = signal<Thresholds>(stopMinutes(giveBackDefault(stopDefault({ ...DEFAULT_THRESHOLDS, ...this.stored.thresholds })), this.stored.thresholds as never));
+  readonly thresholds = signal<Thresholds>(stop30(stopMinutes(giveBackDefault(stopDefault({ ...DEFAULT_THRESHOLDS, ...this.stored.thresholds })), this.stored.thresholds as never)));
   readonly outOfRangeSince = signal<Record<string, number>>(this.stored.outOfRangeSince ?? {});
 
   constructor() {
