@@ -56,32 +56,38 @@ export interface LpSummary {
   yours: number;
   /** Bots or automations among the scored. */
   bots: number;
+  /** Of the known winners, how many are bots. */
+  winningBots: number;
   /** Owners still waiting to be scored. */
   pending: number;
 }
 
 export function summarize(owners: readonly string[], scores: ReadonlyMap<string, LpScore>, listed: ReadonlySet<string>, mine: ReadonlySet<string>): LpSummary {
   const others = [...new Set(owners)].filter((o) => !mine.has(o));
-  let scored = 0, known = 0, yours = 0, bots = 0;
+  let scored = 0, known = 0, yours = 0, bots = 0, winningBots = 0;
   for (const o of others) {
     const s = scores.get(o);
     if (s) {
       scored++;
       if (isBot(s)) bots++;
     }
-    if (listed.has(o)) {
+    const listedHere = listed.has(o);
+    if (listedHere) yours++;
+    if (listedHere || (s && isWinning(s))) {
       known++;
-      yours++;
-    } else if (s && isWinning(s)) known++;
+      if (s && isBot(s)) winningBots++;
+    }
   }
-  return { owners: others.length, scored, known, yours, bots, pending: others.length - scored };
+  return { owners: others.length, scored, known, yours, bots, winningBots, pending: others.length - scored };
 }
 
 /** The Pool check's line. */
 export function lpLine(s: LpSummary): string {
   if (!s.owners) return 'No other LPs in this pool right now';
-  const known = s.known ? `${s.known} known winner${s.known === 1 ? '' : 's'}${s.yours ? ` (${s.yours} on your list)` : ''}` : 'no known winners';
-  const bots = s.bots ? ` · ${s.bots} bot${s.bots === 1 ? '' : 's'}` : '';
+  const notes = [s.yours ? `${s.yours} on your list` : '', s.winningBots ? `${s.winningBots} ${s.winningBots === 1 ? 'is a bot' : 'are bots'}` : ''].filter(Boolean).join(', ');
+  const known = s.known ? `${s.known} known winner${s.known === 1 ? '' : 's'}${notes ? ` (${notes})` : ''}` : 'no known winners';
+  const other = s.bots - s.winningBots;
+  const bots = other ? ` · ${other} ${s.known ? 'other ' : ''}bot${other === 1 ? '' : 's'}` : '';
   const scoring = s.pending ? ` · ${s.scored} of ${s.owners} scored` : '';
   return `LPs here: ${s.owners} · ${known}${bots}${scoring}`;
 }

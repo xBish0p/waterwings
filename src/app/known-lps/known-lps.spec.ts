@@ -24,7 +24,7 @@ describe('known LPs', () => {
     expect(isBot(score({ perDay: 19 }))).toBeFalse();
   });
 
-  it('leaves your own wallets out, counts listed wallets as known and bots separately', () => {
+  it('leaves your own wallets out, counts listed wallets as known, and says which winners are bots', () => {
     const scores = new Map([
       ['a', score({})],
       ['b', score({ winPct: 30 })],
@@ -32,12 +32,13 @@ describe('known LPs', () => {
       ['me', score({})],
     ]);
     const s = summarize(['a', 'b', 'c', 'd', 'e', 'me', 'a'], scores, new Set(['d']), new Set(['me']));
-    expect(s).toEqual({ owners: 5, scored: 3, known: 3, yours: 1, bots: 1, pending: 2 });
+    expect(s).toEqual({ owners: 5, scored: 3, known: 3, yours: 1, bots: 1, winningBots: 1, pending: 2 });
   });
 
   it('writes the line', () => {
-    expect(lpLine({ owners: 0, scored: 0, known: 0, yours: 0, bots: 0, pending: 0 })).toBe('No other LPs in this pool right now');
-    expect(lpLine({ owners: 12, scored: 12, known: 0, yours: 0, bots: 0, pending: 0 })).toBe('LPs here: 12 · no known winners');
-    expect(lpLine({ owners: 201, scored: 10, known: 3, yours: 1, bots: 2, pending: 191 })).toBe('LPs here: 201 · 3 known winners (1 on your list) · 2 bots · 10 of 201 scored');
+    const z = { owners: 0, scored: 0, known: 0, yours: 0, bots: 0, winningBots: 0, pending: 0 };
+    expect(lpLine(z)).toBe('No other LPs in this pool right now');
+    expect(lpLine({ ...z, owners: 12, scored: 12, bots: 1 })).toBe('LPs here: 12 · no known winners · 1 bot');
+    expect(lpLine({ owners: 365, scored: 10, known: 7, yours: 1, bots: 7, winningBots: 6, pending: 355 })).toBe('LPs here: 365 · 7 known winners (1 on your list, 6 are bots) · 1 other bot · 10 of 365 scored');
   });
 });
