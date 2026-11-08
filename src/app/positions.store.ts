@@ -12,6 +12,7 @@ import { feeTier, rugRisk } from './rug-risk';
 import { poolAge } from './advisor';
 import { withoutFirstSeen } from './alerts';
 import { TpRow } from './tp-row';
+import { stopText } from './position-card/card-clock';
 
 /**
  * Your open positions' state, shared by the App and the position cards: per-card figures (TP rows,
@@ -147,10 +148,11 @@ export class PositionsStore {
     }
     const since = a.holding.runStart ?? a.holding.openedAt;
     const heldH = since ? (this.clock() - since) / 3_600_000 : 0;
-    if (t.personalStopHours > 0 && heldH >= t.personalStopHours) {
-      const la = losingAfter(hs, t.personalStopHours);
+    const stopH = t.personalStopMin / 60;
+    if (stopH > 0 && heldH >= stopH) {
+      const la = losingAfter(hs, stopH);
       const tail = la.n >= this.recordMin ? ` · ${la.endedLower} of ${la.n} of yours ended lower` : '';
-      out.push({ tone: 'close', badge: 'Your time stop', text: `still losing after ${this.hoursText(heldH)}${tail}`, title: `${how} Of your holdings still losing ${t.personalStopHours}h in, ${la.endedLower} of ${la.n} closed lower than they were then. Your time stop is a Setting (display only; the verdict and alerts don't use it).` });
+      out.push({ tone: 'close', badge: 'Your time stop', text: `still losing after ${this.hoursText(heldH)}${tail}`, title: `${how} Of your holdings still losing ${stopText(stopH)} in, ${la.endedLower} of ${la.n} closed lower than they were then. Your time stop is a Setting (display only; the verdict and alerts don't use it).` });
     }
     return out;
   }

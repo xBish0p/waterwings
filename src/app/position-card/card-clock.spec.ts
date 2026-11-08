@@ -36,3 +36,11 @@ describe('card clock', () => {
     f.destroy();
   });
 });
+
+describe('time stop in minutes', () => {
+  it('a short stop turns amber for its last half, not 10 minutes', () => {
+    expect(clockTone(7 * MIN, 0.25)).toBe('young');
+    expect(clockTone(8 * MIN, 0.25)).toBe('near');
+    expect(clockTone(15 * MIN, 0.25)).toBe('past');
+  });
+});

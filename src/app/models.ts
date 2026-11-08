@@ -82,8 +82,8 @@ export interface Thresholds {
   hawkfiFeePct: number;
   /** Your own stop (display only): a held position this far down, fees in, % (0 = off). */
   personalStopPct: number;
-  /** Your own time stop (display only): still losing after this many hours (0 = off). */
-  personalStopHours: number;
+  /** Your own time stop (display only): still losing after this many minutes (0 = off). */
+  personalStopMin: number;
   /** Give-back alarm: a held position that has been at least this far up (fees in), % (0 = off). */
   giveBackMinPct: number;
   /** ...and has given back this share of its peak, % (0 = off). */
@@ -171,7 +171,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   feeRealized: 0,
   hawkfiFeePct: 8,
   personalStopPct: 8,
-  personalStopHours: 2,
+  personalStopMin: 120,
   giveBackMinPct: 10,
   giveBackSharePct: 50,
   skipHeldAlerts: 1,

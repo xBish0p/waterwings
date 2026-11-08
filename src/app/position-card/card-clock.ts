@@ -13,11 +13,11 @@ export function clockText(ms: number): string {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
 }
 
-/** Green while young, amber in the last 10 minutes before your time stop, red past it (no time stop: neutral). */
+/** Green while young, amber in the last 10 minutes before your time stop (half of a stop under 20 minutes), red past it (no time stop: neutral). */
 export function clockTone(ms: number, stopHours: number): 'young' | 'near' | 'past' | 'none' {
   if (!(stopHours > 0)) return 'none';
   const stop = stopHours * 3_600_000;
-  return ms >= stop ? 'past' : ms >= stop - 10 * 60_000 ? 'near' : 'young';
+  return ms >= stop ? 'past' : ms >= stop - Math.min(10 * 60_000, stop / 2) ? 'near' : 'young';
 }
 
 /** "30m", "2h", "1h 30m" for a time stop in hours. */
