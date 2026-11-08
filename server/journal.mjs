@@ -37,6 +37,8 @@ const FILES = {
   'alerts-log': join(DATA, 'alerts-log.jsonl'),
   // Outside API calls per source and purpose, every 10 minutes (counts only), to measure call savings.
   'api-usage': join(DATA, 'api-usage.jsonl'),
+  // Other LPs in each checked pool (counts only: owners, known winners, bots), to test whether they predict outcomes.
+  'lp-presence': join(DATA, 'lp-presence.jsonl'),
 };
 const MODEL = join(DATA, 'model.json');
 // Solana Tracker credits used this billing period (no key, just counts).

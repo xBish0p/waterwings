@@ -294,6 +294,7 @@
               @if (sn.notes.length) { <span class="min-w-0 flex-1 truncate text-xs text-close" [title]="sn.notes.join(' · ')">{{ sn.notes[0] }}</span> }
             </span>
           }
+          @if (!savedAt) { <app-known-lps-line [pool]="cr.a.holding.poolAddress" /> }
           @if (!savedAt) {
             <!-- One fixed line: what's still being filled in, then whether it changed the call. -->
             <span class="flex h-5 w-full items-center gap-1.5 text-xs" [class.text-muted-foreground]="!cr.updatedFrom" [class.text-watch]="!!cr.updatedFrom">
@@ -964,6 +965,8 @@
           </div>
         }
       </section>
+
+      <app-known-lps-settings [mask]="walletText" />
 
       <section hlmCard class="gap-3 py-4">
         <div class="flex items-center justify-between px-4">

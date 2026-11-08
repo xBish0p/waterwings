@@ -1,0 +1,113 @@
+import { Injectable, inject, signal } from '@angular/core';
+import { getJson, postJson } from '../http';
+import { RateGate } from '../rate-gate';
+import { DEFAULT_RPC, base58 } from '../solana.service';
+import { SettingsService } from '../settings.service';
+import { LpScore, LpSummary, scoreFromPortfolio, summarize } from './known-lps';
+
+const DLMM_PROGRAM = 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo';
+/** New owners scored per pool check (one Meteora call each, through their own slow gate). */
+export const SCORES_PER_CHECK = 10;
+/** A score is kept this long. */
+const SCORE_MS = 3 * 86_400_000;
+/** A pool's owner list is kept this long. */
+const OWNERS_MS = 5 * 60_000;
+const gate = new RateGate('Meteora (LP scores)', { perMinute: 30, concurrent: 1, minGapMs: 1000, pauseMs: 30_000, maxPauseMs: 300_000 });
+
+/**
+ * Who else is LPing a pool, from the chain (one getProgramAccounts on the DLMM program, owner field only),
+ * and their 30-day record from Meteora, scored a few at a time and kept for days. Wallets stay in this
+ * browser; the journal gets counts only. Display and log only.
+ */
+@Injectable({ providedIn: 'root' })
+export class KnownLpsService {
+  private readonly settings = inject(SettingsService);
+
+  /** Wallets you add yourself (e.g. from the Pool Party leaderboard): known winners wherever they LP. */
+  readonly listed = signal<string[]>(this.load<string[]>('lp-close-advisor-known-lps', []));
+  readonly scores = signal<Map<string, LpScore>>(new Map(this.load<[string, LpScore][]>('lp-close-advisor-lp-scores', []).filter(([, s]) => Date.now() - s.at < SCORE_MS)));
+  /** Each checked pool's summary. */
+  readonly byPool = signal<Map<string, LpSummary & { at: number }>>(new Map());
+
+  private readonly ownersCache = new Map<string, { at: number; value: Promise<string[]> }>();
+  private readonly scoring = new Set<string>();
+  private readonly logged = new Set<string>();
+
+  addListed(address: string): void {
+    const a = address.trim();
+    if (!a || this.listed().includes(a)) return;
+    this.listed.set([...this.listed(), a]);
+    this.save('lp-close-advisor-known-lps', this.listed());
+  }
+  removeListed(address: string): void {
+    this.listed.set(this.listed().filter((x) => x !== address));
+    this.save('lp-close-advisor-known-lps', this.listed());
+  }
+
+  /** The pool's open-position owners (cached five minutes). */
+  owners(pool: string): Promise<string[]> {
+    const hit = this.ownersCache.get(pool);
+    if (hit && Date.now() - hit.at < OWNERS_MS) return hit.value;
+    const body = { jsonrpc: '2.0', id: 1, method: 'getProgramAccounts', params: [DLMM_PROGRAM, { encoding: 'base64', dataSlice: { offset: 40, length: 32 }, filters: [{ memcmp: { offset: 8, bytes: pool } }] }] };
+    const value = postJson<any>(DEFAULT_RPC, body).then((r) => [...new Set<string>((r.result ?? []).map((a: any) => base58(Uint8Array.from(atob(a.account.data[0]), (c) => c.charCodeAt(0)))))]);
+    this.ownersCache.set(pool, { at: Date.now(), value });
+    value.catch(() => this.ownersCache.delete(pool));
+    return value;
+  }
+
+  /** Reads a pool's LPs, shows the summary, scores up to SCORES_PER_CHECK new owners in the background and logs the counts. */
+  async check(pool: string): Promise<void> {
+    const owners = await this.owners(pool).catch(() => undefined);
+    if (!owners) return;
+    const mine = this.mine();
+    this.show(pool, owners, mine);
+    const todo = owners.filter((o) => !mine.has(o) && !this.scores().has(o) && !this.listed().includes(o) && !this.scoring.has(o)).slice(0, SCORES_PER_CHECK);
+    for (const o of todo) {
+      this.scoring.add(o);
+      try {
+        const r = await gate.run<any>(`lp ${o}`, () => getJson<any>(`https://dlmm.datapi.meteora.ag/portfolio?user=${o}&days_back=30&page_size=50&page=1`));
+        const next = new Map(this.scores()).set(o, scoreFromPortfolio(r, 30, Date.now()));
+        this.scores.set(next);
+        this.save('lp-close-advisor-lp-scores', [...next]);
+        this.show(pool, owners, mine);
+      } catch {
+        // Next check.
+      } finally {
+        this.scoring.delete(o);
+      }
+    }
+    this.log(pool);
+  }
+
+  private show(pool: string, owners: string[], mine: Set<string>): void {
+    const s = summarize(owners, this.scores(), new Set(this.listed()), mine);
+    this.byPool.set(new Map(this.byPool()).set(pool, { ...s, at: Date.now() }));
+  }
+
+  /** Counts only, once per pool per ten minutes, to test later whether known winners predict the calls' outcomes. */
+  private log(pool: string): void {
+    const s = this.byPool().get(pool);
+    const key = `${pool}:${Math.floor(Date.now() / 600_000)}`;
+    if (!s || this.logged.has(key)) return;
+    this.logged.add(key);
+    void fetch('/api/journal/lp-presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([{ id: key, t: s.at, pool, owners: s.owners, scored: s.scored, known: s.known, yours: s.yours, bots: s.bots }]) }).catch(() => undefined);
+  }
+
+  /** Your own wallets and position owners: never counted. */
+  private mine(): Set<string> {
+    return new Set(this.settings.wallets().flatMap((w) => [w.address, ...(w.owner ? [w.owner] : [])]));
+  }
+
+  private load<T>(key: string, fallback: T): T {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  private save(key: string, v: unknown): void {
+    try {
+      localStorage.setItem(key, JSON.stringify(v));
+    } catch {}
+  }
+}

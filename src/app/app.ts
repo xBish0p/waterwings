@@ -71,6 +71,8 @@ import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
 import { HlmCardImports } from '@spartan-ng/helm/card';
+import { KnownLpsLine } from './known-lps/known-lps-line';
+import { KnownLpsSettings } from './known-lps/known-lps-settings';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmLabel } from '@spartan-ng/helm/label';
@@ -94,7 +96,7 @@ interface WalletError {
 
 @Component({
   selector: 'app-root',
-  imports: [PositionCard, PoolsSidebar, QuickCheck, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports],
+  imports: [PositionCard, PoolsSidebar, QuickCheck, KnownLpsLine, KnownLpsSettings, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports],
   // The position cards and the Pools sidebar reach the page through CardHost and PoolsHost.
   providers: [
     { provide: CardHost, useExisting: forwardRef(() => App) },

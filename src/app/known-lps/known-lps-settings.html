@@ -1,0 +1,30 @@
+<section hlmCard class="gap-3 py-4">
+  <div class="flex items-center justify-between px-4">
+    <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Known LPs</h2>
+    @if (!open()) {
+      <button hlmBtn variant="outline" size="sm" type="button" (click)="open.set(true)" aria-label="Add a known LP wallet">+ Add</button>
+    }
+  </div>
+  @if (open()) {
+    <div class="flex flex-col gap-2 px-4" (keydown.escape)="open.set(false)">
+      <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" class="font-mono" [(ngModel)]="address" (keydown.enter)="add()" placeholder="LP wallet address" aria-label="LP wallet address" />
+      <div class="flex gap-2">
+        <button hlmBtn class="flex-1" type="button" (click)="add()" [disabled]="!address.trim()">Add</button>
+        <button hlmBtn variant="ghost" type="button" (click)="open.set(false)">Cancel</button>
+      </div>
+    </div>
+  }
+  @if (message()) { <p class="px-4 text-xs text-close">{{ message() }}</p> }
+  @if (lps.listed().length) {
+    <ul class="flex flex-col px-2">
+      @for (a of lps.listed(); track a; let i = $index) {
+        <li class="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50">
+          <span class="min-w-0 flex-1 truncate">LP {{ i + 1 }}</span>
+          <span class="font-mono text-xs text-muted-foreground">{{ mask()(a) }}</span>
+          <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="lps.removeListed(a)" [attr.aria-label]="'Remove LP ' + (i + 1)">×</button>
+        </li>
+      }
+    </ul>
+  }
+  <p class="px-4 text-xs text-muted-foreground">Pool check shows how many other LPs are in a pool and how many are known winners: wallets on this list, plus ones with a winning 30-day record on Meteora (scored automatically, up to 10 new ones per check). Shown only; it doesn't change any call. Addresses stay in this browser.</p>
+</section>
