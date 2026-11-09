@@ -23,6 +23,8 @@ export interface FlowView {
 const POLL_MS = 60_000;
 /** Your own positions' shares are read again after this long (they change only when you add or remove). */
 const OWN_MS = 10 * 60_000;
+/** A held pool's LPs go to Known LPs scoring this often (up to 10 new wallets each time). */
+const SCORE_MS = 10 * 60_000;
 
 /**
  * LP flow for the pools you hold: every minute, one positions read (shared with Known LPs) and one bin
@@ -41,6 +43,7 @@ export class LpFlowService {
   private readonly ownShapes = new Map<string, { at: number; shape?: { lower: number; shares: bigint[] } }>();
   private timer?: ReturnType<typeof setInterval>;
   private polling = false;
+  private readonly scoredAt = new Map<string, number>();
 
   /** The pools to follow (your held pools); others are dropped. */
   track(pools: readonly FlowPool[]): void {
@@ -75,6 +78,11 @@ export class LpFlowService {
     const [positions, liq] = await Promise.all([this.lps.positions(p.pool, POLL_MS - 5000), this.solana.binLiquidity(p.pool, POLL_MS - 5000)]);
     if (!this.tracked.has(p.pool)) return;
     const now = Date.now();
+    // Score the pool's LPs now and then (Known LPs' slow lane, skipped when busy), so bots can be told apart.
+    if (now - (this.scoredAt.get(p.pool) ?? 0) >= SCORE_MS) {
+      this.scoredAt.set(p.pool, now);
+      void this.lps.check(p.pool, { auto: true });
+    }
     const mine = this.lps.mine();
     const own = [...positions].filter(([, o]) => mine.has(o)).map(([pos]) => pos);
     const others = new Map([...positions].filter(([, o]) => !mine.has(o)));
