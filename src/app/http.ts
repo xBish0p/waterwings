@@ -1,5 +1,5 @@
 import { RateGate, RateLimited } from './rate-gate';
-import { recordCall } from './usage';
+import { recordCall, rpcLabel } from './usage';
 
 /** No request waits longer than this: a hung connection fails instead of holding up a check. */
 export const REQUEST_TIMEOUT_MS = 30_000;
@@ -75,7 +75,7 @@ function transient(e: unknown): boolean {
  * gate with retries after its pauses (`retryDelaysMs` fixes the pauses, for tests).
  */
 export async function postJson<T>(url: string, body: unknown, retryDelaysMs?: number[]): Promise<T> {
-  const rpcMethods = Array.isArray(body) ? body.map((b) => String(b?.method ?? '')) : body && typeof body === 'object' && 'method' in body ? [String((body as { method?: unknown }).method ?? '')] : [];
+  const rpcMethods = Array.isArray(body) ? body.map(rpcLabel) : body && typeof body === 'object' && 'method' in body ? [rpcLabel(body)] : [];
   const sendTo = (to: string) => async (): Promise<T> => {
     const host = new URL(to, location.href).host;
     const record = (o: 'sent' | 'limited' | 'failed') => (rpcMethods.length ? rpcMethods.forEach((m) => recordCall(to, o, m)) : recordCall(to, o));

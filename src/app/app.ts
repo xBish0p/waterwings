@@ -72,6 +72,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { KnownLpsLine } from './known-lps/known-lps-line';
+import { KnownLpsService } from './known-lps/known-lps.service';
 import { KnownLpsSettings } from './known-lps/known-lps-settings';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmInput } from '@spartan-ng/helm/input';
@@ -145,6 +146,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   private readonly tokenRisk = inject(TokenRiskService);
   private readonly candles = inject(CandlesService);
   private readonly solana = inject(SolanaService);
+  private readonly knownLps = inject(KnownLpsService);
   protected readonly journal = inject(JournalService);
   protected readonly ting = inject(TingService);
   private readonly gmgnService = inject(GmgnService);
@@ -1405,6 +1407,8 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     // The pool's bins (RPC) are read alongside the rest; the SOL-sided plan below needs them.
     const liqP = this.solana.binLiquidity(p.address);
     liqP.catch(() => undefined);
+    // Known LPs for Ting / Smart LP auto checks too (counts logged; display only, no effect on the call).
+    if (opts.source) void this.knownLps.check(p.address, { auto: true });
     // The token's market price (Jupiter, else GeckoTerminal), to compare with the pool's own price.
     const marketP = mints[0] ? this.marketPrice(mints[0]) : Promise.resolve(undefined);
     const [pool, shortPace, risks] = await Promise.all([

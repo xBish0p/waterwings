@@ -12,6 +12,11 @@ export const SCORES_PER_CHECK = 10;
 const SCORE_MS = 3 * 86_400_000;
 /** A pool's owner list is kept this long. */
 const OWNERS_MS = 5 * 60_000;
+
+/** Whether a check may start scoring: auto checks only when the lane is idle, checks on screen beside at most one other loop. */
+export function scoringAllowed(loops: number, auto: boolean): boolean {
+  return loops < (auto ? 1 : 2);
+}
 const gate = new RateGate('Meteora (LP scores)', { perMinute: 30, concurrent: 1, minGapMs: 1000, pauseMs: 30_000, maxPauseMs: 300_000 });
 
 /**
@@ -32,6 +37,8 @@ export class KnownLpsService {
   private readonly ownersCache = new Map<string, { at: number; value: Promise<string[]> }>();
   private readonly scoring = new Set<string>();
   private readonly logged = new Set<string>();
+  /** Scoring loops running now. */
+  private loops = 0;
 
   addListed(address: string): void {
     const a = address.trim();
@@ -58,28 +65,37 @@ export class KnownLpsService {
   /**
    * Reads a pool's LPs, shows and logs the summary as it stands, then scores up to SCORES_PER_CHECK new
    * owners in the background. Logged at once, not after scoring: in a background tab the scoring lane
-   * runs about one call a minute, so waiting for it meant a busy app never logged at all.
+   * runs about one call a minute. Runs for checks on screen and for Ting / Smart LP auto checks (`auto`).
+   * Scoring is skipped while the lane is busy (one loop for auto checks, two in all), so auto checks can't
+   * pile up a queue; the owner read and the log still happen.
    */
-  async check(pool: string): Promise<void> {
+  async check(pool: string, opts: { auto?: boolean } = {}): Promise<void> {
     const owners = await this.owners(pool).catch(() => undefined);
     if (!owners) return;
     const mine = this.mine();
     this.show(pool, owners, mine);
-    this.log(pool);
+    this.log(pool, opts.auto ? 'auto' : 'screen');
+    if (!scoringAllowed(this.loops, !!opts.auto)) return;
     const todo = owners.filter((o) => !mine.has(o) && !this.scores().has(o) && !this.listed().includes(o) && !this.scoring.has(o)).slice(0, SCORES_PER_CHECK);
-    for (const o of todo) {
-      this.scoring.add(o);
-      try {
-        const r = await gate.run<any>(`lp ${o}`, () => getJson<any>(`https://dlmm.datapi.meteora.ag/portfolio?user=${o}&days_back=30&page_size=50&page=1`));
-        const next = new Map(this.scores()).set(o, scoreFromPortfolio(r, 30, Date.now()));
-        this.scores.set(next);
-        this.save('lp-close-advisor-lp-scores', [...next]);
-        this.show(pool, owners, mine);
-      } catch {
-        // Next check.
-      } finally {
-        this.scoring.delete(o);
+    if (!todo.length) return;
+    this.loops++;
+    try {
+      for (const o of todo) {
+        this.scoring.add(o);
+        try {
+          const r = await gate.run<any>(`lp ${o}`, () => getJson<any>(`https://dlmm.datapi.meteora.ag/portfolio?user=${o}&days_back=30&page_size=50&page=1`));
+          const next = new Map(this.scores()).set(o, scoreFromPortfolio(r, 30, Date.now()));
+          this.scores.set(next);
+          this.save('lp-close-advisor-lp-scores', [...next]);
+          this.show(pool, owners, mine);
+        } catch {
+          // Next check.
+        } finally {
+          this.scoring.delete(o);
+        }
       }
+    } finally {
+      this.loops--;
     }
   }
 
@@ -89,12 +105,12 @@ export class KnownLpsService {
   }
 
   /** Counts only, once per pool per ten minutes, to test later whether known winners predict the calls' outcomes. */
-  private log(pool: string): void {
+  private log(pool: string, via: 'screen' | 'auto'): void {
     const s = this.byPool().get(pool);
     const key = `${pool}:${Math.floor(Date.now() / 600_000)}`;
     if (!s || this.logged.has(key)) return;
     this.logged.add(key);
-    void fetch('/api/journal/lp-presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([{ id: key, t: s.at, pool, owners: s.owners, scored: s.scored, pending: s.pending, known: s.known, yours: s.yours, bots: s.bots }]) }).catch(() => undefined);
+    void fetch('/api/journal/lp-presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([{ id: key, t: s.at, pool, owners: s.owners, scored: s.scored, pending: s.pending, via, known: s.known, yours: s.yours, bots: s.bots }]) }).catch(() => undefined);
   }
 
   /** Your own wallets and position owners: never counted. */
