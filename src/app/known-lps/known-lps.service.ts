@@ -3,9 +3,11 @@ import { getJson, postJson } from '../http';
 import { RateGate } from '../rate-gate';
 import { DEFAULT_RPC, base58 } from '../solana.service';
 import { SettingsService } from '../settings.service';
-import { LpScore, LpSummary, scoreFromPortfolio, summarize } from './known-lps';
+import { LpScore, LpSummary, isBot, isWinning, scoreFromPortfolio, summarize } from './known-lps';
 
 const DLMM_PROGRAM = 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo';
+/** A position account's type tag (its first 8 bytes), so other accounts that name the pool are left out. */
+const POSITION_TAG = base58(Uint8Array.from([0x75, 0xb0, 0xd4, 0xc7, 0xf5, 0xb4, 0x85, 0xb6]));
 /** New owners scored per pool check (one Meteora call each, through their own slow gate). */
 export const SCORES_PER_CHECK = 10;
 /** A score is kept this long. */
@@ -34,7 +36,7 @@ export class KnownLpsService {
   /** Each checked pool's summary. */
   readonly byPool = signal<Map<string, LpSummary & { at: number }>>(new Map());
 
-  private readonly ownersCache = new Map<string, { at: number; value: Promise<string[]> }>();
+  private readonly positionsCache = new Map<string, { at: number; pending: boolean; value: Promise<Map<string, string>> }>();
   private readonly scoring = new Set<string>();
   private readonly logged = new Set<string>();
   /** Scoring loops running now. */
@@ -51,15 +53,43 @@ export class KnownLpsService {
     this.save('lp-close-advisor-known-lps', this.listed());
   }
 
+  /**
+   * The pool's open positions and their owners (position → owner), from one getProgramAccounts on the DLMM
+   * program: position accounts only (by their type tag), owner field only. Shared by Known LPs (five
+   * minutes old is fine) and LP flow (a minute); one read in flight per pool.
+   */
+  positions(pool: string, maxAgeMs = OWNERS_MS): Promise<Map<string, string>> {
+    const hit = this.positionsCache.get(pool);
+    if (hit && (Date.now() - hit.at < maxAgeMs || hit.pending)) return hit.value;
+    const body = { jsonrpc: '2.0', id: 1, method: 'getProgramAccounts', params: [DLMM_PROGRAM, { encoding: 'base64', dataSlice: { offset: 40, length: 32 }, filters: [{ memcmp: { offset: 0, bytes: POSITION_TAG } }, { memcmp: { offset: 8, bytes: pool } }] }] };
+    const entry = { at: Date.now(), pending: true, value: Promise.resolve(new Map<string, string>()) };
+    entry.value = postJson<any>(DEFAULT_RPC, body).then((r) => {
+      if (r.error) throw new Error(`Solana RPC: ${r.error.message ?? 'error'}`);
+      const m = new Map<string, string>();
+      for (const a of r.result ?? []) m.set(a.pubkey, base58(Uint8Array.from(atob(a.account.data[0]), (c) => c.charCodeAt(0))));
+      entry.at = Date.now();
+      return m;
+    });
+    entry.value.then(() => (entry.pending = false), () => this.positionsCache.delete(pool));
+    this.positionsCache.set(pool, entry);
+    return entry.value;
+  }
+
   /** The pool's open-position owners (cached five minutes). */
   owners(pool: string): Promise<string[]> {
-    const hit = this.ownersCache.get(pool);
-    if (hit && Date.now() - hit.at < OWNERS_MS) return hit.value;
-    const body = { jsonrpc: '2.0', id: 1, method: 'getProgramAccounts', params: [DLMM_PROGRAM, { encoding: 'base64', dataSlice: { offset: 40, length: 32 }, filters: [{ memcmp: { offset: 8, bytes: pool } }] }] };
-    const value = postJson<any>(DEFAULT_RPC, body).then((r) => [...new Set<string>((r.result ?? []).map((a: any) => base58(Uint8Array.from(atob(a.account.data[0]), (c) => c.charCodeAt(0)))))]);
-    this.ownersCache.set(pool, { at: Date.now(), value });
-    value.catch(() => this.ownersCache.delete(pool));
-    return value;
+    return this.positions(pool).then((m) => [...new Set(m.values())]);
+  }
+
+  /** What kind of LP a wallet is, for LP flow: a bot, a known winner, or other. */
+  kind(owner: string): 'bot' | 'known' | 'other' {
+    const s = this.scores().get(owner);
+    if (s && isBot(s)) return 'bot';
+    return this.listed().includes(owner) || (s && isWinning(s)) ? 'known' : 'other';
+  }
+
+  /** Your own wallets and position owners: never counted. */
+  mine(): Set<string> {
+    return new Set(this.settings.wallets().flatMap((w) => [w.address, ...(w.owner ? [w.owner] : [])]));
   }
 
   /**
@@ -113,10 +143,7 @@ export class KnownLpsService {
     void fetch('/api/journal/lp-presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([{ id: key, t: s.at, pool, owners: s.owners, scored: s.scored, pending: s.pending, via, known: s.known, yours: s.yours, bots: s.bots }]) }).catch(() => undefined);
   }
 
-  /** Your own wallets and position owners: never counted. */
-  private mine(): Set<string> {
-    return new Set(this.settings.wallets().flatMap((w) => [w.address, ...(w.owner ? [w.owner] : [])]));
-  }
+
 
   private load<T>(key: string, fallback: T): T {
     try {

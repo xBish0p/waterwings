@@ -57,7 +57,7 @@ describe('known LPs lane and usage names', () => {
   it('names its calls apart from the bins read and your own history', () => {
     const owners = { method: 'getProgramAccounts', params: ['prog', { dataSlice: { offset: 40, length: 32 }, filters: [] }] };
     const bins = { method: 'getProgramAccounts', params: ['prog', { filters: [] }] };
-    expect(rpcLabel(owners)).toBe('getProgramAccounts (Known LPs)');
+    expect(rpcLabel(owners)).toBe('getProgramAccounts (LP positions)');
     expect(rpcLabel(bins)).toBe('getProgramAccounts');
     expect(classify('https://dlmm.datapi.meteora.ag/portfolio?user=x&days_back=30&page_size=50&page=1').purpose).toBe('Known LPs scores');
     expect(classify('https://dlmm.datapi.meteora.ag/portfolio?user=x&days_back=365&page_size=50&page=1').purpose).toBe('portfolio');

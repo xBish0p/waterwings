@@ -48,6 +48,7 @@
       <span class="flex h-5 items-center gap-2 text-xs text-muted-foreground"><hlm-spinner aria-label="Reading live volume" />live volume</span>
     }
     <ng-container [ngTemplateOutlet]="cardFlags" [ngTemplateOutletContext]="{ $implicit: a }" />
+    <app-lp-flow-line [pool]="a.holding.poolAddress" />
 
     <span class="flex flex-col gap-1.5">
       <ng-container [ngTemplateOutlet]="rangeView" [ngTemplateOutletContext]="{ $implicit: a, row }" />

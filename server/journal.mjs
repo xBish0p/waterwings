@@ -39,6 +39,8 @@ const FILES = {
   'api-usage': join(DATA, 'api-usage.jsonl'),
   // Other LPs in each checked pool (counts only: owners, known winners, bots), to test whether they predict outcomes.
   'lp-presence': join(DATA, 'lp-presence.jsonl'),
+  // LP flow for held pools, each minute (counts and SOL only), to test whether LP exits lead dumps.
+  'lp-flow': join(DATA, 'lp-flow.jsonl'),
 };
 const MODEL = join(DATA, 'model.json');
 // Solana Tracker credits used this billing period (no key, just counts).

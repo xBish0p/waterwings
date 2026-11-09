@@ -73,6 +73,7 @@ import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { KnownLpsLine } from './known-lps/known-lps-line';
 import { KnownLpsService } from './known-lps/known-lps.service';
+import { LpFlowService } from './lp-flow/lp-flow.service';
 import { KnownLpsSettings } from './known-lps/known-lps-settings';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmInput } from '@spartan-ng/helm/input';
@@ -147,6 +148,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   private readonly candles = inject(CandlesService);
   private readonly solana = inject(SolanaService);
   private readonly knownLps = inject(KnownLpsService);
+  private readonly lpFlow = inject(LpFlowService);
   protected readonly journal = inject(JournalService);
   protected readonly ting = inject(TingService);
   private readonly gmgnService = inject(GmgnService);
@@ -401,6 +403,13 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   protected readonly lastRun = signal<Date | null>(null);
   protected readonly assessments = signal<Assessment[]>([]);
   protected readonly walletErrors = signal<WalletError[]>([]);
+
+  /** LP flow follows the pools you hold (one entry per pool). */
+  private readonly lpFlowTrack = effect(() => {
+    const SOL = 'So11111111111111111111111111111111111111112';
+    const pools = new Map(this.assessments().map((a) => [a.holding.poolAddress, { pool: a.holding.poolAddress, binStep: a.holding.binStep, solIsY: a.holding.tokenYMint === SOL }]));
+    untracked(() => this.lpFlow.track([...pools.values()]));
+  });
 
   /** The wallet list and settings (never API keys) go to data/ for the daily backup, a few seconds after a change. */
   private readonly settingsExport = effect(() => {

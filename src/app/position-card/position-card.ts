@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { LpFlowLine } from '../lp-flow/lp-flow-line';
 import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
@@ -36,7 +37,7 @@ const SOL = 'So11111111111111111111111111111111111111112';
   selector: 'app-position-card',
   templateUrl: './position-card.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CardClock, DecimalPipe, NgTemplateOutlet, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmSpinnerImports, HlmSkeletonImports],
+  imports: [LpFlowLine, CardClock, DecimalPipe, NgTemplateOutlet, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmSpinnerImports, HlmSkeletonImports],
   // The card's article is the grid item (it spans the row when opened).
   host: { class: 'contents' },
 })

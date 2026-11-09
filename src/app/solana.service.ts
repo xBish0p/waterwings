@@ -210,15 +210,18 @@ export class SolanaService {
   }
 
   private readonly binCache = new Map<string, { at: number; value: Promise<BinLiquidity> }>();
+  /** Bin reads actually sent (not cached), so LP flow can log what it adds. */
+  binReads = 0;
 
   /**
    * Liquidity per bin for a pool, read from its BinArray accounts (getProgramAccounts filtered to
    * this pool), plus the active bin. Raw token amounts; cached for a minute.
    */
-  binLiquidity(pool: string): Promise<BinLiquidity> {
+  binLiquidity(pool: string, maxAgeMs = 120_000): Promise<BinLiquidity> {
     const hit = this.binCache.get(pool);
-    // Two minutes: on a private RPC this read costs 10 credits (Helius).
-    if (hit && Date.now() - hit.at < 120_000) return hit.value;
+    // Two minutes by default: on a private RPC this read costs 10 credits (Helius). LP flow asks for a minute.
+    if (hit && Date.now() - hit.at < maxAgeMs) return hit.value;
+    this.binReads++;
     const value = (async () => {
       const url = DEFAULT_RPC;
       const [arrays, pair] = await Promise.all([
