@@ -13,7 +13,7 @@ import { SettingsService } from '../settings.service';
 import { JournalService } from '../journal.service';
 import { RerangeService } from '../rerange.service';
 import { CardHost } from './card-host';
-import { CardClock } from './card-clock';
+import { CardClock, cardSince } from './card-clock';
 import { momentum, short, usd } from '../advisor';
 import { usdShort } from '../poolcheck';
 import { gmgnUrl, meteoraUrl, poolLink } from '../links';
@@ -47,6 +47,7 @@ export class PositionCard {
   protected readonly store = inject(PositionsStore);
   protected readonly host = inject(CardHost);
   protected readonly settings = inject(SettingsService);
+  protected readonly cardSince = cardSince;
   protected readonly journal = inject(JournalService);
   protected readonly rerange = inject(RerangeService);
 

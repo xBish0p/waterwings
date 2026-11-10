@@ -20,6 +20,17 @@ export function clockTone(ms: number, stopHours: number): 'young' | 'near' | 'pa
   return ms >= stop ? 'past' : ms >= stop - Math.min(10 * 60_000, stop / 2) ? 'near' : 'young';
 }
 
+/**
+ * When a card's clock starts, and whether that's still a stand-in. A HawkFi run (or a position Meteora
+ * can't price) counts from its traced run start; until that's traced the clock counts from the open
+ * position's own open time, marked as a lower bound (an earlier rebalance in the run would make it older).
+ */
+export function cardSince(h: { wallet: { hawkfi?: boolean }; pnlReliable: boolean; runStart?: number; openedAt?: number }): { since: number; provisional: boolean } | undefined {
+  const runCard = !!h.wallet.hawkfi || !h.pnlReliable;
+  const since = h.runStart ?? h.openedAt;
+  return since ? { since, provisional: runCard && h.runStart === undefined } : undefined;
+}
+
 /** "30m", "2h", "1h 30m" for a time stop in hours. */
 export function stopText(hours: number): string {
   const m = Math.round(hours * 60);
@@ -35,13 +46,15 @@ export function stopText(hours: number): string {
   selector: 'app-card-clock',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'inline-flex items-center gap-1.5 font-mono leading-none font-semibold tabular-nums', '[class.text-[18px]]': "size() === 'lg'", '[class.text-sm]': "size() === 'sm'", '[class.text-hold]': "tone() === 'young'", '[class.text-watch]': "tone() === 'near'", '[class.text-close]': "tone() === 'past'", '[class.text-muted-foreground]': "tone() === 'none'", '[attr.title]': 'title()', role: 'timer', '[attr.aria-label]': "'Open for ' + text()" },
-  template: `<span class="size-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden="true"></span>{{ text() }}`,
+  template: `<span class="size-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden="true"></span>@if (provisional()) {<span aria-hidden="true">≥</span>}{{ text() }}`,
 })
 export class CardClock {
   /** When the position (or HawkFi run) opened, epoch ms. */
   readonly since = input.required<number>();
   /** Your time stop, hours (0 = off). */
   readonly stopHours = input(0);
+  /** Counting from the open position while a HawkFi run's start is still being traced: shown as "≥". */
+  readonly provisional = input(false);
   /** 'sm' on the card's sub line (14 px), 'lg' on its own (18 px). */
   readonly size = input<'sm' | 'lg'>('lg');
 
@@ -51,7 +64,8 @@ export class CardClock {
   protected readonly title = computed(() => {
     const stop = stopText(this.stopHours());
     const t = this.tone();
-    return t === 'past' ? `Open ${this.text()}: past your ${stop} time stop` : t === 'near' ? `Open ${this.text()}: your ${stop} time stop is under 10 minutes away` : t === 'young' ? `Open ${this.text()} (your time stop: ${stop})` : `Open ${this.text()}`;
+    const note = this.provisional() ? " At least this long: the run's start is still being traced, so this counts from the open position." : '';
+    return (t === 'past' ? `Open ${this.text()}: past your ${stop} time stop` : t === 'near' ? `Open ${this.text()}: your ${stop} time stop is under 10 minutes away` : t === 'young' ? `Open ${this.text()} (your time stop: ${stop})` : `Open ${this.text()}`) + note;
   });
 
   constructor() {

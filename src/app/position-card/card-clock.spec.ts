@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { CardClock, clockText, clockTone, stopText } from './card-clock';
+import { CardClock, cardSince, clockText, clockTone, stopText } from './card-clock';
 
 const MIN = 60_000;
 
@@ -33,6 +33,22 @@ describe('card clock', () => {
     expect(el.textContent).toContain('31:');
     expect(el.classList).toContain('text-close');
     expect(el.getAttribute('title')).toContain('past your 30m time stop');
+    f.destroy();
+  });
+
+  it('always has a clock for an open card: a HawkFi run still being traced counts from its open position, marked ≥', () => {
+    const hawk = { wallet: { hawkfi: true }, pnlReliable: true, openedAt: 1000 };
+    expect(cardSince(hawk)).toEqual({ since: 1000, provisional: true });
+    expect(cardSince({ ...hawk, runStart: 500 })).toEqual({ since: 500, provisional: false });
+    expect(cardSince({ wallet: {}, pnlReliable: true, openedAt: 1000 })).toEqual({ since: 1000, provisional: false });
+    expect(cardSince({ wallet: {}, pnlReliable: false, openedAt: 1000 })).toEqual({ since: 1000, provisional: true });
+    expect(cardSince({ wallet: { hawkfi: true }, pnlReliable: true })).toBeUndefined();
+    const f = TestBed.createComponent(CardClock);
+    f.componentRef.setInput('since', Date.now() - 2 * MIN);
+    f.componentRef.setInput('provisional', true);
+    f.detectChanges();
+    expect((f.nativeElement as HTMLElement).textContent).toContain('≥2:');
+    expect((f.nativeElement as HTMLElement).getAttribute('title')).toContain('still being traced');
     f.destroy();
   });
 });
