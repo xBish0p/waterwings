@@ -18,6 +18,7 @@ import { feeTags, parseFields } from './ting-parse.mjs';
 import { parseSmartLp } from './smartlp-parse.mjs';
 import { GtProxy, allowedPath } from './gt-proxy.mjs';
 import { backupData, backupDir } from './backup.mjs';
+import { createLpFlow, POLL_MS } from './lp-flow.mjs';
 
 const PORT = Number(process.env.JOURNAL_PORT ?? 4310);
 const DATA = process.env.JOURNAL_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -100,6 +101,9 @@ function send(res, status, data) {
 
 await mkdir(DATA, { recursive: true });
 const gt = new GtProxy();
+// LP flow for the pools you hold, polled here every minute (a background tab can't keep time).
+const lpFlow = createLpFlow();
+setInterval(() => void lpFlow.poll(), POLL_MS);
 
 createServer(async (req, res) => {
   try {
@@ -145,6 +149,13 @@ createServer(async (req, res) => {
       if (r.retryAfterMs !== undefined) res.setHeader('retry-after', String(Math.ceil(r.retryAfterMs / 1000)));
       return send(res, r.status, r.body);
     }
+    if (kind === 'lp-flow-track' && req.method === 'POST') {
+      const added = lpFlow.track(await body(req));
+      // A new pool gets its first reading now rather than at the next minute.
+      for (const p of added) void lpFlow.pollOne(p).catch(() => undefined);
+      return send(res, 200, { ok: true });
+    }
+    if (kind === 'lp-flow-state' && req.method === 'GET') return send(res, 200, lpFlow.read(Number(u.searchParams.get('since')) || 0));
     if (kind === 'gt-stats') return send(res, 200, { ...gt.stats, pausedUntil: gt.pausedUntil, queued: gt.queue.length });
     if (kind in FILES) {
       if (req.method === 'GET') return send(res, 200, await readJsonl(FILES[kind]));
