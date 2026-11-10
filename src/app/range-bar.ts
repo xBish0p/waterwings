@@ -24,6 +24,20 @@ const signed = (x: number) => `${x > 0 ? '+' : ''}${Math.round(x)}%`;
  * width under the bottom; further out, it would squeeze the range, so it's drawn as an arrow at the
  * left edge and named on its own line.
  */
+/**
+ * The range as the card shows it. The bar comes from an on-chain bin read and the "in range" text from
+ * Meteora, read at different moments: right at an edge they can disagree by a bin (the bar said "0% to
+ * re-enter" under "in range"). When Meteora says every position is in range and the bar is off by no more
+ * than one bin, the price is put on that edge so the two agree. Display only.
+ */
+export function shownRange(rg: { lowPct: number; highPct: number }, binStep: number, allIn: boolean): { lowPct: number; highPct: number } {
+  if (!allIn) return rg;
+  const bin = binStep / 100;
+  if (rg.highPct < 0 && rg.highPct >= -bin) return { ...rg, highPct: 0 };
+  if (rg.lowPct > 0 && rg.lowPct <= bin) return { ...rg, lowPct: 0 };
+  return rg;
+}
+
 export function rangeBar(rg: { lowPct: number; highPct: number }, slPct?: number): RangeBar {
   const width = Math.max(rg.highPct - rg.lowPct, 1);
   const slOnScale = slPct !== undefined && slPct >= rg.lowPct - width * SL_ON_SCALE_WIDTHS;

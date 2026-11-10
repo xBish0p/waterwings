@@ -1,8 +1,18 @@
-import { rangeBar } from './range-bar';
+import { rangeBar, shownRange } from './range-bar';
 import { suggestedSl, winBackHours } from './sided';
 import { calmVolatilityPerMin, volatilityPerMin } from './tp';
 
 describe('range bar', () => {
+  it('agrees with "in range" when the bin read is off by one bin at an edge, and only then', () => {
+    // binStep 100 = 1% a bin. Price a hair above the top edge while Meteora says in range: on the edge.
+    expect(shownRange({ lowPct: -20, highPct: -0.4 }, 100, true)).toEqual({ lowPct: -20, highPct: 0 });
+    expect(shownRange({ lowPct: 0.6, highPct: 20 }, 100, true)).toEqual({ lowPct: 0, highPct: 20 });
+    expect(rangeBar(shownRange({ lowPct: -20, highPct: -0.4 }, 100, true)).labels.some((l) => l.kind === 'reenter')).toBeFalse();
+    // More than a bin out, or Meteora also says out: left as read.
+    expect(shownRange({ lowPct: -20, highPct: -1.5 }, 100, true)).toEqual({ lowPct: -20, highPct: -1.5 });
+    expect(shownRange({ lowPct: -20, highPct: -0.4 }, 100, false)).toEqual({ lowPct: -20, highPct: -0.4 });
+  });
+
   it('puts each label under its own mark', () => {
     const b = rangeBar({ lowPct: -14, highPct: 47 }, -18);
     const low = b.labels.find((l) => l.kind === 'low')!;

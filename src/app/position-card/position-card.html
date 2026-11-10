@@ -379,7 +379,8 @@
     <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Range</span>
     <span class="min-w-0 truncate text-right text-xs" [class.text-close]="h.positionsOutOfRange.length" [class.text-muted-foreground]="!h.positionsOutOfRange.length" [title]="factsText() ?? ''">{{ rangeText() }}</span>
   </span>
-  @if (row?.range; as rg) {
+  @if (row?.range; as raw) {
+    @let rg = shownRange(raw, h.binStep, h.positions.length > 0 && !h.positionsOutOfRange.length);
     @let inRange = rg.lowPct <= 0 && rg.highPct >= 0;
     @let bar = rangeBar(rg, undefined);
     <!-- The bar fits the range and the price; an SL far below gets an arrow at the left edge instead of squeezing the range. -->

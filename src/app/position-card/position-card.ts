@@ -21,7 +21,7 @@ import { MIN_EXAMPLES } from '../learn';
 import { SCENARIOS, SCENARIO_LABEL, shapeNote } from '../shapes';
 import { BACKTEST, firmAllowed } from '../rerange';
 import { trendText } from '../monitor';
-import { rangeBar } from '../range-bar';
+import { rangeBar, shownRange } from '../range-bar';
 import { smartLine } from '../smart-lp';
 import { asOf } from '../st-budget';
 import { withoutFirstSeen } from '../alerts';
@@ -105,6 +105,7 @@ export class PositionCard {
   protected readonly firmAllowed = firmAllowed;
   protected readonly trendText = trendText;
   protected readonly rangeBar = rangeBar;
+  protected readonly shownRange = shownRange;
   protected readonly smartLine = smartLine;
   protected readonly stAsOf = asOf;
   protected readonly sparkMax = (s: number[]) => Math.max(1e-9, ...s);
