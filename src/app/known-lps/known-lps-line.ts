@@ -28,7 +28,7 @@ export class KnownLpsLine {
   });
   protected readonly title = computed(
     () =>
-      `Wallets with an open position in this pool (yours left out), from the chain. Known winner: on your list (Settings → Known LPs) or, on Meteora over the last 30 days, 10+ of its last 50 pools with 65%+ won and up 1+ SOL. Automated: positions owned by a vault or program (HawkFi and the like); they count as winners like anyone else. Scalper: 20+ pools a day, shown apart and not counted as a known winner. Up to ${SCORES_PER_CHECK} new wallets are scored per check and kept 3 days. Shown only; it doesn't change the call.`,
+      `Wallets with an open position in this pool (yours left out), from the chain. Known winner: on your list (Settings → Known LPs) or, on Meteora over the last 30 days, 5+ pools and up 4+ SOL net (fees in), about the top 18% of scored LPs. Automated: positions owned by a vault or program (HawkFi and the like); they count as winners like anyone else. Scalper: 20+ pools a day, shown apart and not counted as a known winner. Up to ${SCORES_PER_CHECK} new wallets are scored per check and kept 3 days. Shown only; it doesn't change the call.`,
   );
 
   constructor() {

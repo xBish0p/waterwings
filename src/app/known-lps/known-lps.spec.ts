@@ -2,7 +2,7 @@ import { scoringAllowed } from './known-lps.service';
 import { classify, rpcLabel } from '../usage';
 import { LP_RULES, LpScore, isScalper, isWinning, lpKind, lpLine, scoreFromPortfolio, summarize } from './known-lps';
 
-const score = (o: Partial<LpScore>): LpScore => ({ pools: 20, poolsMonth: 60, winPct: 70, netSol: 3, poolsPerDay: 2, at: 0, ...o });
+const score = (o: Partial<LpScore>): LpScore => ({ pools: 20, poolsMonth: 60, winPct: 70, netSol: 5, poolsPerDay: 2, at: 0, ...o });
 
 describe('known LPs', () => {
   it('scores on pools picked over the 30 days, not positions (that total is all-time)', () => {
@@ -17,25 +17,25 @@ describe('known LPs', () => {
     expect(isScalper(score({ poolsPerDay: LP_RULES.scalperPoolsPerDay }))).toBeTrue();
   });
 
-  it('needs 10 pools, a 65% win share and 1 SOL up to count as winning', () => {
-    expect(isWinning(score({}))).toBeTrue();
-    expect(isWinning(score({ pools: 9 }))).toBeFalse();
-    expect(isWinning(score({ winPct: 60 }))).toBeFalse();
-    expect(isWinning(score({ netSol: 0.9 }))).toBeFalse();
+  it('needs 5 pools and 4 SOL up to count as winning, whatever the win share', () => {
+    expect(isWinning(score({ pools: 5, netSol: 4 }))).toBeTrue();
+    expect(isWinning(score({ pools: 5, netSol: 4, winPct: 30 }))).toBeTrue();
+    expect(isWinning(score({ pools: 4, netSol: 40 }))).toBeFalse();
+    expect(isWinning(score({ pools: 50, netSol: 3.9 }))).toBeFalse();
   });
 
   it('puts your list first, then scalpers apart, then a winning record', () => {
     expect(lpKind(score({ poolsPerDay: 50 }), true)).toBe('known');
     expect(lpKind(score({ poolsPerDay: 50 }), false)).toBe('scalper');
     expect(lpKind(score({}), false)).toBe('known');
-    expect(lpKind(score({ winPct: 10 }), false)).toBe('other');
+    expect(lpKind(score({ netSol: 2 }), false)).toBe('other');
     expect(lpKind(undefined, false)).toBe('other');
   });
 
   it('counts automated LPs (vault-owned) whether scored or not, and keeps them in the known winners', () => {
     const scores = new Map([
       ['a', score({})],
-      ['b', score({ winPct: 30 })],
+      ['b', score({ netSol: 1 })],
       ['c', score({ poolsPerDay: 40 })],
       ['v', score({})],
       ['me', score({})],

@@ -9,10 +9,13 @@
 
 /** Every threshold in one place. Picked before looking at outcomes (a guess, not tuned). */
 export const LP_RULES = {
-  /** Known winner: at least this many pools in its last 50, this share won, and this much up overall. */
-  winPools: 10,
-  winPct: 65,
-  winNetSol: 1,
+  /**
+   * Known winner: at least this many pools in its last 50 and this much up overall (net SOL, fees in, 30 days).
+   * 4 SOL was the top 18% of 295 scored wallets in five checked pools (10 Nov), fixed so it doesn't drift as
+   * more wallets are scored. No win-share rule: net SOL over 5+ pools already says it made money.
+   */
+  winPools: 5,
+  winNetSol: 4,
   /** Pools picked a day (30-day average): active from here… */
   activePoolsPerDay: 5,
   /** …and a high-frequency scalper from here (shown apart, not counted as a known winner). */
@@ -60,9 +63,9 @@ export function isScalper(s: LpScore): boolean {
   return s.poolsPerDay >= LP_RULES.scalperPoolsPerDay;
 }
 
-/** Made money in most of enough pools, and is up overall. */
+/** Up enough over enough pools (scalpers are kept apart by `lpKind`). */
 export function isWinning(s: LpScore): boolean {
-  return s.pools >= LP_RULES.winPools && s.winPct >= LP_RULES.winPct && s.netSol >= LP_RULES.winNetSol;
+  return s.pools >= LP_RULES.winPools && s.netSol >= LP_RULES.winNetSol;
 }
 
 /** How an LP shows in flow counts: a known winner, a scalper (kept apart), or anyone else. */
