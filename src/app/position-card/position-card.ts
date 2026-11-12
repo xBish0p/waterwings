@@ -21,7 +21,7 @@ import { MIN_EXAMPLES } from '../learn';
 import { SCENARIOS, SCENARIO_LABEL, shapeNote } from '../shapes';
 import { BACKTEST, firmAllowed } from '../rerange';
 import { trendText } from '../monitor';
-import { rangeBar, shownRange } from '../range-bar';
+import { chainSide, rangeBar, shownRange } from '../range-bar';
 import { smartLine } from '../smart-lp';
 import { asOf } from '../st-budget';
 import { withoutFirstSeen } from '../alerts';
@@ -69,7 +69,20 @@ export class PositionCard {
   protected readonly walk = computed(() => this.store.walkTp(this.assessment()));
   protected readonly tpTitleText = computed(() => this.store.tpTitle(this.assessment(), this.walk(), this.tpRow()));
   protected readonly chipList = computed(() => this.store.flagChips(this.assessment()));
-  protected readonly rangeText = computed(() => this.store.rangeLabel(this.assessment()));
+  /** Out of range by the chain read while Meteora's (lagging) status still says in. */
+  protected readonly chainOut = computed(() => {
+    const h = this.assessment().holding;
+    const side = chainSide(this.tpRow()?.range, h.binStep);
+    return side && h.positionsOutOfRange.length < h.positions.length ? side : undefined;
+  });
+  /** Which side the price is out on (chain first, else Meteora's), for the range line's colour. */
+  protected readonly outSide = computed((): 'above' | 'below' | undefined => {
+    const h = this.assessment().holding;
+    if (this.chainOut()) return this.chainOut();
+    if (!h.positionsOutOfRange.length) return undefined;
+    return chainSide(this.tpRow()?.range, 0) ?? h.rangeSide ?? 'below';
+  });
+  protected readonly rangeText = computed(() => this.store.rangeLabel(this.assessment(), this.chainOut()));
   protected readonly factsText = computed(() => this.store.facts(this.assessment()));
   protected readonly volEntry = computed(() => this.store.volVsEntry(this.assessment()));
   protected readonly cardAlert = computed(() => this.host.cardAlertFor(this.assessment()));

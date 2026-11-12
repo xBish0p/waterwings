@@ -1,8 +1,16 @@
-import { rangeBar, shownRange } from './range-bar';
+import { chainSide, rangeBar, shownRange } from './range-bar';
 import { suggestedSl, winBackHours } from './sided';
 import { calmVolatilityPerMin, volatilityPerMin } from './tp';
 
 describe('range bar', () => {
+  it('says the chain read is out above or below only past one bin', () => {
+    expect(chainSide({ lowPct: -44, highPct: -14 }, 100)).toBe('above');
+    expect(chainSide({ lowPct: 6, highPct: 40 }, 100)).toBe('below');
+    expect(chainSide({ lowPct: -20, highPct: -0.5 }, 100)).toBeUndefined();
+    expect(chainSide({ lowPct: -20, highPct: 9 }, 100)).toBeUndefined();
+    expect(chainSide(undefined, 100)).toBeUndefined();
+  });
+
   it('agrees with "in range" when the bin read is off by one bin at an edge, and only then', () => {
     // binStep 100 = 1% a bin. Price a hair above the top edge while Meteora says in range: on the edge.
     expect(shownRange({ lowPct: -20, highPct: -0.4 }, 100, true)).toEqual({ lowPct: -20, highPct: 0 });
@@ -42,6 +50,12 @@ describe('range bar', () => {
     const b = rangeBar({ lowPct: 10, highPct: 40 }, -6);
     expect(b.labels.map((l) => l.text)).toEqual(['+10% to re-enter']);
     expect(b.slLabeled).toBeFalse();
+  });
+
+  it('says which side and what the position holds once out of range', () => {
+    const held = { above: 'SOL', below: 'AMD' };
+    expect(rangeBar({ lowPct: -44, highPct: -14 }, undefined, held).labels.map((l) => l.text)).toEqual(['above range · all SOL · -14% to re-enter']);
+    expect(rangeBar({ lowPct: 10, highPct: 40 }, undefined, held).labels.map((l) => l.text)).toEqual(['below range · all AMD · +10% to re-enter']);
   });
 });
 

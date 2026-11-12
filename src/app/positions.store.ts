@@ -215,18 +215,25 @@ export class PositionsStore {
    * the range bar just above.
    */
   /** The range header: in or out (and for how long), the lows, and how many positions are in. */
-  rangeLabel(a: Assessment): string {
+  /**
+   * The range line's text. Meteora's in/out status lags the chain: when the bin read (fresher) puts the
+   * price more than a bin outside a range Meteora still calls in, the line follows the chain.
+   */
+  rangeLabel(a: Assessment, chain?: 'above' | 'below'): string {
     const h = a.holding;
-    const out = h.positionsOutOfRange.length;
+    const n = h.positions.length;
+    const out = chain ? n : h.positionsOutOfRange.length;
     const parts: string[] = [];
-    if (out && out === h.positions.length) {
+    if (chain && h.positionsOutOfRange.length < n) parts.push(`out ${chain}`);
+    else if (out && out === n) {
       const since = this.settings.outOfRangeSince();
       const seen = h.positionsOutOfRange.map((p) => since[p]).filter((x): x is number => x !== undefined);
-      parts.push(seen.length ? `out ${this.age(Math.min(...seen))}` : 'out of range');
-    } else parts.push(out ? `${out}/${h.positions.length} out` : 'in range');
+      const side = h.rangeSide ? `out ${h.rangeSide}` : 'out';
+      parts.push(seen.length ? `${side} ${this.age(Math.min(...seen))}` : h.rangeSide ? side : 'out of range');
+    } else parts.push(out ? `${out}/${n} out` : 'in range');
     const lows = a.outlook?.signals.find((s) => s.name === 'Lows')?.value;
     if (lows) parts.push(lows.replace(' (basing)', ''));
-    parts.push(`${h.positions.length - out}/${h.positions.length} in`);
+    parts.push(`${n - out}/${n} in`);
     return parts.join(' · ');
   }
 

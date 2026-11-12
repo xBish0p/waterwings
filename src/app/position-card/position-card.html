@@ -377,15 +377,17 @@
   @let h = a.holding;
   <span class="flex items-baseline justify-between gap-2">
     <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Range</span>
-    <span class="min-w-0 truncate text-right text-xs" [class.text-close]="h.positionsOutOfRange.length" [class.text-muted-foreground]="!h.positionsOutOfRange.length" [title]="factsText() ?? ''">{{ rangeText() }}</span>
+    <span class="min-w-0 truncate text-right text-xs" [class.text-close]="outSide() === 'below'" [class.text-primary]="outSide() === 'above'" [class.text-muted-foreground]="!outSide()" [title]="(chainOut() ? 'Out ' + chainOut() + ' by the on-chain read; Meteora still lists it in range (its status lags). ' : '') + (factsText() ?? '')">{{ rangeText() }}</span>
   </span>
   @if (row?.range; as raw) {
     @let rg = shownRange(raw, h.binStep, h.positions.length > 0 && !h.positionsOutOfRange.length);
     @let inRange = rg.lowPct <= 0 && rg.highPct >= 0;
-    @let bar = rangeBar(rg, undefined);
+    @let bar = rangeBar(rg, undefined, { above: h.tokenY, below: h.tokenX });
+    <!-- Out above: all the Y token (SOL), nothing more to lose to the token: calm cyan. Out below: all token, red. -->
+    @let above = !inRange && rg.highPct < 0;
     <!-- The bar fits the range and the price; an SL far below gets an arrow at the left edge instead of squeezing the range. -->
     <span class="relative my-1 h-1.5 rounded-full bg-muted" [title]="'Range ' + (rg.lowPct | number: '1.0-0') + '% to +' + (rg.highPct | number: '1.0-0') + '% from the price'">
-      <i class="absolute top-0 block h-1.5 rounded-full opacity-60" [class.bg-hold]="inRange" [class.bg-close]="!inRange" [style.left.%]="bar.lo" [style.width.%]="bar.hi - bar.lo"></i>
+      <i class="absolute top-0 block h-1.5 rounded-full opacity-60" [class.bg-hold]="inRange" [class.bg-primary]="above" [class.bg-close]="!inRange && !above" [style.left.%]="bar.lo" [style.width.%]="bar.hi - bar.lo"></i>
       @if (bar.sl !== undefined) { <i class="absolute -top-[3px] block h-3 w-0.5 bg-close" [style.left.%]="bar.sl" [title]="'SL ' + (row!.sl!.pricePct | number: '1.0-0') + '%'"></i> }
       @if (bar.slOff) { <i class="absolute -left-1 -top-[5px] block text-[10px] not-italic leading-none text-close" [title]="'SL ' + (row!.sl!.pricePct | number: '1.0-0') + '%, off the left of this scale'">◂</i> }
       <i class="absolute -top-1 block h-3.5 w-1 -translate-x-1/2 rounded-full bg-foreground" [style.left.%]="bar.price" title="Price now"></i>
@@ -393,7 +395,7 @@
     <!-- Each label sits under its own mark. -->
     <span class="relative h-4 font-mono text-xs text-muted-foreground">
       @for (l of bar.labels; track l.kind) {
-        <span class="absolute whitespace-nowrap" [class.-translate-x-1/2]="l.align === 'center'" [class.-translate-x-full]="l.align === 'right'" [class.text-close]="l.kind === 'sl' || !inRange" [style.left.%]="l.at" [title]="l.title">{{ l.text }}</span>
+        <span class="absolute whitespace-nowrap" [class.-translate-x-1/2]="l.align === 'center'" [class.-translate-x-full]="l.align === 'right'" [class.text-close]="l.kind === 'sl' || (!inRange && !above)" [class.text-primary]="l.kind !== 'sl' && above" [style.left.%]="l.at" [title]="l.title">{{ l.text }}</span>
       }
     </span>
   } @else if (!row) {

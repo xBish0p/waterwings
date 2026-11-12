@@ -38,7 +38,21 @@ export function shownRange(rg: { lowPct: number; highPct: number }, binStep: num
   return rg;
 }
 
-export function rangeBar(rg: { lowPct: number; highPct: number }, slPct?: number): RangeBar {
+/**
+ * Where the chain read puts the price against the range: above or below it by more than a bin, else
+ * undefined (in range, or within the one bin `shownRange` treats as the edge).
+ */
+export function chainSide(rg: { lowPct: number; highPct: number } | undefined, binStep: number): 'above' | 'below' | undefined {
+  if (!rg) return undefined;
+  const bin = binStep / 100;
+  return rg.highPct < -bin ? 'above' : rg.lowPct > bin ? 'below' : undefined;
+}
+
+/**
+ * `held`: what the position holds once the price leaves each side (above: all the Y token, SOL in a
+ * TOKEN-SOL pool; below: all the X token). With it the re-enter label says which side and what it holds.
+ */
+export function rangeBar(rg: { lowPct: number; highPct: number }, slPct?: number, held?: { above: string; below: string }): RangeBar {
   const width = Math.max(rg.highPct - rg.lowPct, 1);
   const slOnScale = slPct !== undefined && slPct >= rg.lowPct - width * SL_ON_SCALE_WIDTHS;
   const min = Math.min(rg.lowPct, slOnScale ? slPct! : rg.lowPct, 0);
@@ -53,7 +67,9 @@ export function rangeBar(rg: { lowPct: number; highPct: number }, slPct?: number
     labels.push({ kind: 'high', at: at(rg.highPct), align: align(at(rg.highPct)), text: signed(rg.highPct), title: 'To the top edge' });
   } else {
     const edge = rg.highPct < 0 ? rg.highPct : rg.lowPct;
-    labels.push({ kind: 'reenter', at: at(edge), align: align(at(edge)), text: `${signed(edge)} to re-enter`, title: `Price ${rg.highPct < 0 ? 'above' : 'below'} the range` });
+    const side = rg.highPct < 0 ? 'above' : 'below';
+    const text = held ? `${side} range · all ${held[side]} · ${signed(edge)} to re-enter` : `${signed(edge)} to re-enter`;
+    labels.push({ kind: 'reenter', at: at(edge), align: align(at(edge)), text, title: `Price ${side} the range${held ? `: the position is all ${held[side]} until the price comes back` : ''}` });
   }
   let slLabeled = false;
   if (slOnScale) {
