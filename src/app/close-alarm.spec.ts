@@ -1,4 +1,4 @@
-import { ALARM_MAX_PLAYS, ALARM_REPEAT_MS, Alarm, SNOOZE_MS, alarmActive, inQuietHours, sirenDue } from './close-alarm';
+import { ALARM_MAX_PLAYS, ALARM_REPEAT_MS, Alarm, SNOOZE_MS, TitleCard, alarmActive, inQuietHours, liveAlarms, sirenDue, tabTitle } from './close-alarm';
 import { SOUNDS } from './sounds';
 
 describe('Close alarm', () => {
@@ -32,5 +32,27 @@ describe('Close alarm', () => {
     expect(siren.gain).toBeGreaterThan(0.15);
     const pattern = (s: (typeof SOUNDS)[number]) => s.notes.map((n) => n.f).join(',');
     expect(SOUNDS.filter((s) => pattern(s) === pattern(siren)).length).toBe(1);
+  });
+});
+
+describe('tab title', () => {
+  const alarm = (rowId: string, pair: string): Alarm => ({ rowId, pair, reason: 'x', t: 0, plays: 0 });
+  const card = (rowId: string, pair: string, verdict: TitleCard['verdict']): TitleCard => ({ rowId, pair, verdict });
+
+  it('drops an alarm once its position is gone, and keeps one on a card that still says Watch', () => {
+    const alarms = new Map([['ai', alarm('ai', 'AI-SOL')], ['food', alarm('food', 'FOOD-SOL')]]);
+    const kept = liveAlarms(alarms, [card('food', 'FOOD-SOL', 'Watch')]);
+    expect([...kept.keys()]).toEqual(['food']);
+  });
+
+  it('follows the worst open card: flashing for an alarm, then Close, Watch, else the plain name', () => {
+    const cards = [card('food', 'FOOD-SOL', 'Watch'), card('amd', 'AMD-SOL', 'Hold')];
+    expect(tabTitle(cards, [], 'LP Close Advisor', false)).toBe('Watch FOOD-SOL · LP Close Advisor');
+    expect(tabTitle([card('amd', 'AMD-SOL', 'Hold')], [], 'LP Close Advisor', false)).toBe('LP Close Advisor');
+    expect(tabTitle([], [], 'LP Close Advisor', false)).toBe('LP Close Advisor');
+    expect(tabTitle([...cards, card('ai', 'AI-SOL', 'Close')], [], 'LP Close Advisor', false)).toBe('CLOSE AI-SOL · LP Close Advisor');
+    const ring = [alarm('ai', 'AI-SOL'), alarm('nio', 'NIO-SOL')];
+    expect(tabTitle(cards, ring, 'LP Close Advisor', true)).toBe('🔴 CLOSE AI-SOL +1');
+    expect(tabTitle(cards, ring, 'LP Close Advisor', false)).toBe('LP Close Advisor');
   });
 });

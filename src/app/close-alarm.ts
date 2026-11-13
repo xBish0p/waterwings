@@ -43,3 +43,34 @@ export function sirenDue(a: Alarm, now: number): boolean {
 
 /** The tab icon while an alarm is on: a red dot (palette destructive red), as an SVG data URL. */
 export const ALARM_ICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#dc2626"/><text x="16" y="22" text-anchor="middle" font-size="18" font-family="sans-serif" font-weight="700" fill="#fff">!</text></svg>')}`;
+
+/** An open card as the tab title sees it. */
+export interface TitleCard {
+  rowId: string;
+  pair: string;
+  verdict: 'Close' | 'Watch' | 'Hold';
+}
+
+/**
+ * Alarms whose position is still open. A closed position drops its alarm (the tab once kept flashing
+ * "CLOSE AI-SOL" after AI-SOL was gone). Its verdict doesn't matter: a give-back, sell-off or fast-drop
+ * alarm can ring on a card that still says Watch, until you acknowledge it.
+ */
+export function liveAlarms(alarms: ReadonlyMap<string, Alarm>, cards: readonly TitleCard[]): Map<string, Alarm> {
+  const open = new Set(cards.map((c) => c.rowId));
+  return new Map([...alarms].filter(([id]) => open.has(id)));
+}
+
+/**
+ * The tab title from the open cards: an unacknowledged Close alarm flashes (`flashOn` alternates with the
+ * plain name), a Close card without one reads "CLOSE …", a Watch card "Watch …", otherwise the plain name.
+ */
+export function tabTitle(cards: readonly TitleCard[], alarms: readonly Alarm[], base: string, flashOn: boolean): string {
+  const more = (n: number) => (n > 1 ? ` +${n - 1}` : '');
+  if (alarms.length) return flashOn ? `🔴 CLOSE ${alarms[0].pair}${more(alarms.length)}` : base;
+  const close = cards.filter((c) => c.verdict === 'Close');
+  if (close.length) return `CLOSE ${close[0].pair}${more(close.length)} · ${base}`;
+  const watch = cards.filter((c) => c.verdict === 'Watch');
+  if (watch.length) return `Watch ${watch[0].pair}${more(watch.length)} · ${base}`;
+  return base;
+}

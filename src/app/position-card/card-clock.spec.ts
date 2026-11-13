@@ -44,7 +44,7 @@ describe('card clock', () => {
     expect(cardSince({ wallet: {}, pnlReliable: false, openedAt: 1000 })).toEqual({ since: 1000, provisional: true });
     expect(cardSince({ wallet: { hawkfi: true }, pnlReliable: true })).toBeUndefined();
     const f = TestBed.createComponent(CardClock);
-    f.componentRef.setInput('since', Date.now() - 2 * MIN);
+    f.componentRef.setInput('since', Date.now() - 2.5 * MIN);
     f.componentRef.setInput('provisional', true);
     f.detectChanges();
     expect((f.nativeElement as HTMLElement).textContent).toContain('≥2:');

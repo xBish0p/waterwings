@@ -2,7 +2,7 @@ import { mergeRunStart } from './run-start';
 import { PoolSanity, poolSanity } from './pool-sanity';
 import { RugRisk, feeTier, gambleView, rugRisk } from './rug-risk';
 import { sellImpact } from './cluster';
-import { ALARM_ICON, Alarm, SNOOZE_MS, alarmActive, inQuietHours, sirenDue } from './close-alarm';
+import { ALARM_ICON, Alarm, SNOOZE_MS, alarmActive, inQuietHours, liveAlarms, sirenDue, tabTitle } from './close-alarm';
 import { TING_CHECK_TIMEOUT_MS, TingDedupe, TingResult, backfillIds, checkOrder, heldMatch, isExpired, nextPoolLookup, withTimeout } from './ting-queue';
 import { geckoJson } from './gecko';
 import { RpcBudgetService } from './rpc-budget.service';
@@ -946,16 +946,16 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     let flashOn = false;
     const flashTimer = setInterval(() => {
       const now = Date.now();
-      const active = [...this.closeAlarms().values()].filter((a) => alarmActive(a, now));
-      if (!active.length) {
-        if (document.title !== baseTitle) document.title = baseTitle;
-        if (iconLink && baseIcon && iconLink.href !== baseIcon) iconLink.href = baseIcon;
-        return;
-      }
-      flashOn = !flashOn;
-      const first = active[0];
-      document.title = flashOn ? `🔴 CLOSE ${first.pair}${active.length > 1 ? ` +${active.length - 1}` : ''}` : baseTitle;
-      if (iconLink) iconLink.href = flashOn ? ALARM_ICON : (baseIcon ?? ALARM_ICON);
+      // The title follows the cards open now; an alarm whose card closed or left Close is dropped.
+      const cards = this.assessments().map((a) => ({ rowId: this.rowId(a), pair: `${a.holding.tokenX}-${a.holding.tokenY}`, verdict: a.verdict }));
+      const kept = liveAlarms(this.closeAlarms(), cards);
+      if (kept.size !== this.closeAlarms().size) this.closeAlarms.set(kept);
+      const active = [...kept.values()].filter((a) => alarmActive(a, now));
+      flashOn = active.length ? !flashOn : false;
+      const title = tabTitle(cards, active, baseTitle, flashOn);
+      if (document.title !== title) document.title = title;
+      const icon = flashOn ? ALARM_ICON : baseIcon;
+      if (iconLink && icon && iconLink.href !== icon) iconLink.href = icon;
     }, 1_000);
     destroyRef.onDestroy(() => clearInterval(flashTimer));
     const exitTimer = setInterval(() => this.whenDue('exit', HIDDEN_LIVE_MS) && this.exitTick().catch(() => undefined), 15_000);
