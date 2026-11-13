@@ -17,6 +17,20 @@ export interface PoolPosition {
   withdrawUsd: number;
   pnlUsd: number;
   pnlPct: number;
+  pnlSol?: number;
+  pnlSolPct?: number;
+}
+
+/** A number Meteora may leave out: undefined then, not 0. */
+export const optNum = (v: unknown): number | undefined => (v === undefined || v === null || v === '' ? undefined : Number.isFinite(Number(v)) ? Number(v) : undefined);
+
+/**
+ * A manual position's PnL for the card: Meteora's own SOL figures when it sent them (as its app shows),
+ * else its USD PnL in SOL at today's price (which mixes in SOL's own move since the deposit).
+ */
+export function manualPnl(h: { pnlUsd: number; pnlPct: number; pnlSol?: number; pnlSolPct?: number }, solUsd: number): { sol: number; pct: number; inSol: boolean } {
+  if (h.pnlSol !== undefined && h.pnlSolPct !== undefined) return { sol: h.pnlSol, pct: h.pnlSolPct, inSol: true };
+  return { sol: h.pnlUsd / solUsd, pct: h.pnlPct, inSol: false };
 }
 
 const num = (v: unknown): number => {
@@ -36,6 +50,8 @@ export function poolPosition(p: any): PoolPosition {
     withdrawUsd: num(p.allTimeWithdrawals?.total?.usd),
     pnlUsd: num(p.pnlUsd),
     pnlPct: num(p.pnlPctChange),
+    pnlSol: optNum(p.pnlSol),
+    pnlSolPct: optNum(p.pnlSolPctChange),
   };
 }
 
@@ -137,6 +153,8 @@ export function splitHolding(h: PoolHolding, ps: readonly PoolPosition[]): PoolH
       totalDepositUsd: p ? p.depositUsd : h.totalDepositUsd * share,
       pnlUsd: p ? p.pnlUsd : h.pnlUsd * share,
       pnlPct: p ? p.pnlPct : h.pnlPct,
+      pnlSol: p ? p.pnlSol : h.pnlSol !== undefined ? h.pnlSol * share : undefined,
+      pnlSolPct: p ? p.pnlSolPct : h.pnlSolPct,
     };
   });
 }

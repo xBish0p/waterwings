@@ -6,7 +6,7 @@ import { PersonalService } from './personal.service';
 import { PeakState, gaveBack } from './giveback';
 import { FastDrop } from './fastdrop';
 import { afterDip, coversPositions, losingAfter, tpAdvice } from './personal';
-import { holdingId } from './cards';
+import { holdingId, manualPnl } from './cards';
 import { vsEntry } from './entry-volume';
 import { feeTier, rugRisk } from './rug-risk';
 import { poolAge } from './advisor';
@@ -49,7 +49,10 @@ export class PositionsStore {
     if (h.pnlReliable && !h.wallet.hawkfi) {
       const sol = this.solUsdNow();
       if (!sol || h.totalDepositUsd <= 0) return undefined;
-      return { sol: h.pnlUsd / sol, pct: h.pnlPct, ...range, title: "Meteora's PnL for this position, fees in." };
+      // Meteora's own SOL figures (as its app shows them). Its USD PnL turned into SOL at today's SOL
+      // price mixed SOL's own move into the result (FOOD read −5.7% while Meteora said −3.4%).
+      const m = manualPnl(h, sol);
+      return { ...m, ...range, title: m.inSol ? "Meteora's PnL for this position in SOL, fees in." : "Meteora's PnL for this position (in USD, shown in SOL at today's price), fees in." };
     }
     const rr = this.runResult(a);
     if (!rr) return undefined;
@@ -90,7 +93,7 @@ export class PositionsStore {
    */
   heldPct(a: Assessment): number | undefined {
     const h = a.holding;
-    if (h.pnlReliable && !h.wallet.hawkfi) return h.totalDepositUsd > 0 ? h.pnlPct : undefined;
+    if (h.pnlReliable && !h.wallet.hawkfi) return h.totalDepositUsd > 0 ? (h.pnlSolPct ?? h.pnlPct) : undefined;
     return this.runResult(a)?.pct;
   }
 

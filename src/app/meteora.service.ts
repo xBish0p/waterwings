@@ -4,7 +4,7 @@ import { PoolHolding, PoolStats, TrackedWallet, WINDOW_MINUTES, Window } from '.
 import { getJson } from './http';
 import { recordCall } from './usage';
 import { PoolSummary } from './poolcheck';
-import { PoolPosition, poolPosition } from './cards';
+import { PoolPosition, optNum, poolPosition } from './cards';
 
 const DLMM = 'https://dlmm.datapi.meteora.ag';
 
@@ -41,6 +41,8 @@ export class MeteoraService {
           totalDepositUsd: num(p.totalDeposit),
           pnlUsd: num(p.pnl),
           pnlPct: num(p.pnlPctChange),
+          pnlSol: optNum(p.pnlSol),
+          pnlSolPct: optNum(p.pnlSolPctChange),
           feePerTvl24h: num(p.feePerTvl24h),
           positions: p.listPositions ?? [],
           positionsOutOfRange: p.positionsOutOfRange ?? [],

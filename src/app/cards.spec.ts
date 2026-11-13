@@ -1,5 +1,5 @@
 import { PoolHolding } from './models';
-import { LinkEvent, PoolPosition, cardKeys, cardTag, holdingId, numberCards, rebalanceLink, runChains, splitHolding, verifiedChain } from './cards';
+import { LinkEvent, PoolPosition, cardKeys, cardTag, holdingId, manualPnl, numberCards, optNum, rebalanceLink, runChains, splitHolding, verifiedChain } from './cards';
 
 const pos = (address: string, created: number, closed: number | undefined, depositSol: number, withdrawSol: number, pnlUsd = 0): PoolPosition => ({
   address,
@@ -162,5 +162,22 @@ describe('rebalanceLink and verifiedChain (scamsem, from the Meteora events)', (
     // Not read yet: the run waits instead of guessing.
     expect(verifiedChain(['P3', 'Pmissing'], get)).toEqual({ chain: ['P3'], unknown: true });
     expect(rebalanceLink([], P['P3'])).toBeUndefined();
+  });
+});
+
+describe('manual PnL', () => {
+  it("uses Meteora's SOL figures, not its USD PnL at today's SOL price", () => {
+    // FOOD on 13 Nov: −4.0% in USD, −4.4% in SOL; USD at today's price gave a different SOL figure.
+    expect(manualPnl({ pnlUsd: -7.2, pnlPct: -4.01, pnlSol: -0.1018, pnlSolPct: -4.44 }, 79.5)).toEqual({ sol: -0.1018, pct: -4.44, inSol: true });
+    const old = manualPnl({ pnlUsd: -7.95, pnlPct: -4.01 }, 79.5);
+    expect(old.inSol).toBeFalse();
+    expect(old.sol).toBeCloseTo(-0.1, 6);
+  });
+
+  it('treats a missing Meteora number as missing, not 0', () => {
+    expect(optNum(undefined)).toBeUndefined();
+    expect(optNum('')).toBeUndefined();
+    expect(optNum('-0.10175')).toBeCloseTo(-0.10175, 9);
+    expect(optNum(0)).toBe(0);
   });
 });
