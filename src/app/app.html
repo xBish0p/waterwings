@@ -17,6 +17,9 @@
   <span class="text-sm text-muted-foreground" [title]="rhythm.rhythm() ? 'Hour-of-day volume of ' + rhythm.rhythm()!.pools + ' big meme pools, last ' + rhythm.rhythm()!.days + ' days (GeckoTerminal)' : rhythm.error() || 'Loading the market volume curve'">
     <span class="hidden min-[1100px]:inline">{{ mc.session }}</span>@if (mc.usual) { <span class="hidden xl:inline">&nbsp;· {{ mc.usual }}</span> }@if (mc.nowVsNormal !== undefined) { <span class="hidden min-[1100px]:inline">&nbsp;·</span> market <span class="font-mono text-foreground" [class.text-hold]="mc.nowVsNormal > 1.2" [class.text-close]="mc.nowVsNormal < 0.8">{{ mc.nowVsNormal | number: '1.1-1' }}×</span> normal }
   </span>
+  @if (changes.list().length; as n) {
+    <button hlmBtn variant="outline" size="sm" type="button" class="gap-1.5" (click)="openChanges()" [title]="n + ' change' + (n === 1 ? '' : 's') + ' from Claude waiting for you (Settings)'"><span class="size-2 rounded-full bg-watch" aria-hidden="true"></span>{{ n }} waiting</button>
+  }
   <!-- A rate limit shows as a dot; the note is on hover. -->
   @if (limitNote(); as ln) { <span class="size-2.5 shrink-0 rounded-full bg-watch" role="img" [attr.aria-label]="ln" [title]="ln + '. The app pauses every call to that service together, then carries on; cards keep their last good data meanwhile.'"></span> }
   @if (!alertsOn()) {
@@ -724,6 +727,8 @@
     </div>
 
     <div hlmTabsContent="settings" class="flex flex-col gap-4">
+      <!-- Changes Claude finished, to look over and merge (only while there are some). -->
+      @if (changes.list().length || !changes.available()) { <app-changes-panel /> }
       <!-- Appearance: theme, base colour and card layout, always at the top of Settings. -->
       <section hlmCard aria-label="Appearance" class="gap-3 py-4">
         <h2 class="px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Appearance</h2>

@@ -77,6 +77,8 @@ import type { PoolPickLog } from './poolcheck';
 import { KnownLpsService } from './known-lps/known-lps.service';
 import { LpFlowService } from './lp-flow/lp-flow.service';
 import { KnownLpsSettings } from './known-lps/known-lps-settings';
+import { ChangesPanel } from './changes/changes-panel';
+import { ChangesService } from './changes/changes.service';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmLabel } from '@spartan-ng/helm/label';
@@ -100,7 +102,7 @@ interface WalletError {
 
 @Component({
   selector: 'app-root',
-  imports: [PositionCard, PoolsSidebar, QuickCheck, KnownLpsLine, KnownLpsSettings, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports],
+  imports: [PositionCard, PoolsSidebar, QuickCheck, KnownLpsLine, KnownLpsSettings, ChangesPanel, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports],
   // The position cards and the Pools sidebar reach the page through CardHost and PoolsHost.
   providers: [
     { provide: CardHost, useExisting: forwardRef(() => App) },
@@ -150,6 +152,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   private readonly candles = inject(CandlesService);
   private readonly solana = inject(SolanaService);
   private readonly knownLps = inject(KnownLpsService);
+  protected readonly changes = inject(ChangesService);
   private readonly lpFlow = inject(LpFlowService);
   protected readonly journal = inject(JournalService);
   protected readonly ting = inject(TingService);
@@ -1332,6 +1335,11 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   async quickCheck(address: string): Promise<void> {
     this.checkInput = address;
     await this.poolCheck();
+  }
+  /** The header's "N waiting": Settings, scrolled to Changes waiting. */
+  openChanges(): void {
+    this.setTab('settings');
+    setTimeout(() => document.getElementById('changes-waiting')?.scrollIntoView({ block: 'start' }), 50);
   }
   openFullCheck(): void {
     this.setTab('check');

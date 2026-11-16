@@ -19,9 +19,12 @@ import { parseSmartLp } from './smartlp-parse.mjs';
 import { GtProxy, allowedPath } from './gt-proxy.mjs';
 import { backupData, backupDir } from './backup.mjs';
 import { createLpFlow, POLL_MS } from './lp-flow.mjs';
+import { diffOf, discardChange, fromApp, listChanges, mergeChange, shotOf } from './changes.mjs';
 
 const PORT = Number(process.env.JOURNAL_PORT ?? 4310);
 const DATA = process.env.JOURNAL_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
+// The app's own folder (git repo), for Changes waiting (changes.mjs).
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const FILES = {
   predictions: join(DATA, 'predictions.jsonl'),
   outcomes: join(DATA, 'outcomes.jsonl'),
@@ -148,6 +151,35 @@ createServer(async (req, res) => {
       const r = await gt.get(gtPath, u.searchParams.toString(), priority);
       if (r.retryAfterMs !== undefined) res.setHeader('retry-after', String(Math.ceil(r.retryAfterMs / 1000)));
       return send(res, r.status, r.body);
+    }
+    // Changes waiting (Settings): list, diff and screenshots to look at; merge or discard from the app only.
+    if (kind === 'changes' && req.method === 'GET') return send(res, 200, await listChanges(REPO));
+    if (kind === 'changes/diff' && req.method === 'GET') {
+      try {
+        const d = await diffOf(REPO, u.searchParams.get('branch'));
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+        return res.end(d);
+      } catch (e) {
+        return send(res, 404, { error: String(e?.message ?? e) });
+      }
+    }
+    if (kind === 'changes/shot' && req.method === 'GET') {
+      try {
+        const [type, bytes] = await shotOf(REPO, u.searchParams.get('branch'), Number(u.searchParams.get('i')));
+        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+        return res.end(bytes);
+      } catch (e) {
+        return send(res, 404, { error: String(e?.message ?? e) });
+      }
+    }
+    if ((kind === 'changes/merge' || kind === 'changes/discard') && req.method === 'POST') {
+      if (!fromApp(req)) return send(res, 403, { error: 'Only the app on this machine can do that.' });
+      try {
+        const b = (await body(req)) ?? {};
+        return send(res, 200, kind === 'changes/merge' ? await mergeChange(REPO, b.branch) : await discardChange(REPO, b.branch));
+      } catch (e) {
+        return send(res, 409, { error: String(e?.message ?? e) });
+      }
     }
     if (kind === 'lp-flow-track' && req.method === 'POST') {
       const added = lpFlow.track(await body(req));

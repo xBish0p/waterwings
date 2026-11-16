@@ -52,3 +52,6 @@ Thumbs.db
 
 # Nx cache (spartan CLI)
 /.nx
+
+# Review notes for Changes waiting (server/changes.mjs): local only
+/.review/

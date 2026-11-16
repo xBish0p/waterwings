@@ -1,0 +1,55 @@
+import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { ChangesPanel, diffLines } from './changes-panel';
+import { Change, ChangesService } from './changes.service';
+
+const change = (o: Partial<Change> = {}): Change => ({
+  branch: 'review/x',
+  title: 'Pool ranking',
+  summary: 'Ranks pools by fee yield.',
+  tests: { app: 420, server: 30, at: 1 },
+  shots: 0,
+  commits: 2,
+  behind: 0,
+  canMerge: true,
+  stat: '3 files changed',
+  files: ['a.ts'],
+  at: 0,
+  ...o,
+});
+
+function make(list: Change[]) {
+  const fake = { list: signal(list), available: signal(true), busy: signal(''), message: signal(undefined), shotUrl: () => '', diff: async () => '', merge: jasmine.createSpy('merge').and.resolveTo(true), discard: jasmine.createSpy('discard').and.resolveTo(true) };
+  TestBed.configureTestingModule({ providers: [{ provide: ChangesService, useValue: fake }] });
+  const f = TestBed.createComponent(ChangesPanel);
+  f.detectChanges();
+  return { f, fake, el: f.nativeElement as HTMLElement };
+}
+
+describe('changes waiting', () => {
+  it('colours a diff by line', () => {
+    expect(diffLines('diff --git a b\n@@ -1 +1 @@\n-old\n+new\n same').map((l) => l.tone)).toEqual(['file', 'hunk', 'del', 'add', 'plain']);
+  });
+
+  it('lists a change with its title and test result, and merges only after the confirm step', async () => {
+    const { f, fake, el } = make([change()]);
+    expect(el.textContent).toContain('Pool ranking');
+    expect(el.textContent).toContain('tests pass');
+    (el.querySelector('button[aria-expanded]') as HTMLButtonElement).click();
+    f.detectChanges();
+    const merge = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Merge')!;
+    merge.click();
+    f.detectChanges();
+    expect(fake.merge).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Merge into master on this machine?');
+  });
+
+  it("won't offer Merge on a branch master has moved past", () => {
+    const { f, el } = make([change({ canMerge: false, behind: 3 })]);
+    (el.querySelector('button[aria-expanded]') as HTMLButtonElement).click();
+    f.detectChanges();
+    const merge = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Merge') as HTMLButtonElement;
+    expect(merge.disabled).toBeTrue();
+    expect(el.textContent).toContain('master has moved on');
+  });
+});
