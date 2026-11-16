@@ -210,7 +210,8 @@ function feeReasons(h: PoolHolding, pool: PoolStats | undefined, t: Thresholds, 
     reasons.push(
       days > t.maxRecoveryDays
         ? { level: 'Close', criterion: 'Fees vs IL', text: recover ? `${loss}. Earning it back takes ${recover} at today's fee rate.` : `${loss}.` }
-        : { level: 'Watch', criterion: 'Fees vs IL', text: `${loss}. Fees recover it in ${recover} at today's fee rate.` },
+        : // Fees win it back fast: information only (a Watch there was noise: 3 of 3 such alerts read under an hour).
+          { level: days * 24 > t.feeRecoveryWatchHours ? 'Watch' : 'Hold', criterion: 'Fees vs IL', text: `${loss}. Fees recover it in ${recover} at today's fee rate.` },
     );
   }
   // Not on a position younger than minAlertAgeMin (or of unknown age): its fees haven't had time.

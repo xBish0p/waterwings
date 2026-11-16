@@ -803,6 +803,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   protected readonly thresholdFields: { key: keyof Thresholds; label: string; unit: string }[] = [
     { key: 'outOfRangeHours', label: 'Close when out of range for', unit: 'hours' },
     { key: 'maxRecoveryDays', label: 'Close when fees need longer than this to recover a loss', unit: 'days' },
+    { key: 'feeRecoveryWatchHours', label: 'Watch for a loss only when fees need longer than this to recover it (quicker: shown as information)', unit: 'hours' },
     { key: 'refreshSeconds', label: 'Refresh automatically every', unit: 'sec (0 = off)' },
     { key: 'liveVolumeSeconds', label: 'Fast volume check on open positions every', unit: 'sec (0 = off)' },
     { key: 'alertSound', label: 'Play a sound with alerts', unit: '1 = on, 0 = off' },
@@ -857,7 +858,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertMaxAgeMin', 'alertRecheckMin', 'hawkfiFeePct'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct', 'feeRealized'] },
       { title: 'Exit: SL and sell-offs', keys: ['personalStopPct', 'personalStopMin', 'giveBackMinPct', 'giveBackSharePct', 'slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
-      { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
+      { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'feeRecoveryWatchHours', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
     ];
     const listed = new Set(groups.flatMap((g) => g.keys));
     const byKey = new Map(this.thresholdFields.map((f) => [f.key as string, f]));

@@ -26,6 +26,8 @@ export interface Thresholds {
   outOfRangeHours: number;
   /** Max days of current fee run-rate needed to earn back a loss. */
   maxRecoveryDays: number;
+  /** A loss fees win back within this many hours is shown as information, not a Watch. */
+  feeRecoveryWatchHours: number;
   /** Close when the recent volume pace falls this far (%) below the baseline pace. */
   volumeFadeClosePct: number;
   /** Watch when it falls this far (%). */
@@ -140,6 +142,7 @@ export interface Thresholds {
 export const DEFAULT_THRESHOLDS: Thresholds = {
   outOfRangeHours: 12,
   maxRecoveryDays: 7,
+  feeRecoveryWatchHours: 3,
   volumeFadeClosePct: 60,
   volumeFadeWatchPct: 30,
   volumeSpikeMultiple: 2,

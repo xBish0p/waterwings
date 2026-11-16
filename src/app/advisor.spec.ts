@@ -221,3 +221,23 @@ describe('fees recovery time', () => {
     expect(recoveryText(Infinity)).toBeUndefined();
   });
 });
+
+describe('fees vs a loss', () => {
+  const now = 1_000_000_000_000;
+  const loss = (o: Partial<PoolHolding>) => assess(holding({ pnlUsd: -20, pnlPct: -2, ...o }), pool(1000, 8000), [], DEFAULT_THRESHOLDS, undefined, now).reasons.find((r) => r.criterion === 'Fees vs IL' && /recover/.test(r.text));
+
+  it('is only information when fees win the loss back within 3 hours, a Watch after that', () => {
+    // $1000 at 40% a day earns about $16.7 an hour: $20 back in about 1 h.
+    expect(loss({ feePerTvl24h: 40 })?.level).toBe('Hold');
+    expect(loss({ feePerTvl24h: 40 })?.text).toContain('about 1 h');
+    // 2% a day: $20 takes a day.
+    expect(loss({ feePerTvl24h: 2 })?.level).toBe('Watch');
+  });
+
+  it('reads the loss in SOL when Meteora sends it', () => {
+    const r = loss({ feePerTvl24h: 2, pnlSol: -0.25, pnlSolPct: -2.5, balancesSol: 10 });
+    expect(r?.text).toContain('Down 0.250 SOL (-2.5%)');
+    // 10 SOL at 2% a day: 0.2 SOL a day, so 0.25 SOL takes 30 hours (under 36 h reads in hours).
+    expect(r?.text).toContain('about 30 h');
+  });
+});
