@@ -176,6 +176,9 @@
         </ul>
       </div>
 
+      <!-- Everything that happened to this position since it opened (logs on this machine). -->
+      <app-card-activity class="col-span-full" [pool]="h.poolAddress" [card]="h.card" [since]="cardSince(h)?.since" />
+
       <div class="col-span-full flex flex-col divide-y rounded-md border">
         @if (tpRow()?.shapeReport; as sr) {
           <details class="group px-3 py-2">

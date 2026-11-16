@@ -20,6 +20,7 @@ import { GtProxy, allowedPath } from './gt-proxy.mjs';
 import { backupData, backupDir } from './backup.mjs';
 import { createLpFlow, POLL_MS } from './lp-flow.mjs';
 import { diffOf, discardChange, fromApp, listChanges, mergeChange, shotOf } from './changes.mjs';
+import { buildActivity } from './activity.mjs';
 
 const PORT = Number(process.env.JOURNAL_PORT ?? 4310);
 const DATA = process.env.JOURNAL_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -154,6 +155,13 @@ createServer(async (req, res) => {
     }
     // Changes waiting (Settings): list, diff and screenshots to look at; merge or discard from the app only.
     if (kind === 'changes' && req.method === 'GET') return send(res, 200, await listChanges(REPO));
+    // A position's activity for its card (alerts, verdict and live-call changes, PnL then), from the logs.
+    if (kind === 'activity' && req.method === 'GET') {
+      const pool = u.searchParams.get('pool') ?? '';
+      if (!pool) return send(res, 400, { error: 'pool missing' });
+      const [positionLog, alerts] = await Promise.all([readJsonl(FILES['position-log']), readJsonl(FILES['alerts-log'])]);
+      return send(res, 200, buildActivity({ positionLog, alerts }, { pool, card: u.searchParams.get('card') ?? '', since: Number(u.searchParams.get('since')) || 0 }));
+    }
     if (kind === 'changes/diff' && req.method === 'GET') {
       try {
         const d = await diffOf(REPO, u.searchParams.get('branch'));
