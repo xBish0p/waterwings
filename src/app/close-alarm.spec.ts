@@ -1,4 +1,4 @@
-import { ALARM_MAX_PLAYS, ALARM_REPEAT_MS, Alarm, SNOOZE_MS, TitleCard, alarmActive, inQuietHours, liveAlarms, sirenDue, tabTitle, timeStopsDue } from './close-alarm';
+import { ALARM_MAX_PLAYS, ALARM_REPEAT_MS, Alarm, SNOOZE_MS, TitleCard, alarmActive, inQuietHours, liveAlarms, sirenDue, tabTitle, timeStopsDue, upNudgesDue } from './close-alarm';
 import { SOUNDS } from './sounds';
 
 describe('Close alarm', () => {
@@ -76,5 +76,23 @@ describe('time stop alarm', () => {
     // A new position in the same card slot (a later open time) alarms again.
     expect(timeStopsDue([{ ...cards[0], since: now - 30 * MIN }], 30, now, new Set(due.map((d) => d.key))).length).toBe(1);
     expect(timeStopsDue(cards, 0, now, new Set())).toEqual([]);
+  });
+});
+
+describe('up-early nudge', () => {
+  const MIN = 60_000;
+  const now = 100 * MIN;
+  it('nudges once when up at 20 min, not when down, not before 20 or once at the time stop', () => {
+    const cards = [
+      { rowId: 'up', pair: 'FOOD-SOL', since: now - 21 * MIN, pct: 2.1 },
+      { rowId: 'down', pair: 'AMD-SOL', since: now - 21 * MIN, pct: -1 },
+      { rowId: 'early', pair: 'X-SOL', since: now - 19 * MIN, pct: 5 },
+      { rowId: 'late', pair: 'Y-SOL', since: now - 31 * MIN, pct: 5 },
+    ];
+    const due = upNudgesDue(cards, 20, 30, now, new Set());
+    expect(due.map((d) => d.rowId)).toEqual(['up']);
+    expect(due[0].title).toBe('Up at 21 min: FOOD-SOL');
+    expect(upNudgesDue(cards, 20, 30, now, new Set([due[0].key]))).toEqual([]);
+    expect(upNudgesDue(cards, 0, 30, now, new Set())).toEqual([]);
   });
 });

@@ -101,3 +101,21 @@ export function timeStopsDue(cards: readonly TimeStopCard[], stopMin: number, no
   }
   return out;
 }
+
+/**
+ * Positions up `nudgeMin` minutes in and not yet at the time stop: a soft nudge, once per position.
+ * In the HawkFi history, runs up at 20 minutes did better closed then than held on (about +0.17 SOL a run).
+ */
+export function upNudgesDue(cards: readonly TimeStopCard[], nudgeMin: number, stopMin: number, now: number, fired: ReadonlySet<string>): { rowId: string; key: string; title: string; body: string }[] {
+  if (!(nudgeMin > 0)) return [];
+  const out: { rowId: string; key: string; title: string; body: string }[] = [];
+  for (const c of cards) {
+    if (!c.since || c.pct === undefined || c.pct <= 0) continue;
+    const age = now - c.since;
+    if (age < nudgeMin * 60_000 || (stopMin > 0 && age >= stopMin * 60_000)) continue;
+    const key = `${c.rowId}@${c.since}:up`;
+    if (fired.has(key)) continue;
+    out.push({ rowId: c.rowId, key, title: `Up at ${Math.floor(age / 60_000)} min: ${c.pair}`, body: `Up ${c.pct.toFixed(1)}%. Your runs that were up ${nudgeMin} minutes in did better closed then than held on.${stopMin > 0 ? ` Time stop at ${stopMin} min.` : ''}` });
+  }
+  return out;
+}

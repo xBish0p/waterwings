@@ -88,6 +88,8 @@ export interface Thresholds {
   personalStopMin: number;
   /** At your time stop: the Close alarm (siren, flashing tab, notification), once per position. 1 = on, 0 = off. */
   timeStopAlarm: number;
+  /** A soft nudge (one chime, no siren) when a position is up this many minutes in, before the time stop. 0 = off. */
+  upNudgeMin: number;
   /** Give-back alarm: a held position that has been at least this far up (fees in), % (0 = off). */
   giveBackMinPct: number;
   /** ...and has given back this share of its peak, % (0 = off). */
@@ -178,6 +180,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   personalStopPct: 8,
   personalStopMin: 120,
   timeStopAlarm: 1,
+  upNudgeMin: 20,
   giveBackMinPct: 10,
   giveBackSharePct: 50,
   skipHeldAlerts: 1,

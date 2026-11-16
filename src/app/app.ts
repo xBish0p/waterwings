@@ -3,7 +3,7 @@ import { mergeRunStart } from './run-start';
 import { PoolSanity, poolSanity } from './pool-sanity';
 import { RugRisk, feeTier, gambleView, rugRisk } from './rug-risk';
 import { sellImpact } from './cluster';
-import { ALARM_ICON, Alarm, SNOOZE_MS, alarmActive, inQuietHours, liveAlarms, sirenDue, tabTitle, timeStopsDue } from './close-alarm';
+import { ALARM_ICON, Alarm, SNOOZE_MS, alarmActive, inQuietHours, liveAlarms, sirenDue, tabTitle, timeStopsDue, upNudgesDue } from './close-alarm';
 import { TING_CHECK_TIMEOUT_MS, TingDedupe, TingResult, backfillIds, checkOrder, heldMatch, isExpired, nextPoolLookup, withTimeout } from './ting-queue';
 import { geckoJson } from './gecko';
 import { RpcBudgetService } from './rpc-budget.service';
@@ -816,6 +816,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     { key: 'quietToHour', label: '...to', unit: 'hour 0-23' },
     { key: 'personalStopPct', label: 'Your stop: a position this far down, fees in (shown on cards; the Pool check plans and simulates with it)', unit: '% (0 = off: the volatility SL)' },
     { key: 'personalStopMin', label: 'Your time stop (cards, their clock and the alarm): close after', unit: 'minutes (0 = off; 30 = half an hour, 120 = 2h)' },
+    { key: 'upNudgeMin', label: 'Soft nudge when a position is up this far in, before the time stop (one chime, no siren)', unit: 'minutes (0 = off)' },
     { key: 'timeStopAlarm', label: 'Time stop alarm: siren, flashing tab and a notification when a position reaches your time stop, up or down (once per position)', unit: '1 = on, 0 = off' },
     { key: 'giveBackMinPct', label: 'Give-back alarm: once a position has been this far up (fees in)…', unit: '% (0 = off)' },
     { key: 'giveBackSharePct', label: '…alarm when it has given back this share of its peak', unit: '% of the peak (0 = off)' },
@@ -862,7 +863,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
       { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertMaxAgeMin', 'alertRecheckMin', 'hawkfiFeePct'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct', 'feeRealized'] },
-      { title: 'Exit: SL and sell-offs', keys: ['personalStopPct', 'personalStopMin', 'timeStopAlarm', 'giveBackMinPct', 'giveBackSharePct', 'slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
+      { title: 'Exit: SL and sell-offs', keys: ['personalStopPct', 'personalStopMin', 'timeStopAlarm', 'upNudgeMin', 'giveBackMinPct', 'giveBackSharePct', 'slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'feeRecoveryWatchHours', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
     ];
     const listed = new Set(groups.flatMap((g) => g.keys));
@@ -3397,13 +3398,19 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   /** At your time stop, up or down: the Close alarm (and the alert list), once per position. */
   private timeStopTick(): void {
     const t = this.settings.thresholds();
-    if (!t.timeStopAlarm) return;
+    if (!t.timeStopAlarm && !t.upNudgeMin) return;
     const cards = this.assessments().map((a) => ({ rowId: this.rowId(a), pair: `${a.holding.tokenX}-${a.holding.tokenY}`, since: cardSince(a.holding)?.since, pct: this.heldPct(a) }));
-    const due = timeStopsDue(cards, t.personalStopMin, Date.now(), this.timeStopsFired);
-    if (!due.length) return;
+    const due = t.timeStopAlarm ? timeStopsDue(cards, t.personalStopMin, Date.now(), this.timeStopsFired) : [];
+    // The soft nudge: one chime and an alert row (close-soon), no siren.
+    const nudges = upNudgesDue(cards, t.upNudgeMin, t.personalStopMin, Date.now(), this.timeStopsFired);
+    if (!due.length && !nudges.length) return;
     for (const d of due) {
       this.timeStopsFired.add(d.key);
       this.notify(`${d.rowId}|timestop`, 'close', d.title, d.body);
+    }
+    for (const d of nudges) {
+      this.timeStopsFired.add(d.key);
+      this.notify(`${d.rowId}|upnudge`, 'close-soon', d.title, d.body);
     }
     // Keep only open positions' keys.
     const open = new Set(cards.map((c) => c.rowId));

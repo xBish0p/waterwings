@@ -169,8 +169,11 @@ export class PositionsStore {
     const since = a.holding.runStart ?? a.holding.openedAt;
     const heldH = since ? (this.clock() - since) / 3_600_000 : 0;
     const stopH = t.personalStopMin / 60;
-    if (!(stopH > 0 && heldH >= stopH)) return undefined;
     const p = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+    // Before the time stop: up at the nudge time (winners then did better closed than held on).
+    if (pct > 0 && t.upNudgeMin > 0 && heldH * 60 >= t.upNudgeMin && !(stopH > 0 && heldH >= stopH))
+      return { tone: 'watch', badge: 'Up early', text: `${p} after ${this.hoursText(heldH)}: your winners here did better closed than held`, title: `${how} In your HawkFi history, runs up ${t.upNudgeMin} minutes in did better closed then than held on (about +0.17 SOL a run; about half still ended higher, but the ones that fell fell further). Soft nudge only (Settings → Exit).` };
+    if (!(stopH > 0 && heldH >= stopH)) return undefined;
     const base = `${how} Past your ${stopText(stopH)} time stop (Settings → Exit). In your HawkFi history, closing at 25-50 minutes beat holding on by about 0.09 SOL a run, up or down. Display only: the verdict doesn't use it.`;
     if (pct >= 0) return { tone: 'watch', badge: 'Your time stop', text: `${p} after ${this.hoursText(heldH)}: past your time stop`, title: base };
     const la = losingAfter(this.personal.all().holdings, stopH);
