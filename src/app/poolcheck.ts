@@ -330,7 +330,20 @@ export function usdShort(n: number | undefined): string {
 // ---- Recent checks: replaying a past check against what actually happened -------------------
 
 /** What a Pool check planned, saved with it so the check can be replayed and re-run later. */
+/** Which pool of a token's several was suggested (best by fee yield) and which one this check ran on. */
+export interface PoolPickLog {
+  suggested?: string;
+  picked: string;
+  /** Run by itself on the suggestion (true) or clicked. */
+  auto: boolean;
+  /** How many pools the token had. */
+  options: number;
+  yieldPctDay?: number;
+  status?: 'ok' | 'thin' | 'dead';
+}
+
 export interface CheckPlan {
+  poolPick?: PoolPickLog;
   depositSol: number;
   bins: number;
   shape: 'Spot' | 'Curve' | 'Bid-Ask' | 'Hybrid';

@@ -1,3 +1,4 @@
+import type { RankedPool } from '../pool-pick';
 import { Signal } from '@angular/core';
 import { Prediction } from '../learn';
 import { PoolSummary } from '../poolcheck';
@@ -32,7 +33,10 @@ export abstract class QuickCheckHost {
   abstract readonly feedRows: Signal<FeedRow[]>;
   /** Runs a Pool check of a pool or token address (the same check as the Pool check tab). */
   abstract quickCheck(address: string): Promise<void>;
-  abstract pickPool(p: PoolSummary): Promise<void>;
+  abstract pickPool(p: PoolSummary & { tvl: number; volume24h: number }): Promise<void>;
+  /** The token's pools ranked by fee yield, and the one picked (suggested or clicked). */
+  abstract readonly rankedChoices: Signal<RankedPool<PoolSummary & { tvl: number; volume24h: number }>[]>;
+  abstract readonly pickedPool: Signal<string>;
   abstract openCheck(p: { id: string; pool: string; mint?: string; plan?: unknown }): void;
   /** The Pool check tab, with the full result. */
   abstract openFullCheck(): void;

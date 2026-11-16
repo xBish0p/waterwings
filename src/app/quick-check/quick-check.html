@@ -64,9 +64,14 @@
       @if (started() && host.checkChoices().length) {
         <div class="flex flex-col gap-1">
           <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Pick a pool</span>
-          @for (c of host.checkChoices(); track c.address) {
-            <button type="button" class="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted/50" (click)="host.pickPool(c)">
-              <span class="font-medium">{{ c.tokenX }}-{{ c.tokenY }}</span><span class="text-xs text-muted-foreground">{{ c.binStep }} bin</span><span class="flex-1"></span><span class="text-xs text-muted-foreground">TVL {{ usdShort(c.tvl) }}</span>
+          @for (r of host.rankedChoices(); track r.pool.address) {
+            @let c = r.pool;
+            <button type="button" class="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted/50" [class.bg-muted]="host.pickedPool() === c.address" [class.opacity-60]="r.status !== 'ok'" [title]="r.note ?? ''" (click)="host.pickPool(c)">
+              <span class="font-medium">{{ c.tokenX }}-{{ c.tokenY }}</span><span class="text-xs text-muted-foreground">{{ c.binStep }} bin</span>
+              @if (r.badge === 'best') { <span class="text-xs text-hold">best</span> } @else if (r.badge === 'deeper') { <span class="text-xs text-muted-foreground">deeper</span> } @else if (r.status !== 'ok') { <span class="text-xs text-watch">{{ r.status }}</span> }
+              <span class="flex-1"></span>
+              @if (r.yieldPctDay !== undefined) { <span class="font-mono text-xs">{{ r.yieldPctDay | number: '1.0-1' }}%/d</span> }
+              <span class="text-xs text-muted-foreground">TVL {{ usdShort(c.tvl) }}</span>
             </button>
           }
         </div>

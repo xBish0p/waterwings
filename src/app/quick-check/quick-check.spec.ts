@@ -11,6 +11,8 @@ describe('QuickCheck', () => {
     checkBusy: signal(false),
     checkMessage: signal(''),
     checkChoices: signal([]),
+    rankedChoices: signal([]),
+    pickedPool: signal(''),
     missedOpens: signal([]),
     feedRows: signal([]),
     quickCheck: async (a: string) => {

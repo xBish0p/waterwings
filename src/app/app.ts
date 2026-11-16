@@ -72,6 +72,8 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { KnownLpsLine } from './known-lps/known-lps-line';
+import { rankPools } from './pool-pick';
+import type { PoolPickLog } from './poolcheck';
 import { KnownLpsService } from './known-lps/known-lps.service';
 import { LpFlowService } from './lp-flow/lp-flow.service';
 import { KnownLpsSettings } from './known-lps/known-lps-settings';
@@ -1293,6 +1295,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     const input = this.checkInput.trim();
     this.checkMessage.set('');
     this.checkChoices.set([]);
+    this.pickedPool.set('');
     this.checkResult.set(undefined);
     if (!isSolanaAddress(input)) {
       this.checkMessage.set("That isn't a Solana address. Paste a Meteora DLMM pool address or a token address.");
@@ -1309,7 +1312,12 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       const pools = await this.meteora.poolsForToken(input);
       if (!pools.length) this.checkMessage.set('No Meteora DLMM pool found for that address.');
       else if (pools.length === 1) await this.userCheck(pools[0]);
-      else this.checkChoices.set(pools);
+      else {
+        // Several pools: rank them and run the check on the best by the numbers straight away.
+        this.checkChoices.set(pools);
+        const best = rankPools(pools).find((r) => r.badge === 'best');
+        if (best) await this.runPick(best.pool, true);
+      }
     } catch (e: any) {
       this.checkMessage.set(e?.message ?? String(e));
     } finally {
@@ -1353,16 +1361,29 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     };
   });
 
-  async pickPool(p: PoolSummary): Promise<void> {
-    this.checkChoices.set([]);
+  /** Pools of the token being checked, ranked by fee yield (thin and dead ones flagged). */
+  readonly rankedChoices = computed(() => rankPools(this.checkChoices()));
+  /** The pool picked from that list (suggested or clicked): its check is the one shown. */
+  readonly pickedPool = signal('');
+
+  async pickPool(p: PoolSummary & { tvl: number; volume24h: number }): Promise<void> {
     this.checkBusy.set(true);
     try {
-      await this.userCheck(p);
+      await this.runPick(p, false);
     } catch (e: any) {
       this.checkMessage.set(e?.message ?? String(e));
     } finally {
       this.checkBusy.set(false);
     }
+  }
+
+  /** Runs the check on a pool from the list, logging which pool was suggested and which was picked. */
+  private async runPick(p: PoolSummary & { tvl: number; volume24h: number }, auto: boolean): Promise<void> {
+    this.pickedPool.set(p.address);
+    const ranked = this.rankedChoices();
+    const best = ranked.find((r) => r.badge === 'best');
+    const me = ranked.find((r) => r.pool.address === p.address);
+    await this.userCheck(p, { suggested: best?.pool.address, picked: p.address, auto, options: ranked.length, yieldPctDay: me?.yieldPctDay, status: me?.status });
   }
 
   /** Checks you start (typed, pasted, picked or re-checked) running now, start to finish. */
@@ -1375,7 +1396,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
    * in the API queues, and background checks wait for it. An alert about the same pool that comes in
    * meanwhile (or is waiting) shares this result instead of checking again.
    */
-  private async userCheck(p: PoolSummary): Promise<EntryVerdict> {
+  private async userCheck(p: PoolSummary, pick?: PoolPickLog): Promise<EntryVerdict> {
     this.userChecks.update((n) => n + 1);
     this.checkingName.set(`${p.tokenX}-${p.tokenY}`);
     this.checkingPool.set(p.address);
@@ -1384,12 +1405,12 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       const held = this.heldMint(mint);
       let verdict: Promise<EntryVerdict> | undefined;
       const shared = this.tingDedupe.run([p.address, ...(mint ? [mint] : [])], Date.now(), () => {
-        verdict = this.runCheck(p);
+        verdict = this.runCheck(p, { pick });
         return verdict.then((v) => ({ pool: p.address, symbol: `${p.tokenX}-${p.tokenY}`, call: v.call, held }));
       });
       shared.result.catch(() => undefined);
       // A background check of this pool is already running: yours runs anyway and shows here (cached data).
-      return await (verdict ?? this.runCheck(p));
+      return await (verdict ?? this.runCheck(p, { pick }));
     } finally {
       this.userChecks.update((n) => n - 1);
       if (!this.userChecks()) this.checkingPool.set('');
@@ -1398,7 +1419,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   /** The pool your running check is for (its rows in the Pools card show "checking…"). */
   readonly checkingPool = signal('');
 
-  private async runCheck(p: PoolSummary, opts: { silent?: boolean; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; heldTokenNewPool?: boolean; gmgnRetry?: boolean } = {}): Promise<EntryVerdict> {
+  private async runCheck(p: PoolSummary, opts: { pick?: PoolPickLog; silent?: boolean; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; heldTokenNewPool?: boolean; gmgnRetry?: boolean } = {}): Promise<EntryVerdict> {
     const now = Date.now();
     const depositSol = this.checkDepositSol > 0 ? this.checkDepositSol : 1;
     const mints = [p.tokenXMint, p.tokenYMint].filter((m) => m && this.tokenRisk.shouldCheck(m));
@@ -1607,8 +1628,11 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     const callText = () => `${calls.quick.call} / ${calls.hold.call}`;
     const firstCall = callText();
     const notSkip = () => !(calls.quick.call === 'Skip' && calls.hold.call === 'Skip');
-    const gen = opts.silent ? this.checkGen : ++this.checkGen;
-    if (!opts.silent) {
+    // A pool picked from a token's list shows only while it's still the one picked (a click on another
+    // pool while the suggested one runs wins, whichever finishes last).
+    const shown = !opts.silent && !(opts.pick && opts.pick.picked !== this.pickedPool());
+    const gen = shown ? ++this.checkGen : this.checkGen;
+    if (shown) {
       // A newer check drops the older one's queued GMGN calls; its other lookups finish into the caches.
       if (this.checkTagShown && this.checkTagShown !== checkTag) this.tokenRisk.cancelGmgn(this.checkTagShown);
       this.checkTagShown = checkTag;
@@ -1617,7 +1641,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       this.checkBusy.set(false);
       this.checkFilling.set(true);
     }
-    const current = () => !opts.silent && gen === this.checkGen;
+    const current = () => shown && gen === this.checkGen;
     // Holder cluster (RPC, cached 30 min per token): snipers, clusters, watched wallets.
     const cluster = await clusterP.catch(() => null);
     if (risks[0]) {
@@ -1694,10 +1718,11 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
           ting: opts.ting,
           smart: opts.smart,
           heldTokenNewPool: opts.heldTokenNewPool || undefined,
+          poolPick: opts.pick,
           suggestedRange: ranges?.hold,
           sanity: { solSide: sanity.solSide, tvlUsd: sanity.tvlUsd, gapPct: sanity.gapPct, level: sanity.level },
         }
-      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source, ting: opts.ting, smart: opts.smart, heldTokenNewPool: opts.heldTokenNewPool || undefined, suggestedRange: ranges?.hold, sanity: { solSide: sanity.solSide, tvlUsd: sanity.tvlUsd, gapPct: sanity.gapPct, level: sanity.level } };
+      : { depositSol, bins: this.checkBins, shape: this.checkShape, binStep: p.binStep, baseFeePct: p.baseFeePct ?? pool?.baseFeePct, lpFeePct: pool?.lpFeePct, solUsd, mcap, source: opts.source, ting: opts.ting, smart: opts.smart, heldTokenNewPool: opts.heldTokenNewPool || undefined, poolPick: opts.pick, suggestedRange: ranges?.hold, sanity: { solSide: sanity.solSide, tvlUsd: sanity.tvlUsd, gapPct: sanity.gapPct, level: sanity.level } };
     const checkPos =
       checkPlan?.shares && checkPlan.weights && pool
         ? posModel(
