@@ -187,7 +187,7 @@
             @let c = r.pool;
             <button hlmBtn variant="outline" class="h-auto flex-wrap justify-start gap-x-2 gap-y-0.5 py-2 text-left" [class.border-primary]="pickedPool() === c.address" [class.opacity-60]="r.status !== 'ok'" type="button" (click)="pickPool(c)" [attr.aria-pressed]="pickedPool() === c.address">
               <span>{{ c.name }} · {{ poolLabel(c.binStep, c.baseFeePct, c.dynamicFeePct) }} · TVL {{ usd(c.tvl) }} · 24h volume {{ usd(c.volume24h) }}</span>
-              @if (r.yieldPctDay !== undefined) { <span class="font-mono" [class.text-hold]="r.badge === 'best'">{{ r.yieldPctDay | number: '1.0-1' }}% a day</span> }
+              @if (r.yieldPctDay !== undefined && r.status === 'ok') { <span class="font-mono" [class.text-hold]="r.badge === 'best'">{{ r.yieldPctDay | number: '1.0-1' }}% a day</span> }
               @if (r.badge === 'best') { <span hlmBadge variant="hold">Best by the numbers</span> } @else if (r.badge === 'deeper') { <span hlmBadge variant="outline">Deeper</span> } @else if (r.status === 'thin') { <span hlmBadge variant="watch">Thin</span> } @else if (r.status === 'dead') { <span hlmBadge variant="outline">No liquidity</span> }
               @if (r.note) { <span class="w-full text-xs font-normal text-muted-foreground">{{ r.note }}</span> }
             </button>

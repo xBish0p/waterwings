@@ -70,7 +70,7 @@
               <span class="font-medium">{{ c.tokenX }}-{{ c.tokenY }}</span><span class="text-xs text-muted-foreground">{{ c.binStep }} bin</span>
               @if (r.badge === 'best') { <span class="text-xs text-hold">best</span> } @else if (r.badge === 'deeper') { <span class="text-xs text-muted-foreground">deeper</span> } @else if (r.status !== 'ok') { <span class="text-xs text-watch">{{ r.status }}</span> }
               <span class="flex-1"></span>
-              @if (r.yieldPctDay !== undefined) { <span class="font-mono text-xs">{{ r.yieldPctDay | number: '1.0-1' }}%/d</span> }
+              @if (r.yieldPctDay !== undefined && r.status === 'ok') { <span class="font-mono text-xs">{{ r.yieldPctDay | number: '1.0-1' }}%/d</span> }
               <span class="text-xs text-muted-foreground">TVL {{ usdShort(c.tvl) }}</span>
             </button>
           }
