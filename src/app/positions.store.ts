@@ -382,6 +382,14 @@ export class PositionsStore {
         localStorage.setItem('lp-close-advisor-peaks-v5', '1');
         for (const [k, s] of m) if (s.last !== undefined && s.last > 0 && s.low !== undefined && s.last - s.low > 30) m.set(k, { ...s, low: 0 });
       }
+      // Once: rockstar's peak (+27%) came from one read that counted a 0.15 SOL withdrawal as profit
+      // (16 Nov, 16:10 UTC); its real peak was about +1%. Peaks set in that minute start again from the
+      // latest reading. Such reads now wait for a second refresh (pnl-guard.ts).
+      if (!localStorage.getItem('lp-close-advisor-peaks-v9')) {
+        localStorage.setItem('lp-close-advisor-peaks-v9', '1');
+        const from = Date.parse('2026-11-16T16:10:00Z');
+        for (const [k, s] of m) if (s.peakAt >= from && s.peakAt < from + 3 * 60_000 && s.last !== undefined && s.peak - s.last > 10) m.set(k, { ...s, peak: Math.max(0, s.last), peakAt: Date.now(), alarmedAt: undefined });
+      }
       if (!localStorage.getItem('lp-close-advisor-peaks-v4')) {
         localStorage.setItem('lp-close-advisor-peaks-v4', '1');
         for (const [k, s] of m) if (s.peak - (s.last ?? s.peak) > 50) m.delete(k);

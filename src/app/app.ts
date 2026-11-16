@@ -74,6 +74,7 @@ import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { KnownLpsLine } from './known-lps/known-lps-line';
 import { rankPools } from './pool-pick';
+import { PnlRead, guardPnl } from './pnl-guard';
 import type { PoolPickLog } from './poolcheck';
 import { KnownLpsService } from './known-lps/known-lps.service';
 import { LpFlowService } from './lp-flow/lp-flow.service';
@@ -2697,7 +2698,8 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
           return { ...withAge, rangeSide: side };
         }),
       );
-      const holdings = numberCards(aged);
+      // Manual cards: a PnL jump the money doesn't back up waits a refresh for confirmation (pnl-guard.ts).
+      const holdings = numberCards(aged).map((h) => this.guardManualPnl(h));
       // HawkFi runs: walk back through rebalances in the background (cached), then re-assess.
       this.updateRuns(holdings, resolved, wallets).catch(() => undefined);
 
@@ -2996,6 +2998,24 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     } catch {}
   }
   /** A pool's holding as one card per open position, each knowing which card it is. */
+  /** Each manual card's last shown PnL, and a suspicious read waiting for the next refresh to confirm it. */
+  private readonly pnlShown = new Map<string, { read: PnlRead; fields: Pick<PoolHolding, 'pnlUsd' | 'pnlPct' | 'pnlSol' | 'pnlSolPct'> }>();
+  private readonly pnlPending = new Map<string, PnlRead>();
+  private guardManualPnl(h: PoolHolding): PoolHolding {
+    if (!h.pnlReliable || h.wallet.hawkfi) return h;
+    const key = holdingId(h);
+    const next: PnlRead = { pct: h.pnlSolPct ?? h.pnlPct, valueUsd: h.balancesUsd, depositUsd: h.totalDepositUsd };
+    const prev = this.pnlShown.get(key);
+    const g = guardPnl(prev?.read, next, this.pnlPending.get(key));
+    if (g.use === 'prev' && prev) {
+      this.pnlPending.set(key, g.pending!);
+      return { ...h, ...prev.fields };
+    }
+    this.pnlPending.delete(key);
+    this.pnlShown.set(key, { read: next, fields: { pnlUsd: h.pnlUsd, pnlPct: h.pnlPct, pnlSol: h.pnlSol, pnlSolPct: h.pnlSolPct } });
+    return h;
+  }
+
   private async splitCards(h: PoolHolding, owner: string): Promise<PoolHolding[]> {
     let parts = [h];
     let chains = new Map<string, string[]>();
