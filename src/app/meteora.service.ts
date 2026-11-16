@@ -42,6 +42,7 @@ export class MeteoraService {
           pnlUsd: num(p.pnl),
           pnlPct: num(p.pnlPctChange),
           pnlSol: optNum(p.pnlSol),
+          balancesSol: optNum(p.balancesSol),
           pnlSolPct: optNum(p.pnlSolPctChange),
           feePerTvl24h: num(p.feePerTvl24h),
           positions: p.listPositions ?? [],

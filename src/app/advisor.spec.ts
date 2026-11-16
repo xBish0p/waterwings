@@ -1,4 +1,4 @@
-import { assess, momentum, poolAge } from './advisor';
+import { assess, momentum, poolAge, recoveryText } from './advisor';
 import { toPace } from './candles.service';
 import { DEFAULT_THRESHOLDS, PoolHolding, PoolStats } from './models';
 
@@ -207,5 +207,17 @@ describe('idle above the range', () => {
     const below = assess(holding({ tokenYMint: SOL, positions: ['P'], positionsOutOfRange: ['P'], rangeSide: 'below' }), undefined, [], DEFAULT_THRESHOLDS, now - 5 * 60_000, now);
     expect(below.reasons.find((r) => r.criterion === 'Range')?.level).toBe('Watch');
     expect(below.reasons.find((r) => r.criterion === 'Range')?.text).toContain('first seen 5m ago');
+  });
+});
+
+describe('fees recovery time', () => {
+  it('reads in minutes, hours or days, never 0.0 days, and nothing with no fees coming in', () => {
+    expect(recoveryText(1 / 1440)).toBe('under 5 min');
+    expect(recoveryText(24 / 1440)).toBe('about 25 min');
+    expect(recoveryText(3 / 24)).toBe('about 3 h');
+    expect(recoveryText(2)).toBe('about 2 days');
+    expect(recoveryText(2.5)).toBe('about 2.5 days');
+    expect(recoveryText(14.3)).toBe('about 14 days');
+    expect(recoveryText(Infinity)).toBeUndefined();
   });
 });

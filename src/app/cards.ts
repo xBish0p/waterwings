@@ -149,6 +149,7 @@ export function splitHolding(h: PoolHolding, ps: readonly PoolPosition[]): PoolH
       positions: [a],
       positionsOutOfRange: h.positionsOutOfRange.filter((x) => x === a),
       balancesUsd: h.balancesUsd * share,
+      balancesSol: h.balancesSol !== undefined ? h.balancesSol * share : undefined,
       unclaimedFeesUsd: h.unclaimedFeesUsd * share,
       totalDepositUsd: p ? p.depositUsd : h.totalDepositUsd * share,
       pnlUsd: p ? p.pnlUsd : h.pnlUsd * share,

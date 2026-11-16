@@ -209,6 +209,8 @@ export interface PoolHolding {
   pnlPct: number;
   /** Meteora's PnL in SOL and % of the SOL deposited (fees in): what the card shows. Undefined if Meteora didn't send it. */
   pnlSol?: number;
+  /** The position's value in SOL, as Meteora reports it. */
+  balancesSol?: number;
   pnlSolPct?: number;
   feePerTvl24h: number;
   positions: string[];

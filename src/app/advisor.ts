@@ -182,6 +182,16 @@ export function feeApr(h: PoolHolding, pool: PoolStats | undefined, t: Threshold
   return age !== undefined && age >= 24 * 60 ? { apr: h.feePerTvl24h * 365, from: 'position' } : undefined;
 }
 
+/** Time for fees to earn a loss back, in sensible units ("under 5 min", "about 25 min", "about 3 h", "about 2 days"); undefined with no fees coming in. */
+export function recoveryText(days: number): string | undefined {
+  if (!Number.isFinite(days) || days < 0) return undefined;
+  const min = days * 1440;
+  if (min < 5) return 'under 5 min';
+  if (min < 60) return `about ${Math.round(min / 5) * 5} min`;
+  if (min < 36 * 60) return `about ${Math.round(min / 60)} h`;
+  return `about ${days < 10 ? days.toFixed(1).replace(/\.0$/, '') : Math.round(days)} days`;
+}
+
 function feeReasons(h: PoolHolding, pool: PoolStats | undefined, t: Thresholds, now: number): Reason[] {
   if (h.balancesUsd <= 0) return [];
   // feePerTvl24h is a percentage of TVL earned in fees over the last 24h.
@@ -189,14 +199,18 @@ function feeReasons(h: PoolHolding, pool: PoolStats | undefined, t: Thresholds, 
   const reasons: Reason[] = [];
   // HawkFi holdings: Meteora's PnL is wrong for them (HawkFi rebalances into new positions), so
   // it stays out of the verdict. PnL is read on the HawkFi dashboard instead.
-  if (h.pnlReliable && h.pnlUsd < 0) {
-    const days = dailyFeesUsd > 0 ? -h.pnlUsd / dailyFeesUsd : Infinity;
-    const recover = Number.isFinite(days) ? `${days.toFixed(1)} days` : 'never at the current fee rate';
-    const loss = `Down ${usd(-h.pnlUsd)} (${h.pnlPct.toFixed(1)}%) including fees`;
+  // In SOL when Meteora sent it (results are judged in SOL); in USD otherwise.
+  const inSol = h.pnlSol !== undefined && h.pnlSolPct !== undefined && (h.balancesSol ?? 0) > 0;
+  if (h.pnlReliable && (inSol ? h.pnlSol! < 0 : h.pnlUsd < 0)) {
+    const dailyFees = inSol ? (h.feePerTvl24h / 100) * h.balancesSol! : dailyFeesUsd;
+    const lost = inSol ? -h.pnlSol! : -h.pnlUsd;
+    const days = dailyFees > 0 ? lost / dailyFees : Infinity;
+    const recover = recoveryText(days);
+    const loss = inSol ? `Down ${lost.toFixed(3)} SOL (${h.pnlSolPct!.toFixed(1)}%) including fees` : `Down ${usd(-h.pnlUsd)} (${h.pnlPct.toFixed(1)}%) including fees`;
     reasons.push(
       days > t.maxRecoveryDays
-        ? { level: 'Close', criterion: 'Fees vs IL', text: `${loss}. Earning it back takes ${recover}.` }
-        : { level: 'Watch', criterion: 'Fees vs IL', text: `${loss}. Fees recover it in about ${recover}.` },
+        ? { level: 'Close', criterion: 'Fees vs IL', text: recover ? `${loss}. Earning it back takes ${recover} at today's fee rate.` : `${loss}.` }
+        : { level: 'Watch', criterion: 'Fees vs IL', text: `${loss}. Fees recover it in ${recover} at today's fee rate.` },
     );
   }
   // Not on a position younger than minAlertAgeMin (or of unknown age): its fees haven't had time.
