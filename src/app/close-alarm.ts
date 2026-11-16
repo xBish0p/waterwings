@@ -74,3 +74,30 @@ export function tabTitle(cards: readonly TitleCard[], alarms: readonly Alarm[], 
   if (watch.length) return `Watch ${watch[0].pair}${more(watch.length)} · ${base}`;
   return base;
 }
+
+/** An open card as the time stop sees it. */
+export interface TimeStopCard {
+  rowId: string;
+  pair: string;
+  /** When the position (or HawkFi run) opened, epoch ms. */
+  since?: number;
+  pct?: number;
+}
+
+/**
+ * Cards that reached your time stop and haven't alarmed for it yet (one alarm per position: the key is
+ * the card and its open time, so a new position in the same pool alarms again).
+ */
+export function timeStopsDue(cards: readonly TimeStopCard[], stopMin: number, now: number, fired: ReadonlySet<string>): { rowId: string; key: string; title: string; body: string }[] {
+  if (!(stopMin > 0)) return [];
+  const out: { rowId: string; key: string; title: string; body: string }[] = [];
+  for (const c of cards) {
+    if (!c.since || now - c.since < stopMin * 60_000) continue;
+    const key = `${c.rowId}@${c.since}`;
+    if (fired.has(key)) continue;
+    const min = Math.floor((now - c.since) / 60_000);
+    const p = c.pct === undefined ? '' : `, ${c.pct >= 0 ? 'up' : 'down'} ${Math.abs(c.pct).toFixed(1)}%`;
+    out.push({ rowId: c.rowId, key, title: `Time stop: ${c.pair}`, body: `Open ${min} min${p}. Past your ${stopMin} min time stop: closing around here beat holding on in your history, up or down.` });
+  }
+  return out;
+}

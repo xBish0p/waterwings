@@ -135,7 +135,7 @@ export class PositionsStore {
   personalLines(a: Assessment): { tone: 'close' | 'watch'; badge: string; text: string; title: string }[] {
     const t = this.settings.thresholds();
     const pct = this.heldPct(a);
-    if (pct === undefined || pct >= 0) return [];
+    if (pct === undefined) return [];
     const hs = this.personal.all().holdings;
     const out: { tone: 'close' | 'watch'; badge: string; text: string; title: string }[] = [];
     const how = a.holding.wallet.hawkfi ? 'HawkFi run: closed positions so far plus the open one, fees in (HawkFi fee not taken off).' : "Meteora's PnL for this position, fees in.";
@@ -144,20 +144,38 @@ export class PositionsStore {
     const record = dip.n >= this.recordMin ? `${dip.back} of ${dip.n} of yours got back from −${dipAt}%` : '';
     const recordLong = dip.n >= this.recordMin ? ` Once ${dipAt}% down (realised), ${dip.back} of your ${dip.n} holdings got back to even.` : '';
     const p = `${pct.toFixed(1)}%`;
+    if (pct >= 0) {
+      // Up: only the time stop line (closing around then beat holding on, up or down).
+      const ts = this.timeStopLine(a, pct, how);
+      return ts ? [ts] : [];
+    }
     if (t.personalStopPct > 0 && pct <= -t.personalStopPct) {
       out.push({ tone: 'close', badge: 'Your stop', text: `${p}, past your −${t.personalStopPct}%${record ? ' · ' + record : ''}`, title: `${how}${recordLong} Your stop is a Setting (display only; the verdict and alerts don't use it).` });
     } else if (pct <= -3 && record) {
       out.push({ tone: 'watch', badge: 'Your record', text: `${p} · ${record}`, title: `${how}${recordLong} From your own closed positions (Settings → Wallets).` });
     }
+    const ts = this.timeStopLine(a, pct, how);
+    if (ts) out.push(ts);
+    return out;
+  }
+
+  /**
+   * The time stop line once a position is past your time stop, up or down. In the HawkFi history (16 Nov:
+   * 245 runs) closing anywhere from 25 to 50 minutes beat holding on by about 0.09 SOL a run, and the gain
+   * came from closing whether up or down, not only when losing.
+   */
+  private timeStopLine(a: Assessment, pct: number, how: string): { tone: 'close' | 'watch'; badge: string; text: string; title: string } | undefined {
+    const t = this.settings.thresholds();
     const since = a.holding.runStart ?? a.holding.openedAt;
     const heldH = since ? (this.clock() - since) / 3_600_000 : 0;
     const stopH = t.personalStopMin / 60;
-    if (stopH > 0 && heldH >= stopH) {
-      const la = losingAfter(hs, stopH);
-      const tail = la.n >= this.recordMin ? ` · ${la.endedLower} of ${la.n} of yours ended lower` : '';
-      out.push({ tone: 'close', badge: 'Your time stop', text: `still losing after ${this.hoursText(heldH)}${tail}`, title: `${how} Of your holdings still losing ${stopText(stopH)} in, ${la.endedLower} of ${la.n} closed lower than they were then. Your time stop is a Setting (display only; the verdict and alerts don't use it).` });
-    }
-    return out;
+    if (!(stopH > 0 && heldH >= stopH)) return undefined;
+    const p = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+    const base = `${how} Past your ${stopText(stopH)} time stop (Settings → Exit). In your HawkFi history, closing at 25-50 minutes beat holding on by about 0.09 SOL a run, up or down. Display only: the verdict doesn't use it.`;
+    if (pct >= 0) return { tone: 'watch', badge: 'Your time stop', text: `${p} after ${this.hoursText(heldH)}: past your time stop`, title: base };
+    const la = losingAfter(this.personal.all().holdings, stopH);
+    const tail = la.n >= this.recordMin ? ` · ${la.endedLower} of ${la.n} of yours ended lower` : '';
+    return { tone: 'close', badge: 'Your time stop', text: `still losing after ${this.hoursText(heldH)}${tail}`, title: `${base} Of your holdings still losing ${stopText(stopH)} in, ${la.endedLower} of ${la.n} closed lower than they were then.` };
   }
 
   hoursText(h: number): string {

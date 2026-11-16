@@ -86,6 +86,8 @@ export interface Thresholds {
   personalStopPct: number;
   /** Your own time stop (display only): still losing after this many minutes (0 = off). */
   personalStopMin: number;
+  /** At your time stop: the Close alarm (siren, flashing tab, notification), once per position. 1 = on, 0 = off. */
+  timeStopAlarm: number;
   /** Give-back alarm: a held position that has been at least this far up (fees in), % (0 = off). */
   giveBackMinPct: number;
   /** ...and has given back this share of its peak, % (0 = off). */
@@ -175,6 +177,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   hawkfiFeePct: 8,
   personalStopPct: 8,
   personalStopMin: 120,
+  timeStopAlarm: 1,
   giveBackMinPct: 10,
   giveBackSharePct: 50,
   skipHeldAlerts: 1,

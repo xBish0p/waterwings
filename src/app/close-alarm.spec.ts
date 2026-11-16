@@ -1,4 +1,4 @@
-import { ALARM_MAX_PLAYS, ALARM_REPEAT_MS, Alarm, SNOOZE_MS, TitleCard, alarmActive, inQuietHours, liveAlarms, sirenDue, tabTitle } from './close-alarm';
+import { ALARM_MAX_PLAYS, ALARM_REPEAT_MS, Alarm, SNOOZE_MS, TitleCard, alarmActive, inQuietHours, liveAlarms, sirenDue, tabTitle, timeStopsDue } from './close-alarm';
 import { SOUNDS } from './sounds';
 
 describe('Close alarm', () => {
@@ -54,5 +54,27 @@ describe('tab title', () => {
     const ring = [alarm('ai', 'AI-SOL'), alarm('nio', 'NIO-SOL')];
     expect(tabTitle(cards, ring, 'LP Close Advisor', true)).toBe('🔴 CLOSE AI-SOL +1');
     expect(tabTitle(cards, ring, 'LP Close Advisor', false)).toBe('LP Close Advisor');
+  });
+});
+
+describe('time stop alarm', () => {
+  const MIN = 60_000;
+  const now = 100 * MIN;
+  it('fires once a position reaches the time stop, up or down, and once only per position', () => {
+    const cards = [
+      { rowId: 'up', pair: 'FOOD-SOL', since: now - 31 * MIN, pct: 2.14 },
+      { rowId: 'down', pair: 'AMD-SOL', since: now - 45 * MIN, pct: -3 },
+      { rowId: 'young', pair: 'X-SOL', since: now - 29 * MIN, pct: -9 },
+      { rowId: 'unknown', pair: 'Y-SOL' },
+    ];
+    const due = timeStopsDue(cards, 30, now, new Set());
+    expect(due.map((d) => d.rowId)).toEqual(['up', 'down']);
+    expect(due[0].title).toBe('Time stop: FOOD-SOL');
+    expect(due[0].body).toContain('Open 31 min, up 2.1%');
+    expect(due[1].body).toContain('down 3.0%');
+    expect(timeStopsDue(cards, 30, now, new Set(due.map((d) => d.key)))).toEqual([]);
+    // A new position in the same card slot (a later open time) alarms again.
+    expect(timeStopsDue([{ ...cards[0], since: now - 30 * MIN }], 30, now, new Set(due.map((d) => d.key))).length).toBe(1);
+    expect(timeStopsDue(cards, 0, now, new Set())).toEqual([]);
   });
 });
