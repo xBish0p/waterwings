@@ -2631,7 +2631,8 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     this.acknowledge(id);
     this.expanded.update((s) => {
       const n = new Set(s);
-      n.has(id) ? n.delete(id) : n.add(id);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
       return n;
     });
   }

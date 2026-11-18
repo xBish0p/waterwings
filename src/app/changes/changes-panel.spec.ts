@@ -44,6 +44,17 @@ describe('changes waiting', () => {
     expect(el.textContent).toContain('Merge into master on this machine?');
   });
 
+  it("shows the code review's verdict, and 'not reviewed' when there was none", () => {
+    const { f, el } = make([change({ review: { verdict: 'pass', acceptance: 'met', acceptanceNote: 'Ranks pools as described.', bugs: [], health: { lintErrors: 0, newWarnings: 1 } } }), change({ branch: 'review/y', title: 'Other' })]);
+    expect(el.textContent).toContain('review pass');
+    expect(el.textContent).toContain('not reviewed');
+    (el.querySelector('button[aria-expanded]') as HTMLButtonElement).click();
+    f.detectChanges();
+    expect(el.textContent).toContain('Outcome: met · Ranks pools as described.');
+    expect(el.textContent).toContain('Bugs: none found');
+    expect(el.textContent).toContain('Lint: 0 errors, 1 new warnings');
+  });
+
   it('shows the desired outcome first, and says when no screenshot came with it', () => {
     const { f, el } = make([change({ outcome: 'Pools are ranked by fee yield.' })]);
     expect(el.textContent).toContain('No screenshot attached');

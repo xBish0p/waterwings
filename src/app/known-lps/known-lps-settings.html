@@ -6,6 +6,8 @@
     }
   </div>
   @if (open()) {
+    <!-- Escape from any field inside closes the form (the key event bubbles up from the inputs). -->
+    <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
     <div class="flex flex-col gap-2 px-4" (keydown.escape)="open.set(false)">
       <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" type="text" class="font-mono" [(ngModel)]="address" (keydown.enter)="add()" placeholder="LP wallet address" aria-label="LP wallet address" />
       <div class="flex gap-2">

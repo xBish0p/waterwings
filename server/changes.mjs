@@ -68,6 +68,7 @@ export async function listChanges(repo) {
       title: String(n.title ?? name),
       summary: String(n.summary ?? ''),
       outcome: String(n.outcome ?? ''),
+      review: n.review && typeof n.review === 'object' ? n.review : undefined,
       tests: n.tests ?? undefined,
       shots: Array.isArray(n.screenshots) ? n.screenshots.length : 0,
       commits: ahead,

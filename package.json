@@ -10,7 +10,9 @@
     "test": "ng test",
     "ting-login": "node scripts/ting-login.mjs",
     "test:server": "node --test server/ting.test.mjs server/forms.test.mjs server/gt-proxy.test.mjs server/backup.test.mjs server/lp-flow.test.mjs server/changes.test.mjs server/activity.test.mjs",
-    "ting-status": "node scripts/ting-status.mjs"
+    "ting-status": "node scripts/ting-status.mjs",
+    "lint": "eslint .",
+    "check": "eslint . && ng build --configuration development && ng test --watch=false --browsers=ChromeHeadlessCI && npm run test:server"
   },
   "prettier": {
     "printWidth": 100,
@@ -55,6 +57,8 @@
     "@spartan-ng/cli": "^1.8.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/jasmine": "~5.1.0",
+    "angular-eslint": "^21.4.0",
+    "eslint": "^9.39.5",
     "jasmine-core": "~5.9.0",
     "karma": "~6.4.0",
     "karma-chrome-launcher": "~3.2.0",
@@ -63,6 +67,7 @@
     "karma-jasmine-html-reporter": "~2.1.0",
     "postcss": "^8.5.31",
     "tailwindcss": "^4.3.3",
-    "typescript": "~5.9.2"
+    "typescript": "~5.9.2",
+    "typescript-eslint": "^8.73.0"
   }
 }
