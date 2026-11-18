@@ -1,4 +1,4 @@
-import { FeedAlert, FeedResult, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
+import { FeedAlert, FeedResult, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary, sourceTally } from './pools-feed';
 
 const MIN = 60_000;
 const T = 1_800_000_000_000;
@@ -130,5 +130,38 @@ describe('expired alerts', () => {
     const al = (id: number, t: number): FeedAlert => ({ id, t, source: 'ting', name: 'A' + id });
     const { pending } = foldAlerts([], [al(1, now - 600 * MIN), al(2, now - 2 * MIN), al(3, now - 1 * MIN)], new Map(), new Set(), new Set([3]), now - 5 * MIN);
     expect(nowOrder(pending).map((l) => [l.alert.id, l.state])).toEqual([[3, 'waiting'], [2, 'unchecked'], [1, 'expired']]);
+  });
+});
+
+describe('alert sources per token', () => {
+  const H = 3_600_000;
+  const now = 10 * H;
+  it('counts each source, alerts folded into a check first, and marks two different recent ones', () => {
+    const t = sourceTally(
+      [
+        { t: now - H, origin: 'ting', alerts: [{ source: 'ting', t: now - H }, { source: 'call', t: now - 0.5 * H }] },
+        { t: now - 2 * H, origin: 'smartlp', alerts: [] },
+        { t: now - 3 * H, origin: 'ting', alerts: [{ source: 'ting', t: now - 3 * H }] },
+        { t: now - 4 * H, origin: 'you', alerts: [] },
+      ],
+      now,
+      6 * H,
+    );
+    expect(t.counts).toEqual([
+      { source: 'ting', n: 2 },
+      { source: 'call', n: 1 },
+      { source: 'smartlp', n: 1 },
+      { source: 'you', n: 1 },
+    ]);
+    expect(t.recent).toBe(3);
+    expect(t.items[0].source).toBe('call');
+  });
+
+  it("doesn't let an old alert confirm a new one, and three Tings are still one source", () => {
+    const old = sourceTally([{ t: now - 8 * H, origin: 'ting', alerts: [] }, { t: now, origin: 'smartlp', alerts: [] }], now, 6 * H);
+    expect(old.recent).toBe(1);
+    const tings = sourceTally([0, 1, 2].map((i) => ({ t: now - i * H, origin: 'ting' as const, alerts: [] })), now, 6 * H);
+    expect(tings.recent).toBe(1);
+    expect(tings.counts).toEqual([{ source: 'ting', n: 3 }]);
   });
 });

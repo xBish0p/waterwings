@@ -12,7 +12,14 @@
   @if (p.plan?.source === 'ting') { <span class="w-4 shrink-0 text-center text-xs" [title]="ts?.call ? 'From an LP Army call' : 'From a Ting volume alert'">{{ ts?.call ? '📣' : '🔥' }}</span> } @else if (p.plan?.source === 'smartlp') { <span class="w-4 shrink-0 text-center text-xs" [title]="'From a Smart LP alert' + (p.plan?.smart ? ': ' + smartLine(p.plan!.smart!) : '')">🧠</span> } @else { <span class="w-4 shrink-0 text-center text-xs text-muted-foreground" title="Checked by hand">↻</span> }
   <button type="button" class="flex min-w-0 flex-1 items-baseline gap-1.5 text-left" (click)="openCheck(p)" [title]="recentTip(row()) + ' · Click to open this check'">
     <span class="truncate font-medium" [class.text-muted-foreground]="ct.tone === 'muted'">{{ p.symbol.replace('-SOL', '') }}</span>
-    @if (row().n > 1) { <span class="shrink-0 font-mono text-[11px] text-muted-foreground" [title]="row().n + ' checks of this token (the newest leads; all in the timeline)'">×{{ row().n }}</span> }
+    @let src = row().sources;
+    @if (src && (src.counts.length > 1 || (src.counts[0]?.n ?? 0) > 1)) {
+      <!-- Which sources flagged this token, each with its count; 2+ different ones lately is cross-confirmed. -->
+      <span class="flex shrink-0 items-baseline gap-1 font-mono text-[11px] text-muted-foreground" [title]="sourcesTip(src)">
+        @for (c of src.counts; track c.source) { <span>{{ sourceIcon[c.source] }}@if (c.n > 1) { {{ c.n }} }</span> }
+        @if (src.recent >= 2) { <span class="font-sans font-medium text-hold">{{ src.recent }} sources</span> }
+      </span>
+    }
   </button>
   <span class="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs" [class.text-hold]="ct.tone === 'hold'" [class.text-watch]="ct.tone === 'watch'" [class.text-muted-foreground]="ct.tone === 'muted'" title="Quick (next 20 min) · Hold (1-4h) call">
     @if (ct.tone !== 'muted') { <span class="size-2 rounded-full" [class.bg-hold]="ct.tone === 'hold'" [class.bg-watch]="ct.tone === 'watch'" aria-hidden="true"></span> }{{ ct.text }}

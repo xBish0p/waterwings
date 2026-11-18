@@ -36,7 +36,7 @@ import { JournalService } from './journal.service';
 import { TingAlert, TingService } from './ting.service';
 import { TingStats, feeTagText, tingChips, tingLine, tingName } from './ting-fields';
 import { SmartLpSummary, holdText, smartLine, smartSummary, usdText } from './smart-lp';
-import { FeedFilter, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
+import { CheckOrigin, FeedFilter, TimelineItem, foldAlerts, sourceTally, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary } from './pools-feed';
 import { PersonalService, WalletHistory } from './personal.service';
 import { PositionsStore } from './positions.store';
 import { settledValue } from './value-read';
@@ -810,6 +810,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     { key: 'maxRecoveryDays', label: 'Close when fees need longer than this to recover a loss', unit: 'days' },
     { key: 'feeRecoveryWatchHours', label: 'Watch for a loss only when fees need longer than this to recover it (quicker: shown as information)', unit: 'hours' },
     { key: 'refreshSeconds', label: 'Refresh automatically every', unit: 'sec (0 = off)' },
+    { key: 'multiSourceHours', label: 'Pools list: alerts from different sources within this long mark a token "2 sources" or more', unit: 'hours' },
     { key: 'liveVolumeSeconds', label: 'Fast volume check on open positions every', unit: 'sec (0 = off)' },
     { key: 'alertSound', label: 'Play a sound with alerts', unit: '1 = on, 0 = off' },
     { key: 'closeAlarm', label: 'Close alarm: siren every 30 s until acknowledged, sticky notification, flashing tab', unit: '1 = on, 0 = off' },
@@ -862,7 +863,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   /** Settings sections; anything not listed lands under Advanced. */
   protected readonly thresholdGroups = (() => {
     const groups: { title: string; keys: string[]; open?: boolean }[] = [
-      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertMaxAgeMin', 'alertRecheckMin', 'hawkfiFeePct'], open: true },
+      { title: 'Alerts and refresh', keys: ['refreshSeconds', 'multiSourceHours', 'liveVolumeSeconds', 'alertSound', 'closeAlarm', 'quietFromHour', 'quietToHour', 'horizonAlerts', 'interestingVolumePerMin', 'skipHeldAlerts', 'alertMaxAgeMin', 'alertRecheckMin', 'hawkfiFeePct'], open: true },
       { title: 'Entry: Quick and Hold calls', keys: ['tpWindowMin', 'tpPercentile', 'tpHorizonHours', 'holdMinPProfit', 'holdMaxAvgLossPct', 'shapeSwitchCostPct', 'feeRealized'] },
       { title: 'Exit: SL and sell-offs', keys: ['personalStopPct', 'personalStopMin', 'timeStopAlarm', 'upNudgeMin', 'giveBackMinPct', 'giveBackSharePct', 'slBufferPct', 'plannedHoldHours', 'assumeSl', 'exitCoordWallets', 'exitCoordPct', 'watchedSellBagPct', 'watchedSellSupplyPct', 'clusterWatchPct', 'clusterStrongWallets', 'clusterStrongPct'] },
       { title: 'Close rules for open positions', keys: ['outOfRangeHours', 'maxRecoveryDays', 'feeRecoveryWatchHours', 'volumeFadeClosePct', 'volumeFadeWatchPct', 'volumeSpikeMultiple', 'minFeeApr', 'minAlertAgeMin', 'rerangeMarginPct', 'rugScoreClose', 'concentrationPct'] },
@@ -1950,11 +1951,14 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     void once;
     // One row per token: the newest check leads, an earlier Open is kept (never hidden by a later call).
     const kept = rows.filter((x) => keepRow(x.keep, f));
+    const hours = this.settings.thresholds().multiSourceHours;
     const groups = groupByToken(kept, (x) => tokenOf(x.r.latest), (x) => x.keep.open).map((g) => ({
       ...g.row.r,
       n: g.all.length,
       openP: g.open?.r.latest,
       skip: g.all.every((x) => x.keep.skip),
+      // Which sources flagged this token (Ting, LP Army, Smart LP, you), and how many different ones lately.
+      sources: sourceTally(g.all.map((x) => ({ t: x.r.latest.t, origin: this.originOf(x.r.latest), alerts: this.foldedOf(x.r.latest.id).map((a) => ({ source: a.source, t: a.t })) })), this.clock(), hours * 3_600_000),
     }));
     if (f !== 'all') return { rows: groups, skipped: [] as typeof groups };
     return { rows: groups.filter((g) => !g.skip), skipped: groups.filter((g) => g.skip) };
@@ -2030,8 +2034,13 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   });
   /** The "N skipped" row under All, opened to list them. */
   readonly skipsOpen = signal(false);
-  readonly sourceIcon: Record<string, string> = { ting: '🔥', call: '📣', smartlp: '🧠' };
-  readonly sourceName: Record<string, string> = { ting: 'Ting volume alert', call: 'LP Army call', smartlp: 'Smart LP alert' };
+  readonly sourceIcon: Record<string, string> = { ting: '🔥', call: '📣', smartlp: '🧠', you: '↻' };
+  readonly sourceName: Record<string, string> = { ting: 'Ting volume alert', call: 'LP Army call', smartlp: 'Smart LP alert', you: 'your own check' };
+  /** What started a check: Ting (an LP Army call when it carried one), Smart LP, or you. */
+  private originOf(p: Prediction): CheckOrigin {
+    const plan = p.plan as { source?: string; ting?: { call?: unknown } } | undefined;
+    return plan?.source === 'smartlp' ? 'smartlp' : plan?.source === 'ting' ? (plan.ting?.call ? 'call' : 'ting') : 'you';
+  }
   /** Distinct alert sources folded into a row, for its icons. */
   protected foldedSources(checkId: string): string[] {
     return [...new Set(this.foldedOf(checkId).map((a) => a.source))];

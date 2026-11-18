@@ -58,12 +58,13 @@ describe('Pools card actions (clicks)', () => {
 
   const textBtn = (el: HTMLElement, t: string) => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim().startsWith(t))!;
 
-  it('one row per token: the newest check leads, with a count', async () => {
+  it('one row per token: the newest check leads, with a count per source', async () => {
     const { app, el, fixture } = await setup();
     expect(app.feedRows().length).toBe(1);
     expect(app.feedRows()[0].latest.id).toBe('c1');
     expect(app.feedRows()[0].n).toBe(2);
-    expect(el.textContent).toContain('×2');
+    // Two checks you ran yourself: one source, counted.
+    expect(el.textContent).toContain('↻ 2');
     fixture.destroy();
   });
 

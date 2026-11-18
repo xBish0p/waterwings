@@ -90,6 +90,8 @@ export interface Thresholds {
   timeStopAlarm: number;
   /** A soft nudge (one chime, no siren) when a position is up this many minutes in, before the time stop. 0 = off. */
   upNudgeMin: number;
+  /** Alerts from this many hours back count towards a token's "2 sources" mark in the Pools list. */
+  multiSourceHours: number;
   /** Give-back alarm: a held position that has been at least this far up (fees in), % (0 = off). */
   giveBackMinPct: number;
   /** ...and has given back this share of its peak, % (0 = off). */
@@ -181,6 +183,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   personalStopMin: 120,
   timeStopAlarm: 1,
   upNudgeMin: 20,
+  multiSourceHours: 6,
   giveBackMinPct: 10,
   giveBackSharePct: 50,
   skipHeldAlerts: 1,

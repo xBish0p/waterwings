@@ -2,11 +2,11 @@ import { Signal, WritableSignal } from '@angular/core';
 import { RecentRow } from '../check-log';
 import { Prediction } from '../learn';
 import { Mark } from '../poolcheck';
-import { FeedFilter, FoldedAlert, TimelineItem } from '../pools-feed';
+import { FeedFilter, FoldedAlert, TimelineItem, SourceTally } from '../pools-feed';
 import { TingStats } from '../ting-fields';
 
 /** One row of the Pools sidebar: a token's newest check, how many there were, and an earlier Open. */
-export type FeedRow = RecentRow & { n: number; openP?: Prediction; skip: boolean };
+export type FeedRow = RecentRow & { n: number; openP?: Prediction; skip: boolean; sources?: SourceTally };
 
 /** A check as the rows read it. */
 type Check = { id: string; pool: string; mint?: string; plan?: unknown };

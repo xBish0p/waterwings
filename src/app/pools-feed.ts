@@ -189,3 +189,29 @@ export function groupByToken<T>(rows: T[], token: (r: T) => string, isOpen: (r: 
   }
   return [...groups.values()];
 }
+
+/** Where a check of a token came from: an alert source, or you. */
+export type CheckOrigin = AlertSource | 'you';
+
+export interface SourceTally {
+  /** Per source, how many alerts (or your checks) over the token's rows, in a fixed order. */
+  counts: { source: CheckOrigin; n: number }[];
+  /** Different alert sources (not you) within the window: 2+ is a cross-confirmed token. */
+  recent: number;
+  /** Each alert or check, newest first, for the hover text. */
+  items: { source: CheckOrigin; t: number }[];
+}
+
+const SOURCE_ORDER: CheckOrigin[] = ['ting', 'call', 'smartlp', 'you'];
+
+/**
+ * Which sources flagged a token, from its checks: the alerts folded into each check, or, for a check
+ * with none folded, what started it (an alert source, or you). Only sources inside `windowMs` count
+ * towards `recent`, so yesterday's Ting alert doesn't confirm today's Smart LP one.
+ */
+export function sourceTally(checks: { t: number; origin: CheckOrigin; alerts: { source: AlertSource; t: number }[] }[], now: number, windowMs: number): SourceTally {
+  const items = checks.flatMap((c) => (c.alerts.length ? c.alerts.map((a) => ({ source: a.source as CheckOrigin, t: a.t })) : [{ source: c.origin, t: c.t }])).sort((a, b) => b.t - a.t);
+  const counts = SOURCE_ORDER.map((source) => ({ source, n: items.filter((i) => i.source === source).length })).filter((c) => c.n > 0);
+  const recent = new Set(items.filter((i) => i.source !== 'you' && now - i.t <= windowMs).map((i) => i.source)).size;
+  return { counts, recent, items };
+}

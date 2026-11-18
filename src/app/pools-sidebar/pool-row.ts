@@ -1,3 +1,4 @@
+import type { SourceTally } from '../pools-feed';
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
@@ -65,6 +66,11 @@ export class PoolRow {
   protected readonly checkingPool = this.host.checkingPool;
   protected readonly checkBusy = this.host.checkBusy;
   protected readonly sourceIcon = this.host.sourceIcon;
+  /** The hover text: each alert or check with its source and time, newest first. */
+  protected sourcesTip(s: SourceTally): string {
+    const head = s.recent >= 2 ? `${s.recent} different sources flagged this token lately (cross-confirmed). ` : '';
+    return head + s.items.slice(0, 12).map((i) => `${this.host.sourceName[i.source] ?? i.source} ${this.host.age(i.t)} ago`).join(' · ');
+  }
   protected readonly sourceName = this.host.sourceName;
   protected readonly age: PoolsHost['age'] = (ms) => this.host.age(ms);
   protected readonly shortAge: PoolsHost['shortAge'] = (ms) => this.host.shortAge(ms);
