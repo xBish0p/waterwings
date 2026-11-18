@@ -44,6 +44,14 @@ describe('changes waiting', () => {
     expect(el.textContent).toContain('Merge into master on this machine?');
   });
 
+  it('shows the desired outcome first, and says when no screenshot came with it', () => {
+    const { f, el } = make([change({ outcome: 'Pools are ranked by fee yield.' })]);
+    expect(el.textContent).toContain('No screenshot attached');
+    (el.querySelector('button[aria-expanded]') as HTMLButtonElement).click();
+    f.detectChanges();
+    expect(el.textContent).toContain('What you should seePools are ranked by fee yield.');
+  });
+
   it("won't offer Merge on a change that clashes with one merged since", () => {
     const { f, el } = make([change({ canMerge: false, behind: 3 })]);
     (el.querySelector('button[aria-expanded]') as HTMLButtonElement).click();

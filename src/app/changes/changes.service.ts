@@ -5,6 +5,8 @@ export interface Change {
   branch: string;
   title: string;
   summary: string;
+  /** What you should see once it's merged (the desired outcome). */
+  outcome?: string;
   tests?: { app?: number; server?: number; failed?: number; at?: number };
   shots: number;
   commits: number;

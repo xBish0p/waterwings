@@ -67,6 +67,7 @@ export async function listChanges(repo) {
       branch: name,
       title: String(n.title ?? name),
       summary: String(n.summary ?? ''),
+      outcome: String(n.outcome ?? ''),
       tests: n.tests ?? undefined,
       shots: Array.isArray(n.screenshots) ? n.screenshots.length : 0,
       commits: ahead,

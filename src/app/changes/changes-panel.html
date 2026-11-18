@@ -14,6 +14,7 @@
       <button type="button" class="flex items-start gap-2 text-left" (click)="toggle(c)" [attr.aria-expanded]="open() === c.branch">
         <span class="min-w-0 flex-1">
           <span class="block text-sm font-medium">{{ c.title }}</span>
+          @if (!c.shots) { <span class="block text-xs text-watch">No screenshot attached</span> }
           <span class="block text-xs text-muted-foreground">{{ c.stat || c.files.length + ' files' }} · {{ c.commits }} commit{{ c.commits === 1 ? '' : 's' }} · {{ c.at | date: 'd MMM HH:mm' }}</span>
         </span>
         @if (c.tests; as t) {
@@ -21,6 +22,12 @@
         }
       </button>
       @if (open() === c.branch) {
+        @if (c.outcome) {
+          <div class="rounded-md border border-hold/40 bg-hold-bg px-3 py-2">
+            <span class="text-[11px] font-medium uppercase tracking-wider text-hold">What you should see</span>
+            <p class="whitespace-pre-line text-sm">{{ c.outcome }}</p>
+          </div>
+        }
         @if (c.summary) { <p class="whitespace-pre-line text-sm">{{ c.summary }}</p> }
         @if (c.tests; as t) {
           <p class="text-xs text-muted-foreground">Tests: @if (t.app !== undefined) { {{ t.app }} app }@if (t.server !== undefined) { · {{ t.server }} server }@if (t.failed) { · {{ t.failed }} failing }@if (t.at) { · run {{ t.at | date: 'd MMM HH:mm' }} }</p>
