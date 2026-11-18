@@ -6,7 +6,7 @@ import { FeedFilter, FoldedAlert, TimelineItem, SourceTally } from '../pools-fee
 import { TingStats } from '../ting-fields';
 
 /** One row of the Pools sidebar: a token's newest check, how many there were, and an earlier Open. */
-export type FeedRow = RecentRow & { n: number; openP?: Prediction; skip: boolean; sources?: SourceTally };
+export type FeedRow = RecentRow & { n: number; openP?: Prediction; skip: boolean; sources?: SourceTally; lastAt?: number };
 
 /** A check as the rows read it. */
 type Check = { id: string; pool: string; mint?: string; plan?: unknown };

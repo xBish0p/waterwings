@@ -1959,7 +1959,10 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       skip: g.all.every((x) => x.keep.skip),
       // Which sources flagged this token (Ting, LP Army, Smart LP, you), and how many different ones lately.
       sources: sourceTally(g.all.map((x) => ({ t: x.r.latest.t, origin: this.originOf(x.r.latest), alerts: this.foldedOf(x.r.latest.id).map((a) => ({ source: a.source, t: a.t })) })), this.clock(), hours * 3_600_000),
-    }));
+    }))
+      // Latest alert or check: an alert that shares a recent check still brings its token to the top.
+      .map((g) => ({ ...g, lastAt: Math.max(g.latest.t, g.sources.items[0]?.t ?? 0) }))
+      .sort((a, b) => b.lastAt - a.lastAt);
     if (f !== 'all') return { rows: groups, skipped: [] as typeof groups };
     return { rows: groups.filter((g) => !g.skip), skipped: groups.filter((g) => g.skip) };
   });

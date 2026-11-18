@@ -15,12 +15,16 @@
     @let src = row().sources;
     @if (src && (src.counts.length > 1 || (src.counts[0]?.n ?? 0) > 1)) {
       <!-- Which sources flagged this token, each with its count; 2+ different ones lately is cross-confirmed. -->
-      <span class="flex shrink-0 items-baseline gap-1 font-mono text-[11px] text-muted-foreground" [title]="sourcesTip(src)">
-        @for (c of src.counts; track c.source) { <span>{{ sourceIcon[c.source] }}@if (c.n > 1) { {{ c.n }} }</span> }
-        @if (src.recent >= 2) { <span class="font-sans font-medium text-hold">{{ src.recent }} sources</span> }
+      <span class="flex shrink-0 items-center gap-0.5 rounded-full px-1 text-[10px] leading-4 text-muted-foreground" [class.ring-1]="src.recent >= 2" [class.ring-inset]="src.recent >= 2" [class.ring-hold]="src.recent >= 2" [class.text-hold]="src.recent >= 2" [title]="sourcesTip(src)" [attr.aria-label]="sourcesTip(src)">
+        @for (c of src.counts; track c.source) { <span class="whitespace-nowrap">{{ sourceIcon[c.source] }}@if (c.n > 1) {<sub class="font-mono">{{ c.n }}</sub>}</span> }
       </span>
     }
   </button>
+  <!-- Links (Meteora, GMGN): left of the call, and taking no room until shown on hover or keyboard focus (always on touch screens), so the row has no empty gap. -->
+  <span class="hidden shrink-0 items-center group-hover:flex group-focus-within:flex [@media(hover:none)]:flex">
+    <a hlmBtn variant="ghost" size="icon-xs" [href]="cl.url" target="_blank" rel="noopener noreferrer" [title]="'Open the pool on ' + cl.site" [attr.aria-label]="'Open ' + p.symbol + ' on ' + cl.site"><img [src]="cl.icon" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">{{ cl.site === 'HawkFi' ? 'HF' : 'M' }}</span></a>
+    @if (p.mint) { <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + p.symbol + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">G</span></a> }
+  </span>
   <span class="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs" [class.text-hold]="ct.tone === 'hold'" [class.text-watch]="ct.tone === 'watch'" [class.text-muted-foreground]="ct.tone === 'muted'" title="Quick (next 20 min) · Hold (1-4h) call">
     @if (ct.tone !== 'muted') { <span class="size-2 rounded-full" [class.bg-hold]="ct.tone === 'hold'" [class.bg-watch]="ct.tone === 'watch'" aria-hidden="true"></span> }{{ ct.text }}
   </span>
@@ -29,12 +33,7 @@
     <span [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'">{{ qm }}</span><span [class.text-hold]="hm === '✓'" [class.text-close]="hm === '✗'" [class.text-muted-foreground]="hm === '~'">{{ hm }}</span>
   </span>
   @if (warns.length) { <span class="shrink-0 text-xs text-close" [title]="warns.join(' · ')" [attr.aria-label]="'Warnings: ' + warns.join(', ')">⚠</span> }
-  @if (checkingPool() === p.pool) { <span class="flex shrink-0 items-center gap-1 text-xs text-hold"><hlm-spinner aria-label="Checking" /></span> } @else { <span class="w-8 shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground" [title]="age(p.t) + ' ago'">{{ shortAge(p.t) }}</span> }
-  <!-- Links: their own slot (nothing under them), shown on hover or keyboard focus (always on touch screens); in a narrow column the slot only takes room while shown. -->
-  <span class="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 @max-[24rem]:hidden @max-[24rem]:group-hover:flex @max-[24rem]:group-focus-within:flex @max-[24rem]:opacity-100">
-    <a hlmBtn variant="ghost" size="icon-xs" [href]="cl.url" target="_blank" rel="noopener noreferrer" [title]="'Open the pool on ' + cl.site" [attr.aria-label]="'Open ' + p.symbol + ' on ' + cl.site"><img [src]="cl.icon" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">{{ cl.site === 'HawkFi' ? 'HF' : 'M' }}</span></a>
-    @if (p.mint) { <a hlmBtn variant="ghost" size="icon-xs" [href]="gmgnUrl(p.mint)" target="_blank" rel="noopener noreferrer" title="Open on GMGN" [attr.aria-label]="'Open ' + p.symbol + ' on GMGN'"><img src="icons/gmgn.png" alt="" width="14" height="14" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">G</span></a> }
-  </span>
+  @if (checkingPool() === p.pool) { <span class="flex shrink-0 items-center gap-1 text-xs text-hold"><hlm-spinner aria-label="Checking" /></span> } @else { <span class="w-8 shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground" [title]="(row().lastAt && row().lastAt! > p.t + 30_000 ? 'Last alert ' + age(row().lastAt) + ' ago · checked ' : 'Checked ') + age(p.t) + ' ago'">{{ shortAge(row().lastAt ?? p.t) }}</span> }
   <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="toggleTimeline(p.id)" [attr.aria-expanded]="timelineOpen().has(p.id)" [attr.aria-label]="'Details for ' + p.symbol" title="Details: timeline, figures, re-check">{{ timelineOpen().has(p.id) ? '⌃' : '⌄' }}</button>
 </span>
 @if (timelineOpen().has(p.id)) {

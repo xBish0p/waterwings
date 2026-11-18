@@ -64,7 +64,7 @@ describe('Pools card actions (clicks)', () => {
     expect(app.feedRows()[0].latest.id).toBe('c1');
     expect(app.feedRows()[0].n).toBe(2);
     // Two checks you ran yourself: one source, counted.
-    expect(el.textContent).toContain('↻ 2');
+    expect(el.textContent).toContain('↻2');
     fixture.destroy();
   });
 
