@@ -97,7 +97,8 @@
         </li>
       }
     </ul>
-    @if (recentChecks().length > 20 && !checksAtEnd()) {
+    <!-- Only when the list really scrolls and isn't at its end (a short, filtered list has no fade over its last row). -->
+    @if (fadeOn()) {
       <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 bottom-0 h-8 bg-gradient-to-t from-card to-transparent"></div>
     }
     </div>

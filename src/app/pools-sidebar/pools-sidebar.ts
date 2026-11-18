@@ -1,5 +1,5 @@
 import { HlmSwitchImports } from '@spartan-ng/helm/switch';
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, afterRenderEffect, inject, signal, viewChild } from '@angular/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
@@ -40,6 +40,17 @@ export class PoolsSidebar {
   protected readonly feedRows = this.host.feedRows;
   protected readonly skippedRows = this.host.skippedRows;
   protected readonly skipsOpen = this.host.skipsOpen;
+  private readonly checksList = viewChild<ElementRef<HTMLElement>>('checksList');
+  /** The fade at the list's foot: only while it overflows and isn't scrolled to the end. */
+  protected readonly fadeOn = signal(false);
+  private readonly fadeWatch = afterRenderEffect(() => {
+    const el = this.checksList()?.nativeElement;
+    // Read on every change of the rows, the filter, the skipped rows and the scroll position.
+    this.feedRows();
+    this.skipsOpen();
+    const atEnd = this.checksAtEnd();
+    this.fadeOn.set(!!el && el.scrollHeight > el.clientHeight + 4 && !(atEnd && el.scrollTop > 0));
+  });
   protected readonly checksAtEnd = this.host.checksAtEnd;
   protected readonly setRailFolded: PoolsHost['setRailFolded'] = (v) => this.host.setRailFolded(v);
   protected readonly tingState: PoolsHost['tingState'] = () => this.host.tingState();
