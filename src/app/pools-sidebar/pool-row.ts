@@ -27,6 +27,8 @@ import { FeedRow, PoolsHost } from './pools-host';
     // A new Open call is ringed and pulses for two minutes.
     '[class.ring-1]': 'fresh()',
     '[class.ring-hold]': 'fresh()',
+    // Drawn inside the row: the scrolling list clips anything outside it (the top row's ring went under the tabs).
+    '[class.ring-inset]': 'fresh()',
     '[class.animate-pulse]': 'fresh()',
   },
 })
