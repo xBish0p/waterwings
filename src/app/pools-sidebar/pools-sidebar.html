@@ -13,7 +13,7 @@
     <span class="flex items-center gap-2 text-xs text-muted-foreground">
       <span class="whitespace-nowrap" title="Ting alerts (Telegram reader)">🔥 {{ tingState() }}</span>
       @if (ting.status().state !== 'unavailable') {
-        <button hlmBtn variant="outline" size="xs" type="button" (click)="toggleTing()">{{ ting.status().enabled ? 'Turn off' : 'Turn on' }}</button>
+        <button hlmBtn variant="outline" size="xs" type="button" (click)="toggleTing()" [title]="ting.status().enabled ? 'Stop the Telegram reader: no Ting alerts and no Smart LP alerts' : 'Start the Telegram reader (Ting alerts, and the Smart LP topic if it is on)'">{{ ting.status().enabled ? 'Turn off' : 'Turn on' }}</button>
       }
       <button hlmBtn variant="ghost" size="icon-xs" type="button" class="hidden min-[900px]:inline-flex" (click)="setRailFolded(true)" aria-label="Fold the Pools column" title="Fold the Pools column">«</button>
     </span>
@@ -26,7 +26,7 @@
     @if (ting.status().enabled) {
       <p class="flex items-center justify-between gap-2 px-4 text-xs text-muted-foreground">
         <span>🧠 Smart LP topic: {{ sl.enabled === false ? 'off' : sl.state === 'connected' ? 'watching' : sl.state === 'error' ? 'error' : 'starting' }}@if (sl.state === 'error' && sl.message) { <span class="text-close"> · {{ sl.message }}</span> }</span>
-        <button hlmBtn variant="ghost" size="xs" type="button" (click)="toggleSmartLp()">{{ sl.enabled === false ? 'Turn on' : 'Turn off' }}</button>
+        <button hlmBtn variant="ghost" size="xs" type="button" (click)="toggleSmartLp()" [title]="sl.enabled === false ? 'Read the Smart LP topic again' : 'Stop reading the Smart LP topic only: Ting alerts keep coming'">{{ sl.enabled === false ? 'Turn on' : 'Turn off' }}</button>
       </p>
     }
   }
@@ -81,7 +81,8 @@
   @if (feedRows().length || skippedRows().length) {
     <!-- About 20 rows, then the list scrolls inside the card; a fade shows there is more. -->
     <div class="relative">
-    <ul #checksList class="@container flex max-h-[64rem] flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-2" (scroll)="checksAtEnd.set(checksList.scrollTop + checksList.clientHeight >= checksList.scrollHeight - 4)">
+    <!-- About 18 rows tall (it scrolls past that), so the page scrolls freely around it. -->
+    <ul #checksList class="@container flex max-h-[40.5rem] flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-2" (scroll)="checksAtEnd.set(checksList.scrollTop + checksList.clientHeight >= checksList.scrollHeight - 4)">
       @for (r of skipsOpen() ? feedRows().concat(skippedRows()) : feedRows(); track r.latest.id) {
         <li app-pool-row [row]="r"></li>
       }
