@@ -135,33 +135,39 @@ describe('expired alerts', () => {
 
 describe('alert sources per token', () => {
   const H = 3_600_000;
-  const now = 10 * H;
-  it('counts each source, alerts folded into a check first, and marks two different recent ones', () => {
+  const now = 30 * H;
+  it('counts every alert in the timeline, folded or not, plus your checks (BAWSAQ: 3 Ting, 3 LP Army, 1 Smart LP)', () => {
+    const e = (kind: 'alert' | 'check', h: number, source: 'ting' | 'call' | 'smartlp' | 'you') => ({ kind, t: now - h * H, source });
     const t = sourceTally(
       [
-        { t: now - H, origin: 'ting', alerts: [{ source: 'ting', t: now - H }, { source: 'call', t: now - 0.5 * H }] },
-        { t: now - 2 * H, origin: 'smartlp', alerts: [] },
-        { t: now - 3 * H, origin: 'ting', alerts: [{ source: 'ting', t: now - 3 * H }] },
-        { t: now - 4 * H, origin: 'you', alerts: [] },
+        e('check', 19, 'ting'), e('alert', 19, 'ting'), e('alert', 19, 'call'),
+        e('check', 21, 'ting'), e('alert', 21, 'ting'), e('alert', 21, 'call'),
+        e('alert', 23, 'smartlp'),
+        e('check', 25, 'ting'), e('alert', 25, 'ting'), e('alert', 25, 'call'),
+        e('check', 26, 'you'),
       ],
       now,
       6 * H,
     );
     expect(t.counts).toEqual([
-      { source: 'ting', n: 2 },
-      { source: 'call', n: 1 },
+      { source: 'ting', n: 3 },
+      { source: 'call', n: 3 },
       { source: 'smartlp', n: 1 },
       { source: 'you', n: 1 },
     ]);
-    expect(t.recent).toBe(3);
-    expect(t.items[0].source).toBe('call');
+    // All older than 6 h: no green outline.
+    expect(t.recent).toBe(0);
   });
 
-  it("doesn't let an old alert confirm a new one, and three Tings are still one source", () => {
-    const old = sourceTally([{ t: now - 8 * H, origin: 'ting', alerts: [] }, { t: now, origin: 'smartlp', alerts: [] }], now, 6 * H);
-    expect(old.recent).toBe(1);
-    const tings = sourceTally([0, 1, 2].map((i) => ({ t: now - i * H, origin: 'ting' as const, alerts: [] })), now, 6 * H);
-    expect(tings.recent).toBe(1);
-    expect(tings.counts).toEqual([{ source: 'ting', n: 3 }]);
+  it('counts an alert-started check whose alert is gone, and marks two different recent sources', () => {
+    const t = sourceTally([{ kind: 'check', t: now - H, source: 'ting' }, { kind: 'alert', t: now - 2 * H, source: 'smartlp' }], now, 6 * H);
+    expect(t.counts).toEqual([{ source: 'ting', n: 1 }, { source: 'smartlp', n: 1 }]);
+    expect(t.recent).toBe(2);
+  });
+
+  it('three Ting alerts are still one source', () => {
+    const t = sourceTally([0, 1, 2].map((i) => ({ kind: 'alert' as const, t: now - i * H, source: 'ting' as const })), now, 6 * H);
+    expect(t.recent).toBe(1);
+    expect(t.counts).toEqual([{ source: 'ting', n: 3 }]);
   });
 });

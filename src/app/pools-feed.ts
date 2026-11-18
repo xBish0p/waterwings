@@ -204,13 +204,21 @@ export interface SourceTally {
 
 const SOURCE_ORDER: CheckOrigin[] = ['ting', 'call', 'smartlp', 'you'];
 
+/** A check started by an alert counts through that alert; on its own only if no such alert is this close. */
+const SAME_ALERT_MS = 10 * 60_000;
+
 /**
- * Which sources flagged a token, from its checks: the alerts folded into each check, or, for a check
- * with none folded, what started it (an alert source, or you). Only sources inside `windowMs` count
- * towards `recent`, so yesterday's Ting alert doesn't confirm today's Smart LP one.
+ * Which sources flagged a token, from its whole timeline (the list under the row): every alert by its
+ * source, folded into a check or not, plus your own checks, plus an alert-started check whose alert
+ * isn't in the timeline any more. Only sources inside `windowMs` count towards `recent`, so yesterday's
+ * Ting alert doesn't confirm today's Smart LP one.
  */
-export function sourceTally(checks: { t: number; origin: CheckOrigin; alerts: { source: AlertSource; t: number }[] }[], now: number, windowMs: number): SourceTally {
-  const items = checks.flatMap((c) => (c.alerts.length ? c.alerts.map((a) => ({ source: a.source as CheckOrigin, t: a.t })) : [{ source: c.origin, t: c.t }])).sort((a, b) => b.t - a.t);
+export function sourceTally(entries: { kind: 'alert' | 'check'; t: number; source: CheckOrigin }[], now: number, windowMs: number): SourceTally {
+  const alerts = entries.filter((e) => e.kind === 'alert');
+  const items = entries
+    .filter((e) => e.kind === 'alert' || e.source === 'you' || !alerts.some((a) => a.source === e.source && Math.abs(a.t - e.t) <= SAME_ALERT_MS))
+    .map((e) => ({ source: e.source, t: e.t }))
+    .sort((x, y) => y.t - x.t);
   const counts = SOURCE_ORDER.map((source) => ({ source, n: items.filter((i) => i.source === source).length })).filter((c) => c.n > 0);
   const recent = new Set(items.filter((i) => i.source !== 'you' && now - i.t <= windowMs).map((i) => i.source)).size;
   return { counts, recent, items };

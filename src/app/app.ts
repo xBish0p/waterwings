@@ -1958,7 +1958,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       openP: g.open?.r.latest,
       skip: g.all.every((x) => x.keep.skip),
       // Which sources flagged this token (Ting, LP Army, Smart LP, you), and how many different ones lately.
-      sources: sourceTally(g.all.map((x) => ({ t: x.r.latest.t, origin: this.originOf(x.r.latest), alerts: this.foldedOf(x.r.latest.id).map((a) => ({ source: a.source, t: a.t })) })), this.clock(), hours * 3_600_000),
+      sources: sourceTally(this.timelineSources(g.row.r.latest), this.clock(), hours * 3_600_000),
     }))
       // Latest alert or check: an alert that shares a recent check still brings its token to the top.
       .map((g) => ({ ...g, lastAt: Math.max(g.latest.t, g.sources.items[0]?.t ?? 0) }))
@@ -2039,6 +2039,11 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   readonly skipsOpen = signal(false);
   readonly sourceIcon: Record<string, string> = { ting: '🔥', call: '📣', smartlp: '🧠', you: '↻' };
   readonly sourceName: Record<string, string> = { ting: 'Ting volume alert', call: 'LP Army call', smartlp: 'Smart LP alert', you: 'your own check' };
+  /** A token's timeline (the list under its row) as sources: each alert's, and what started each check. */
+  private timelineSources(p: Prediction): { kind: 'alert' | 'check'; t: number; source: CheckOrigin }[] {
+    const byId = new Map(this.journal.checkRows().map((c) => [c.id, c] as const));
+    return this.timelineOf(p).map((i) => (i.kind === 'alert' ? { kind: 'alert' as const, t: i.t, source: i.alert.source } : { kind: 'check' as const, t: i.t, source: byId.has(i.check.id) ? this.originOf(byId.get(i.check.id)!) : 'you' }));
+  }
   /** What started a check: Ting (an LP Army call when it carried one), Smart LP, or you. */
   private originOf(p: Prediction): CheckOrigin {
     const plan = p.plan as { source?: string; ting?: { call?: unknown } } | undefined;
