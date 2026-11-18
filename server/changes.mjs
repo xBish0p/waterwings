@@ -33,7 +33,7 @@ const noteFile = (repo, branch) => join(repo, '.review', `${branch.replaceAll('/
 async function notes(repo) {
   const dir = join(repo, '.review');
   const out = new Map();
-  let files = [];
+  let files;
   try {
     files = await readdir(dir);
   } catch {
@@ -121,7 +121,7 @@ export async function mergeChange(repo, branch) {
     await git(repo, ['merge', '--no-ff', '--no-edit', `refs/heads/${branch}`]);
   } catch (e) {
     await git(repo, ['merge', '--abort']).catch(() => undefined);
-    throw new Error(`Couldn't combine it with master (nothing was changed): ${String(e?.message ?? e).slice(0, 200)}`);
+    throw new Error(`Couldn't combine it with master (nothing was changed): ${String(e?.message ?? e).slice(0, 200)}`, { cause: e });
   }
   return { merged: branch, head: (await git(repo, ['rev-parse', '--short', 'HEAD'])).trim() };
 }

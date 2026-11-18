@@ -367,7 +367,7 @@ export class JournalService {
       const tf = to - from <= 6 * 3600 ? '5m' : '30m';
       // Keep each group's span inside the candle size's limit (6h for 5m, 48h for 30m).
       const limit = tf === '5m' ? 6 * 3600 : 47 * 3600;
-      let key = `${d.p.pool}|${tf}|0`;
+      let key: string;
       for (let n = 0; ; n++) {
         key = `${d.p.pool}|${tf}|${n}`;
         const g = groups.get(key);

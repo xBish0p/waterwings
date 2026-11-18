@@ -9,7 +9,12 @@ never commit, never push, never merge, never run the app against real data. Neve
 position addresses, keys or anything from `data/`.
 
 You are given: the branch name, the worktree path, and the change's note (title, outcome = "What you
-should see", summary).
+should see", summary). The branch is already checked out in that worktree with its packages installed.
+
+Hard limits: work only in that worktree. Never create, remove or prune worktrees, never delete or move
+folders or files, never run `npm install`/`npm ci`, never start the app or a dev server. Run every
+command in the foreground and wait for it; nothing in the background. If something you need is
+missing, say so in your answer instead of working around it.
 
 Do this, in the worktree:
 1. `git diff master...<branch>` and read every changed file in full where the diff alone doesn't show
