@@ -25,13 +25,14 @@ import {
 } from './learn';
 import { getJson } from './http';
 import { holdingId } from './cards';
+import { LABEL_H, SHORT_H, TrainedModels, trainAll } from './learn-train';
 
 const API = '/api/journal';
 /** A gap this long between sightings starts a new episode for a position. */
 const EPISODE_GAP_MS = 2 * 3_600_000;
 /** Training labels: the 4h model (recovery) and the 15m model (volume plays). */
-const LABEL_H = 240;
-const SHORT_H = 15;
+/** Models are trained again at most this often (new outcomes arrive every few minutes). */
+export const RETRAIN_MS = 30 * 60_000;
 /** Candle fetches per check for outcome scoring (one fetch covers many outcomes of a pool). */
 /** Outcomes that couldn't be scored are asked for again after this long, doubling up to the max. */
 const SCORE_RETRY_MS = 10 * 60_000;
@@ -247,7 +248,7 @@ export class JournalService {
           this.outcomes.set(data.outcomes);
           this.state.set(data.model ?? {});
           // Backfill: train the entry model from checks scored before it existed.
-          if ((data.model?.entryExamples === undefined || data.model?.entryHoldN === undefined) && entryExamples(data.predictions, data.outcomes).length) await this.retrain(Date.now());
+          if ((data.model?.entryExamples === undefined || data.model?.entryHoldN === undefined) && entryExamples(data.predictions, data.outcomes).length) await this.retrain(Date.now(), true);
           return;
         } catch {
           // Try the next store.
@@ -428,32 +429,48 @@ export class JournalService {
     }
   }
 
-  private async retrain(now: number): Promise<void> {
+  /**
+   * Trains every learned model again (learn-train.ts), in a background worker so the page doesn't
+   * freeze (it took about 7.5 s on the main thread). At most every RETRAIN_MS: a few new outcomes
+   * barely move the models. `force` (the first load, Reset learning) skips the wait.
+   */
+  private async retrain(now: number, force = false): Promise<void> {
     const s = this.state();
-    const ex = examples(this.predictions(), this.outcomes(), LABEL_H, s.since ?? 0);
-    const ex15 = examples(this.predictions(), this.outcomes(), SHORT_H, s.since ?? 0);
-    const exEntry = entryExamples(this.predictions(), this.outcomes(), s.since ?? 0);
-    const exQuick = entryExamplesAt(this.predictions(), this.outcomes(), 15, s.since ?? 0);
-    const exHold = entryExamplesAt(this.predictions(), this.outcomes(), 240, s.since ?? 0);
-    const next: ModelState = {
-      ...s,
-      model: train(ex),
-      examples: ex.length,
-      model15: train(ex15),
-      examples15: ex15.length,
-      entry: train(exEntry),
-      entryExamples: exEntry.length,
-      entryQuick: train(exQuick),
-      entryQuickN: exQuick.length,
-      entryQuickBeats: beatsHand(exQuick).beats,
-      entryHold: train(exHold),
-      entryHoldN: exHold.length,
-      entryHoldBeats: beatsHand(exHold).beats,
-      trainedAt: now,
-    };
-    this.state.set(next);
-    await this.store?.saveModel(next).catch(() => undefined);
+    if (this.training || (!force && s.trainedAt && now - s.trainedAt < RETRAIN_MS)) return;
+    this.training = true;
+    try {
+      const models = await this.trainOffThread(this.predictions(), this.outcomes(), s.since ?? 0, now);
+      // Reset learning while it trained: drop the result.
+      if ((this.state().since ?? 0) !== (s.since ?? 0)) return;
+      const next: ModelState = { ...this.state(), ...models };
+      this.state.set(next);
+      await this.store?.saveModel(next).catch(() => undefined);
+    } finally {
+      this.training = false;
+    }
   }
+
+  private training = false;
+
+  /** trainAll in a worker; on the main thread only where workers aren't available (tests, old browsers). */
+  private trainOffThread(predictions: Prediction[], outcomes: Outcome[], since: number, now: number): Promise<TrainedModels> {
+    if (typeof Worker === 'undefined' || this.noWorker) return Promise.resolve(trainAll(predictions, outcomes, since, now));
+    return new Promise((ok) => {
+      const w = new Worker(new URL('./learn.worker', import.meta.url), { type: 'module' });
+      const done = (m: TrainedModels | undefined) => {
+        w.terminate();
+        ok(m ?? trainAll(predictions, outcomes, since, now));
+      };
+      w.onmessage = ({ data }) => done(data?.ok ? data.models : undefined);
+      w.onerror = () => {
+        this.noWorker = true;
+        done(undefined);
+      };
+      w.postMessage({ predictions, outcomes, since, now });
+    });
+  }
+  /** Set when the worker can't start: train on the main thread from then on. */
+  noWorker = false;
 
   /** Forgets the learned weights and learns again from predictions made from now on. */
   async resetLearning(now: number): Promise<void> {
