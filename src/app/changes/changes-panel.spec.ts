@@ -44,12 +44,12 @@ describe('changes waiting', () => {
     expect(el.textContent).toContain('Merge into master on this machine?');
   });
 
-  it("won't offer Merge on a branch master has moved past", () => {
+  it("won't offer Merge on a change that clashes with one merged since", () => {
     const { f, el } = make([change({ canMerge: false, behind: 3 })]);
     (el.querySelector('button[aria-expanded]') as HTMLButtonElement).click();
     f.detectChanges();
     const merge = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Merge') as HTMLButtonElement;
     expect(merge.disabled).toBeTrue();
-    expect(el.textContent).toContain('master has moved on');
+    expect(el.textContent).toContain('clashes with a change merged since');
   });
 });

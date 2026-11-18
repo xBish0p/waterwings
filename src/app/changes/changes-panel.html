@@ -33,7 +33,7 @@
           </div>
         }
         <p class="text-xs text-muted-foreground">Files: {{ c.files.join(', ') }}</p>
-        @if (!c.canMerge) { <p class="text-xs text-watch">master has moved on since this was made ({{ c.behind }} commit{{ c.behind === 1 ? '' : 's' }}): ask Claude to bring it up to date before merging.</p> }
+        @if (!c.canMerge) { <p class="text-xs text-watch">This clashes with a change merged since: ask Claude to bring it up to date before merging.</p> } @else if (c.behind) { <p class="text-xs text-muted-foreground">Another change went in first; this one still combines with it cleanly.</p> }
         <div class="flex flex-wrap gap-2">
           <button hlmBtn variant="outline" size="sm" type="button" (click)="showDiff(c)">{{ diff()?.branch === c.branch ? 'Hide diff' : 'View diff' }}</button>
           @if (confirm()?.branch === c.branch) {

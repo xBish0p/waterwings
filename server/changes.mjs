@@ -17,6 +17,16 @@ export function git(repo, args) {
   );
 }
 
+/**
+ * Whether a branch combines with master without a conflict, worked out without touching the folder
+ * (git merge-tree on the common base prints conflict markers where both sides changed the same lines).
+ */
+export async function mergesCleanly(repo, branch) {
+  const base = (await git(repo, ['merge-base', 'master', `refs/heads/${branch}`])).trim();
+  const out = await git(repo, ['merge-tree', base, 'master', `refs/heads/${branch}`]);
+  return !/^\+?<<<<<<< /m.test(out);
+}
+
 /** A note's file name for a branch ("review/abc" → "review__abc.json"). */
 const noteFile = (repo, branch) => join(repo, '.review', `${branch.replaceAll('/', '__')}.json`);
 
@@ -61,7 +71,8 @@ export async function listChanges(repo) {
       shots: Array.isArray(n.screenshots) ? n.screenshots.length : 0,
       commits: ahead,
       behind,
-      canMerge: behind === 0,
+      // Behind master (another change went in first): still mergeable when the two don't clash.
+      canMerge: behind === 0 || (await mergesCleanly(repo, name)),
       stat,
       files,
       at: Number(at) * 1000,
@@ -98,8 +109,18 @@ export async function mergeChange(repo, branch) {
   const dirty = (await git(repo, ['status', '--porcelain', '--untracked-files=no'])).trim();
   if (dirty) throw new Error('There are uncommitted changes in the app folder; nothing was merged.');
   const behind = Number((await git(repo, ['rev-list', '--count', `refs/heads/${branch}..master`])).trim());
-  if (behind) throw new Error(`master has ${behind} commit(s) this branch doesn't have; it needs bringing up to date first (ask Claude).`);
-  await git(repo, ['merge', '--ff-only', `refs/heads/${branch}`]);
+  if (!behind) {
+    await git(repo, ['merge', '--ff-only', `refs/heads/${branch}`]);
+    return { merged: branch, head: (await git(repo, ['rev-parse', '--short', 'HEAD'])).trim() };
+  }
+  // Another change went in first: combine the two with a merge commit, unless they clash.
+  if (!(await mergesCleanly(repo, branch))) throw new Error('This change clashes with one merged since; it needs bringing up to date first (ask Claude).');
+  try {
+    await git(repo, ['merge', '--no-ff', '--no-edit', `refs/heads/${branch}`]);
+  } catch (e) {
+    await git(repo, ['merge', '--abort']).catch(() => undefined);
+    throw new Error(`Couldn't combine it with master (nothing was changed): ${String(e?.message ?? e).slice(0, 200)}`);
+  }
   return { merged: branch, head: (await git(repo, ['rev-parse', '--short', 'HEAD'])).trim() };
 }
 

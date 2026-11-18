@@ -58,11 +58,13 @@ test('merges by fast-forward only, and refuses when master moved or the folder i
     await git(dir, ['checkout', '-q', '--', 'a.txt']);
     assert.equal((await mergeChange(dir, 'review/ok')).merged, 'review/ok');
     assert.equal(await readFile(join(dir, 'ok.txt'), 'utf8'), 'ok\n');
-    // master moved past review/old's base: not a fast-forward any more.
+    // master moved past review/old's base, but they touch different files: combined with a merge commit.
     const old = (await listChanges(dir)).find((c) => c.branch === 'review/old');
-    assert.equal(old.canMerge, false);
-    await assert.rejects(() => mergeChange(dir, 'review/old'), /needs bringing up to date/);
-    assert.equal((await listChanges(dir)).some((c) => c.branch === 'review/ok'), false);
+    assert.equal(old.canMerge, true);
+    assert.equal((await mergeChange(dir, 'review/old')).merged, 'review/old');
+    assert.equal(await readFile(join(dir, 'old.txt'), 'utf8'), 'old\n');
+    assert.equal(await readFile(join(dir, 'ok.txt'), 'utf8'), 'ok\n');
+    assert.equal((await listChanges(dir)).length, 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -91,4 +93,20 @@ test('only the app on this machine may merge or discard', () => {
   assert.equal(fromApp({ headers: { 'x-waterwings': '1' } }), true);
   assert.equal(fromApp({ headers: { origin: 'https://evil.example', 'x-waterwings': '1' } }), false);
   assert.equal(fromApp({ headers: { origin: 'http://localhost:4200' } }), false);
+});
+
+test('refuses, and changes nothing, when a change clashes with one merged before it', async () => {
+  const dir = await repo();
+  try {
+    await branch(dir, 'review/a', 'a.txt', 'from a\n');
+    await branch(dir, 'review/b', 'a.txt', 'from b\n');
+    await mergeChange(dir, 'review/a');
+    const b = (await listChanges(dir)).find((c) => c.branch === 'review/b');
+    assert.equal(b.canMerge, false);
+    await assert.rejects(() => mergeChange(dir, 'review/b'), /clashes/);
+    assert.equal(await readFile(join(dir, 'a.txt'), 'utf8'), 'from a\n');
+    assert.equal((await git(dir, ['status', '--porcelain'])).trim(), '');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
