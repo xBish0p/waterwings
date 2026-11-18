@@ -778,6 +778,8 @@
           }
         </div>
         @if (addOpen()) {
+          <!-- Escape from any field inside closes the form (the key event bubbles up from the inputs). -->
+          <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
           <div class="flex flex-col gap-2 px-4" (keydown.escape)="closeAdd()">
             <label hlmLabel for="paste">Paste one or more addresses, separated by spaces, commas or new lines</label>
             <textarea hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="paste" rows="3" class="h-auto font-mono" [(ngModel)]="pasteText" placeholder="7xKX…"></textarea>
@@ -987,6 +989,8 @@
           }
         </div>
         @if (watchAddOpen()) {
+          <!-- Escape from any field inside closes the form (the key event bubbles up from the inputs). -->
+          <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
           <div class="flex flex-col gap-2 px-4" (keydown.escape)="watchAddOpen.set(false)">
             <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="watch-addr" type="text" class="font-mono" [(ngModel)]="watchAddress" placeholder="Wallet address" aria-label="Wallet address" />
             <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="watch-name" type="text" [(ngModel)]="watchName" placeholder="Name or tag (KOL, MM...)" (keydown.enter)="addWatched()" aria-label="Name or tag" />

@@ -14,12 +14,15 @@
   </div>
   <!-- The Telegram reader and its Smart LP topic: one line each, the same switch on the right. -->
   <div class="flex flex-col gap-1.5 px-4 text-xs text-muted-foreground">
-    <label class="flex items-center justify-between gap-2" [title]="ting.status().enabled ? 'On: Ting volume alerts are read from Telegram. Off stops the whole reader (Ting and Smart LP).' : 'Off. On starts the Telegram reader: Ting alerts, and the Smart LP topic if its switch is on.'">
-      <span class="min-w-0 truncate">🔥 Ting alerts · {{ tingState() }}</span>
-      @if (ting.status().state !== 'unavailable') {
+    <!-- A label when the switch is there (clicking the text toggles, as on the Smart LP line); a plain line when the reader is unavailable. -->
+    @if (ting.status().state !== 'unavailable') {
+      <label class="flex items-center justify-between gap-2" [title]="ting.status().enabled ? 'On: Ting volume alerts are read from Telegram. Off stops the whole reader (Ting and Smart LP).' : 'Off. On starts the Telegram reader: Ting alerts, and the Smart LP topic if its switch is on.'">
+        <span class="min-w-0 truncate">🔥 Ting alerts · {{ tingState() }}</span>
         <hlm-switch size="sm" [checked]="ting.status().enabled" (checkedChange)="toggleTing()" aria-label="Ting alerts (Telegram reader)" />
-      }
-    </label>
+      </label>
+    } @else {
+      <span class="flex items-center gap-2">🔥 Ting alerts · {{ tingState() }}</span>
+    }
     @if (ting.status().smartLp; as sl) {
       <label class="flex items-center justify-between gap-2" [title]="!ting.status().enabled ? 'Needs Ting alerts on: the Smart LP topic is read by the same Telegram reader.' : sl.enabled === false ? 'Off: the Smart LP topic is not read. Ting alerts keep coming.' : 'On: Smart LP alerts are read. Off stops this topic only; Ting alerts keep coming.'">
         <span class="min-w-0 truncate">🧠 Smart LP topic · {{ !ting.status().enabled ? 'needs Ting on' : sl.enabled === false ? 'off' : sl.state === 'connected' ? 'watching' : sl.state === 'error' ? 'error' : 'starting' }}@if (ting.status().enabled && sl.state === 'error' && sl.message) { <span class="text-close"> · {{ sl.message }}</span> }</span>

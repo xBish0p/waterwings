@@ -27,13 +27,19 @@ export async function mergesCleanly(repo, branch) {
   return !/^\+?<<<<<<< /m.test(out);
 }
 
+/** A review from a note: only one with a known verdict counts (anything else shows as not reviewed). */
+export function reviewOf(r) {
+  if (!r || typeof r !== 'object' || Array.isArray(r) || (r.verdict !== 'pass' && r.verdict !== 'fix first')) return undefined;
+  return r;
+}
+
 /** A note's file name for a branch ("review/abc" → "review__abc.json"). */
 const noteFile = (repo, branch) => join(repo, '.review', `${branch.replaceAll('/', '__')}.json`);
 
 async function notes(repo) {
   const dir = join(repo, '.review');
   const out = new Map();
-  let files = [];
+  let files;
   try {
     files = await readdir(dir);
   } catch {
@@ -68,6 +74,7 @@ export async function listChanges(repo) {
       title: String(n.title ?? name),
       summary: String(n.summary ?? ''),
       outcome: String(n.outcome ?? ''),
+      review: reviewOf(n.review),
       tests: n.tests ?? undefined,
       shots: Array.isArray(n.screenshots) ? n.screenshots.length : 0,
       commits: ahead,
@@ -120,7 +127,7 @@ export async function mergeChange(repo, branch) {
     await git(repo, ['merge', '--no-ff', '--no-edit', `refs/heads/${branch}`]);
   } catch (e) {
     await git(repo, ['merge', '--abort']).catch(() => undefined);
-    throw new Error(`Couldn't combine it with master (nothing was changed): ${String(e?.message ?? e).slice(0, 200)}`);
+    throw new Error(`Couldn't combine it with master (nothing was changed): ${String(e?.message ?? e).slice(0, 200)}`, { cause: e });
   }
   return { merged: branch, head: (await git(repo, ['rev-parse', '--short', 'HEAD'])).trim() };
 }

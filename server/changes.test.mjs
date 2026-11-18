@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { diffOf, discardChange, fromApp, git, listChanges, mergeChange, shotOf } from './changes.mjs';
+import { diffOf, discardChange, fromApp, git, listChanges, mergeChange, reviewOf, shotOf } from './changes.mjs';
 
 async function repo() {
   const dir = await mkdtemp(join(tmpdir(), 'ww-changes-'));
@@ -106,6 +106,22 @@ test('refuses, and changes nothing, when a change clashes with one merged before
     await assert.rejects(() => mergeChange(dir, 'review/b'), /clashes/);
     assert.equal(await readFile(join(dir, 'a.txt'), 'utf8'), 'from a\n');
     assert.equal((await git(dir, ['status', '--porcelain'])).trim(), '');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("passes a note's review through only when it has a known verdict", async () => {
+  assert.equal(reviewOf(undefined), undefined);
+  assert.equal(reviewOf([]), undefined);
+  assert.equal(reviewOf({}), undefined);
+  assert.equal(reviewOf({ verdict: 'maybe' }), undefined);
+  assert.deepEqual(reviewOf({ verdict: 'pass', bugs: [] }), { verdict: 'pass', bugs: [] });
+  const dir = await repo();
+  try {
+    await branch(dir, 'review/r', 'r.txt', 'r\n');
+    await note(dir, { branch: 'review/r', title: 'R', review: { verdict: 'fix first', bugs: [{ where: 'a.ts:1', what: 'x' }] } });
+    assert.equal((await listChanges(dir))[0].review.verdict, 'fix first');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -7,6 +7,15 @@ export interface Change {
   summary: string;
   /** What you should see once it's merged (the desired outcome). */
   outcome?: string;
+  /** The code review before it reached the panel (.claude/agents/change-reviewer.md). */
+  review?: {
+    verdict: 'pass' | 'fix first';
+    acceptance?: 'met' | 'partly' | 'not met';
+    acceptanceNote?: string;
+    bugs?: { where: string; what: string; severity?: string }[];
+    health?: { lintErrors?: number; newWarnings?: number; notes?: string[] };
+    fixed?: string[];
+  };
   tests?: { app?: number; server?: number; failed?: number; at?: number };
   shots: number;
   commits: number;

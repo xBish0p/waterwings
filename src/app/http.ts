@@ -12,8 +12,8 @@ export async function getJson<T>(url: string, headers: Record<string, string> = 
     res = await fetch(url, { headers: { accept: 'application/json', ...headers }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   } catch (e) {
     recordCall(url, 'failed');
-    if ((e as Error)?.name === 'TimeoutError') throw new Error(`Could not reach ${host} (timed out).`);
-    throw new Error(`Could not reach ${host} (network or CORS).`);
+    if ((e as Error)?.name === 'TimeoutError') throw new Error(`Could not reach ${host} (timed out).`, { cause: e });
+    throw new Error(`Could not reach ${host} (network or CORS).`, { cause: e });
   }
   recordCall(url, res.status === 429 ? 'limited' : res.ok ? 'sent' : 'failed');
   if (!res.ok) throw new Error(`${host} answered ${res.status}.`);
@@ -89,7 +89,7 @@ export async function postJson<T>(url: string, body: unknown, retryDelaysMs?: nu
       });
     } catch (e) {
       record('failed');
-      throw new Error(`Could not reach ${host} (${(e as Error)?.name === 'TimeoutError' ? 'timed out' : 'network or CORS'}).`);
+      throw new Error(`Could not reach ${host} (${(e as Error)?.name === 'TimeoutError' ? 'timed out' : 'network or CORS'}).`, { cause: e });
     }
     record(res.status === 429 ? 'limited' : res.ok ? 'sent' : 'failed');
     if (!res.ok) throw new Error(`${host} answered ${res.status}.`);
