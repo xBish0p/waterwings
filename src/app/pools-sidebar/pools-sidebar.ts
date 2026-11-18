@@ -1,3 +1,4 @@
+import { HlmSwitchImports } from '@spartan-ng/helm/switch';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
@@ -15,7 +16,7 @@ import { PoolsHost } from './pools-host';
   selector: 'app-pools-sidebar',
   templateUrl: './pools-sidebar.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PoolRow, HlmButton, HlmCardImports, HlmSpinnerImports],
+  imports: [HlmSwitchImports, PoolRow, HlmButton, HlmCardImports, HlmSpinnerImports],
   // Its rail and card are the aside's own children (the aside sets the column width).
   host: { class: 'contents' },
 })
