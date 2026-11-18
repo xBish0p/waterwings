@@ -55,3 +55,6 @@ Thumbs.db
 
 # Review notes for Changes waiting (server/changes.mjs): local only
 /.review/
+
+# Screenshots for reviews (made-up data from the test copy): local only
+/screenshots/
