@@ -1,6 +1,7 @@
+import { PerfService } from './perf';
 import { meteoraOhlcv } from './candles.service';
 import { geckoJson } from './gecko';
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { Assessment } from './models';
 import {
   CandleLite,
@@ -170,6 +171,7 @@ export interface CheckRecordInput {
  */
 @Injectable({ providedIn: 'root' })
 export class JournalService {
+  private readonly perf = inject(PerfService);
   private store?: Store;
   /** When each unscored (prediction, horizon) may be asked for again, and the last wait. */
   private readonly scoreRetry = new Map<string, { at: number; wait: number }>();
@@ -223,7 +225,7 @@ export class JournalService {
   readonly checks = computed(() => checkRecord(this.predictions(), this.outcomes()));
   readonly checkCount = computed(() => this.predictions().filter((p) => p.kind === 'check').length);
   /** Pool checks, newest first. */
-  readonly checkRows = computed(() => this.predictions().filter((p) => p.kind === 'check').sort((a, b) => b.t - a.t));
+  readonly checkRows = computed(() => this.perf.measure('journal checks', () => this.predictions().filter((p) => p.kind === 'check').sort((a, b) => b.t - a.t)));
 
   private loaded?: Promise<void>;
   /** One recording / scoring pass at a time, so overlapping checks can't write the same row twice. */

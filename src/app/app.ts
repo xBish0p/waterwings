@@ -74,6 +74,7 @@ import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { KnownLpsLine } from './known-lps/known-lps-line';
 import { rankPools } from './pool-pick';
+import { PerfService } from './perf';
 import { PnlRead, guardPnl } from './pnl-guard';
 import type { PoolPickLog } from './poolcheck';
 import { KnownLpsService } from './known-lps/known-lps.service';
@@ -154,6 +155,8 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   private readonly candles = inject(CandlesService);
   private readonly solana = inject(SolanaService);
   private readonly knownLps = inject(KnownLpsService);
+  /** The freeze recorder (perf.ts): started with the app. */
+  private readonly perf = inject(PerfService);
   protected readonly changes = inject(ChangesService);
   private readonly lpFlow = inject(LpFlowService);
   protected readonly journal = inject(JournalService);
@@ -1905,7 +1908,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       return { id: al.id, t: al.t, source: al.source === 'smartlp' ? ('smartlp' as const) : tingName(al.text).call ? ('call' as const) : ('ting' as const), name: tn.name, raw: al };
     });
   });
-  private readonly feed = computed(() =>
+  private readonly feed = computed(() => this.perf.measure('alert folding', () =>
     foldAlerts(
       this.recentChecks().map((r) => ({ id: r.latest.id, t: r.latest.t, pool: r.latest.pool, mint: r.latest.mint })),
       this.feedAlerts(),
@@ -1913,7 +1916,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       this.tingPending(),
       this.bgQueued(),
       this.settings.thresholds().alertMaxAgeMin > 0 ? this.clock() - this.settings.thresholds().alertMaxAgeMin * 60_000 : undefined,
-    ),
+    )),
   );
   /** Alerts folded into each check row (they started it, or reused its result). */
   readonly foldedOf = (checkId: string) => this.feed().byCheck.get(checkId) ?? [];
@@ -1928,7 +1931,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     { id: 'mine', label: 'Mine' },
   ];
   /** Rows for the filter, plus (under All) the plain skips taken out of the list, for the "N skipped" row. */
-  private readonly feedSplit = computed(() => {
+  private readonly feedSplit = computed(() => this.perf.measure('pools list', () => {
     const f = this.feedFilter();
     const held = this.heldList();
     const heldPools = new Set(held.map((h) => h.pool));
@@ -1965,7 +1968,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       .sort((a, b) => b.lastAt - a.lastAt);
     if (f !== 'all') return { rows: groups, skipped: [] as typeof groups };
     return { rows: groups.filter((g) => !g.skip), skipped: groups.filter((g) => g.skip) };
-  });
+  }));
   readonly feedRows = computed(() => this.feedSplit().rows);
   readonly skippedRows = computed(() => this.feedSplit().skipped);
 
@@ -2637,7 +2640,11 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     return holdingId(a.holding);
   }
 
-  async analyze(): Promise<void> {
+  /** Refresh of every position (timed by the freeze recorder). */
+  analyze(): Promise<void> {
+    return this.perf.measureAsync('refresh (async)', () => this.analyzeInner());
+  }
+  private async analyzeInner(): Promise<void> {
     const wallets = this.settings.wallets();
     if (!wallets.length || this.loading()) return;
     this.loading.set(true);
@@ -2814,6 +2821,9 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
 
   /** Re-applies criteria to the last fetched data, e.g. after a threshold change. */
   private reassess(now = Date.now()): void {
+    this.perf.measure('cards re-assess', () => this.reassessInner(now));
+  }
+  private reassessInner(now: number): void {
     if (!this.raw) return;
     const { holdings, pools, risks, paces, longs } = this.raw;
     const since = this.settings.outOfRangeSince();
@@ -3260,7 +3270,10 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
    * Refreshes volume for each open position (one pool at a time, cached for 10s), updates the live
    * call and raises alerts when it changes. Uses only candle data; the full check keeps its own pace.
    */
-  private async liveTick(): Promise<void> {
+  private liveTick(): Promise<void> {
+    return this.perf.measureAsync('live volume pass (async)', () => this.liveTickInner());
+  }
+  private async liveTickInner(): Promise<void> {
     if (this.liveBusy || !this.assessments().length) return;
     this.liveBusy = true;
     try {

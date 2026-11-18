@@ -46,6 +46,8 @@ const FILES = {
   'lp-presence': join(DATA, 'lp-presence.jsonl'),
   // LP flow for held pools, each minute (counts and SOL only), to test whether LP exits lead dumps.
   'lp-flow': join(DATA, 'lp-flow.jsonl'),
+  // Freeze recorder (src/app/perf.ts): long tasks, slow clicks and slow steps, milliseconds only.
+  perf: join(DATA, 'perf.jsonl'),
 };
 const MODEL = join(DATA, 'model.json');
 // Solana Tracker credits used this billing period (no key, just counts).
