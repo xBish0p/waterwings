@@ -27,6 +27,12 @@ export async function mergesCleanly(repo, branch) {
   return !/^\+?<<<<<<< /m.test(out);
 }
 
+/** A review from a note: only one with a known verdict counts (anything else shows as not reviewed). */
+export function reviewOf(r) {
+  if (!r || typeof r !== 'object' || Array.isArray(r) || (r.verdict !== 'pass' && r.verdict !== 'fix first')) return undefined;
+  return r;
+}
+
 /** A note's file name for a branch ("review/abc" → "review__abc.json"). */
 const noteFile = (repo, branch) => join(repo, '.review', `${branch.replaceAll('/', '__')}.json`);
 
@@ -68,7 +74,7 @@ export async function listChanges(repo) {
       title: String(n.title ?? name),
       summary: String(n.summary ?? ''),
       outcome: String(n.outcome ?? ''),
-      review: n.review && typeof n.review === 'object' ? n.review : undefined,
+      review: reviewOf(n.review),
       tests: n.tests ?? undefined,
       shots: Array.isArray(n.screenshots) ? n.screenshots.length : 0,
       commits: ahead,

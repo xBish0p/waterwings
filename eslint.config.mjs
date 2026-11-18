@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint';
 import angular from 'angular-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**', 'libs/ui/**', '.angular/**', 'data/**', 'screenshots/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'libs/ui/**', '.angular/**', '.nx/**', 'coverage/**', 'tmp/**', 'out-tsc/**', 'data/**', 'screenshots/**', '.review/**'] },
   {
     files: ['src/**/*.ts'],
     extends: [js.configs.recommended, ...tseslint.configs.recommended, ...angular.configs.tsRecommended],
