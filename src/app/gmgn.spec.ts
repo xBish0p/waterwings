@@ -1,4 +1,4 @@
-import { GMGN_HELD, GMGN_OPEN, GMGN_REST, GmgnCancelled, GmgnClient, GmgnPlanLimited, GmgnRateLimited, mergeStats, parseInfo, parseSecurity, rankOf, taggedHolders } from './gmgn';
+import { GMGN_HELD, GMGN_OPEN, GMGN_REST, GmgnCancelled, GmgnClient, GmgnPlanLimited, GmgnRateLimited, mergeStats, parseInfo, parseSecurity, rankOf, taggedHolders, fieldNames } from './gmgn';
 
 // Shapes as documented in GMGN's gmgn-cli skill docs (token/info, token/security, market/rank).
 const INFO = {
@@ -195,5 +195,20 @@ describe('gmgn', () => {
     await expectAsync(a).toBeRejectedWithError(GmgnRateLimited);
     await expectAsync(b).toBeRejectedWithError(GmgnRateLimited);
     expect(calls).toBe(1);
+  });
+});
+
+describe('GMGN field names (temporary)', () => {
+  it('lists nested field names and holder tags, never values or addresses', () => {
+    const d = {
+      stat: { top_bundler_trader_percentage: 0.4, proxima_bundle_rate: 0.12 },
+      list: [{ address: '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU', tags: ['sniper', 'proxima_bundler', '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU'], amount: 5 }],
+    };
+    const r = fieldNames(d);
+    expect(r.fields).toContain('stat.proxima_bundle_rate');
+    expect(r.fields).toContain('list[].tags');
+    expect(r.tags).toEqual(['proxima_bundler', 'sniper']);
+    expect(JSON.stringify(r)).not.toContain('7xKX');
+    expect(JSON.stringify(r)).not.toContain('0.12');
   });
 });

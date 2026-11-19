@@ -240,10 +240,24 @@ export class GmgnClient {
       return hit.value;
     }
     const value = this.enqueue(path, query, opts);
+    // Temporary: which fields GMGN sends (names only), to spot new ones such as Proxima bundles.
+    value.then((d) => this.noteFields(path, d)).catch(() => undefined);
     this.cache.set(id, { at: this.now(), value });
     // Failures aren't kept: the next ask tries again (after any pause).
     value.catch(() => this.cache.delete(id));
     return value;
+  }
+
+  private readonly fieldsNoted = new Set<string>();
+  /**
+   * Temporary (to be removed once read): once per endpoint per session, the field names in GMGN's answer
+   * and the holder tags it uses go to data/gmgn-fields.jsonl, names only, no values or addresses.
+   */
+  private noteFields(path: string, d: unknown): void {
+    if (this.fieldsNoted.has(path) || typeof fetch === 'undefined') return;
+    this.fieldsNoted.add(path);
+    const { fields, tags } = fieldNames(d);
+    void fetch('/api/journal/gmgn-fields', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([{ id: `${path}:${Date.now()}`, t: Date.now(), path, fields, tags }]) }).catch(() => undefined);
   }
 
   /** Drops queued (not yet sent) calls with this tag. */
@@ -372,4 +386,35 @@ export class GmgnClient {
       errors,
     };
   }
+}
+
+const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+/**
+ * The field names in an answer (nested with dots, list items as []), and every string under a field
+ * whose name has "tag" in it (holder tags such as sniper or bundler). Values are never kept, and
+ * anything that looks like an address is dropped.
+ */
+export function fieldNames(d: unknown, max = 4): { fields: string[]; tags: string[] } {
+  const fields = new Set<string>();
+  const tags = new Set<string>();
+  const walk = (x: unknown, prefix: string, depth: number, tagged: boolean) => {
+    if (Array.isArray(x)) {
+      for (const item of x.slice(0, 50)) walk(item, prefix + '[]', depth, tagged);
+      return;
+    }
+    if (typeof x === 'string') {
+      if (tagged && !ADDRESS.test(x) && x.length <= 40) tags.add(x);
+      return;
+    }
+    if (!x || typeof x !== 'object' || depth >= max) return;
+    for (const [k, v] of Object.entries(x)) {
+      if (ADDRESS.test(k)) continue;
+      const name = prefix ? `${prefix}.${k}` : k;
+      fields.add(name);
+      walk(v, name, depth + 1, tagged || /tag/i.test(k));
+    }
+  };
+  walk(d, '', 0, false);
+  return { fields: [...fields].sort(), tags: [...tags].sort() };
 }
