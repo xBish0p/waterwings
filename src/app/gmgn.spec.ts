@@ -211,4 +211,22 @@ describe('GMGN field names (temporary)', () => {
     expect(JSON.stringify(r)).not.toContain('7xKX');
     expect(JSON.stringify(r)).not.toContain('0.12');
   });
+
+  it('never takes values under fields like *_percentage for tags', () => {
+    const r = fieldNames({ list: [{ amount_percentage: '0.0412', maker_token_tags: ['bundler'], stage: 'x' }] });
+    expect(r.tags).toEqual(['bundler']);
+  });
+
+  it('writes a line only when an answer brings new names, and only when the app asks for lines', async () => {
+    const answers = [{ list: [] }, { list: [] }, { list: [{ tags: ['sniper'] }] }];
+    let n = 0;
+    const fetchFn = (async () => ok(answers[n++])) as typeof fetch;
+    const c = new GmgnClient(() => 'k', fetchFn, Date.now, () => 50);
+    const lines: string[][] = [];
+    c.onFields = (l) => lines.push(l.tags);
+    for (const m of ['A', 'B', 'C']) await c.topHolders(m).catch(() => undefined);
+    await new Promise((r) => setTimeout(r));
+    expect(lines.length).toBe(2);
+    expect(lines[1]).toEqual(['sniper']);
+  });
 });

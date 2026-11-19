@@ -248,16 +248,26 @@ export class GmgnClient {
     return value;
   }
 
-  private readonly fieldsNoted = new Set<string>();
+  /** Temporary: where field-name lines go (the app sets it; tests leave it unset, so nothing is sent). */
+  onFields?: (line: { path: string; fields: string[]; tags: string[] }) => void;
+  private readonly fieldsSeen = new Map<string, { fields: Set<string>; tags: Set<string>; lines: number }>();
   /**
-   * Temporary (to be removed once read): once per endpoint per session, the field names in GMGN's answer
-   * and the holder tags it uses go to data/gmgn-fields.jsonl, names only, no values or addresses.
+   * Temporary (to be removed once read): the field names in GMGN's answers and the holder tags it
+   * uses, names only, no values or addresses. A line is written only when an answer brings names not
+   * seen before this session (so a thin first answer doesn't use it up), at most 10 lines per endpoint.
    */
   private noteFields(path: string, d: unknown): void {
-    if (this.fieldsNoted.has(path) || typeof fetch === 'undefined') return;
-    this.fieldsNoted.add(path);
+    if (!this.onFields) return;
+    const seen = this.fieldsSeen.get(path) ?? { fields: new Set<string>(), tags: new Set<string>(), lines: 0 };
+    this.fieldsSeen.set(path, seen);
+    if (seen.lines >= 10) return;
     const { fields, tags } = fieldNames(d);
-    void fetch('/api/journal/gmgn-fields', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([{ id: `${path}:${Date.now()}`, t: Date.now(), path, fields, tags }]) }).catch(() => undefined);
+    const fresh = fields.some((f) => !seen.fields.has(f)) || tags.some((t) => !seen.tags.has(t));
+    if (!fresh) return;
+    fields.forEach((f) => seen.fields.add(f));
+    tags.forEach((t) => seen.tags.add(t));
+    seen.lines++;
+    this.onFields({ path, fields: [...seen.fields].sort(), tags: [...seen.tags].sort() });
   }
 
   /** Drops queued (not yet sent) calls with this tag. */
@@ -392,7 +402,7 @@ const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 /**
  * The field names in an answer (nested with dots, list items as []), and every string under a field
- * whose name has "tag" in it (holder tags such as sniper or bundler). Values are never kept, and
+ * named tag/tags or *_tags* (word-wise, so "percentage" doesn't count) (holder tags such as sniper or bundler). Values are never kept, and
  * anything that looks like an address is dropped.
  */
 export function fieldNames(d: unknown, max = 4): { fields: string[]; tags: string[] } {
@@ -412,7 +422,7 @@ export function fieldNames(d: unknown, max = 4): { fields: string[]; tags: strin
       if (ADDRESS.test(k)) continue;
       const name = prefix ? `${prefix}.${k}` : k;
       fields.add(name);
-      walk(v, name, depth + 1, tagged || /tag/i.test(k));
+      walk(v, name, depth + 1, tagged || /(^|_)tags?(_|$)/i.test(k));
     }
   };
   walk(d, '', 0, false);
