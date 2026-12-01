@@ -1,8 +1,7 @@
 # LP Close Advisor
 
 A local, recommend-only advisor for Meteora DLMM liquidity positions (mostly run through HawkFi):
-when to close, whether to open a pool, TP/SL levels, liquidity shapes and sell-off alerts. Angular 20
-(standalone components, signals), hand-written CSS with IBM Plex fonts, no UI library. README.md
+when to close, whether to open a pool, TP/SL levels, liquidity shapes and sell-off alerts. README.md
 describes the features and data sources.
 
 ## Ground rules (hard)
