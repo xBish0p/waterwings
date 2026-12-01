@@ -59,7 +59,12 @@ export function contextAt(t: number, end: number, s: { steps: Step[]; focusAt: n
 /** The top tabs' names as the log gives them ("render Pool check"). */
 export const TAB_NAMES: Record<string, string> = { positions: 'Positions', check: 'Pool check', record: 'Track record', settings: 'Settings' };
 
-/** Angular's tracing action for a render pass (change detection, then the after-render hooks). */
+/**
+ * Angular's tracing action for a render pass: the whole tick, so change detection plus the effects,
+ * computeds read by templates and after-render hooks it runs (and in dev builds the second
+ * no-changes check, so dev numbers run higher than a production build; compare like with like).
+ * The first bootstrap render and a tick asked for during another tick aren't timed.
+ */
 const CHANGE_DETECTION = 0;
 
 /**
@@ -88,7 +93,14 @@ export class RenderTimer implements TracingSnapshot {
       return fn();
     } finally {
       const end = this.now();
-      if (end - start >= STEP_MS) this.onSlow(start, end);
+      if (end - start >= STEP_MS) {
+        // Never let the timer throw into (or replace the result of) Angular's own pass.
+        try {
+          this.onSlow(start, end);
+        } catch {
+          // A pass that can't be logged is simply not logged.
+        }
+      }
     }
   }
 }

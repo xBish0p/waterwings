@@ -5,13 +5,14 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import angular from 'angular-eslint';
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 // Component classes under src/app (any .ts with @Component, not specs), for the size warning below.
-const components = readdirSync('src/app', { recursive: true, withFileTypes: true })
+const components = readdirSync(join(import.meta.dirname, 'src/app'), { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile() && f.name.endsWith('.ts') && !f.name.endsWith('.spec.ts'))
-  .map((f) => join(f.parentPath, f.name).replaceAll('\\', '/'))
-  .filter((f) => readFileSync(f, 'utf8').includes('@Component('));
+  .map((f) => join(f.parentPath, f.name))
+  .filter((f) => readFileSync(f, 'utf8').includes('@Component('))
+  .map((f) => relative(import.meta.dirname, f).replaceAll('\\', '/'));
 // A warning, not an error, while App is being split (docs/srs-component-split.md): blank lines and comments don't count.
 const maxLines = ['warn', { max: 400, skipBlankLines: true, skipComments: true }];
 
