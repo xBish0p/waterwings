@@ -99,6 +99,7 @@ import { trendPctPerHour } from './recovery';
 import { calmVolatilityPerMin, fitDecay, volatilityPerMin } from './tp';
 import { UiPrefsStore } from './ui-prefs.store';
 import { UsageStore } from './usage.store';
+import { AlertsStore } from './alerts.store';
 
 interface WalletError {
   wallet: TrackedWallet;
@@ -550,74 +551,22 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     if (t === 'record') void this.refreshReplays(true);
   }
 
-  /**
-   * Alerts raised this session (Close, sell-offs, Ting opportunities), newest first. Repeats of the
-   * same alert within two minutes merge into one row (see addAlert).
-   */
-  protected readonly alerts = signal<AlertRow[]>([]);
-  /** Rows whose earlier alerts are shown. */
-  protected readonly alertsOpen = signal<ReadonlySet<number>>(new Set());
-  /** Whether the alerts list is scrolled to its end (hides the fade). */
-  protected readonly alertsAtEnd = signal(false);
-  /** The newest alert per position (by row id), for the cards. */
-  protected readonly alertByRow = computed(() => {
-    const m = new Map<string, AlertRow>();
-    for (const a of this.alerts()) if (!m.has(a.key)) m.set(a.key, a);
-    return m;
-  });
-  private alertSeq = 0;
-  /** Newest first (see sortAlerts). */
-  protected readonly sortedAlerts = computed(() =>
-    sortAlerts(this.alerts()),
-  );
-  protected readonly alertsCollapsed = signal(false);
-
-  /** Adds an alert, merging repeats for the same position or token into one row with a count. */
-  private pushAlert(key: string, t: number, kind: AlertKind, title: string, body: string, source?: AlertSource): void {
-    this.alerts.update((list) => addAlert(list, ++this.alertSeq, key, { t, kind, title, body, source }));
-    // Logged for the closed-position view: the pool (never the wallet), what and when.
-    const pool = key.includes(':') ? key.split(':').pop() : undefined;
-    void postJson(`${location.origin}/api/journal/alerts-log`, { id: `${t}:${this.alertSeq}`, t, kind, source, title, body, pool }).catch(() => undefined);
-  }
-
-
-  /** The chip for an alert: where it came from for sell-offs and Ting, otherwise what it means. */
-  alertLabel(kind: AlertKind, source?: AlertSource): string {
-    if (source === 'sell-off') return 'Sell-off';
-    if (source === 'ting') return 'Ting';
-    return kind === 'close' ? 'Close' : kind === 'close-soon' ? 'Close soon' : kind === 'returning' ? 'Opportunity' : kind === 'watch' ? 'Watch' : 'Fading';
-  }
-
-  /** Close is red, warnings amber, opportunities green. */
-  alertTone(kind: AlertKind): 'close' | 'watch' | 'hold' {
-    return kind === 'close' ? 'close' : kind === 'returning' ? 'hold' : 'watch';
-  }
-
-  /** A position's latest alert, if it is under an hour old. */
-  protected cardAlert(rowId: string): AlertRow | undefined {
-    const al = this.alertByRow().get(rowId);
-    return al && this.clock() - al.t < 60 * 60_000 ? al : undefined;
-  }
-
-  toggleAlertHistory(id: number): void {
-    this.alertsOpen.update((s) => {
-      const next = new Set(s);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  }
-
-  onAlertsScroll(el: HTMLElement): void {
-    this.alertsAtEnd.set(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
-  }
-
-  dismissAlert(id: number): void {
-    this.alerts.update((list) => list.filter((a) => a.id !== id));
-  }
-
-  dismissAlerts(): void {
-    this.alerts.set([]);
-  }
+  /** The alerts box, notifications and the Close alarm (alerts.store.ts); the names below keep App's code and template as they were. */
+  private readonly alertsStore = inject(AlertsStore);
+  protected readonly alerts = this.alertsStore.alerts;
+  protected readonly alertsOpen = this.alertsStore.alertsOpen;
+  protected readonly alertsAtEnd = this.alertsStore.alertsAtEnd;
+  protected readonly alertByRow = this.alertsStore.alertByRow;
+  protected readonly sortedAlerts = this.alertsStore.sortedAlerts;
+  protected readonly alertsCollapsed = this.alertsStore.alertsCollapsed;
+  private readonly pushAlert = this.alertsStore.pushAlert.bind(this.alertsStore);
+  readonly alertLabel = this.alertsStore.alertLabel.bind(this.alertsStore);
+  readonly alertTone = this.alertsStore.alertTone.bind(this.alertsStore);
+  protected readonly cardAlert = this.alertsStore.cardAlert.bind(this.alertsStore);
+  readonly toggleAlertHistory = this.alertsStore.toggleAlertHistory.bind(this.alertsStore);
+  readonly onAlertsScroll = this.alertsStore.onAlertsScroll.bind(this.alertsStore);
+  readonly dismissAlert = this.alertsStore.dismissAlert.bind(this.alertsStore);
+  readonly dismissAlerts = this.alertsStore.dismissAlerts.bind(this.alertsStore);
 
   /** The tone of any verdict-like word: red for Close / Don't open, amber for Watch / Wait, green for Hold / Open. */
   protected tone(v: string | undefined): 'close' | 'watch' | 'hold' {
@@ -629,12 +578,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
 
 
 
-  /** The card's latest alert, and whether it only repeats the reason line above it. */
-  cardAlertFor(a: Assessment): { al: AlertRow; repeat: boolean } | undefined {
-    const al = this.cardAlert(this.rowId(a));
-    if (!al) return undefined;
-    return { al, repeat: a.verdict !== 'Hold' && repeatsReason(al, this.headline(a), a.verdict) };
-  }
+  readonly cardAlertFor = this.alertsStore.cardAlertFor.bind(this.alertsStore);
 
   /** Privacy mode (on by default): wallet and position addresses show as •••• everywhere. */
   protected readonly privacy = this.uiPrefs.privacy;
@@ -810,27 +754,15 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     const rhythmTimer = setInterval(() => this.rhythm.refresh().catch(() => undefined), 10 * 60_000);
     destroyRef.onDestroy(() => clearInterval(rhythmTimer));
     // Cluster / sniper sell-off watch: one pass every 15s (each token polled every 45s held, 2 min checked).
-    // Close alarm: siren repeats, and the tab title and icon flash while one is unacknowledged.
-    const alarmTimer = setInterval(() => this.alarmTick(), 5_000);
-    destroyRef.onDestroy(() => clearInterval(alarmTimer));
-    const baseTitle = document.title;
-    const iconLink = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
-    const baseIcon = iconLink?.href;
-    let flashOn = false;
-    const flashTimer = setInterval(() => {
-      const now = Date.now();
-      // The title follows the cards open now; an alarm whose card closed or left Close is dropped.
-      const cards = this.assessments().map((a) => ({ rowId: this.rowId(a), pair: `${a.holding.tokenX}-${a.holding.tokenY}`, verdict: a.verdict }));
-      const kept = liveAlarms(this.closeAlarms(), cards);
-      if (kept.size !== this.closeAlarms().size) this.closeAlarms.set(kept);
-      const active = [...kept.values()].filter((a) => alarmActive(a, now));
-      flashOn = active.length ? !flashOn : false;
-      const title = tabTitle(cards, active, baseTitle, flashOn);
-      if (document.title !== title) document.title = title;
-      const icon = flashOn ? ALARM_ICON : baseIcon;
-      if (iconLink && icon && iconLink.href !== icon) iconLink.href = icon;
-    }, 1_000);
-    destroyRef.onDestroy(() => clearInterval(flashTimer));
+    // Close alarm: siren repeats, and the tab title and icon flash while one is unacknowledged (alerts.store.ts).
+    this.alertsStore.start(
+      {
+        titleCards: () => this.assessments().map((a) => ({ rowId: this.rowId(a), pair: `${a.holding.tokenX}-${a.holding.tokenY}`, verdict: a.verdict })),
+        stopCards: () => this.assessments().map((a) => ({ rowId: this.rowId(a), pair: `${a.holding.tokenX}-${a.holding.tokenY}`, since: cardSince(a.holding)?.since, pct: this.heldPct(a) })),
+        openCard: (rowId) => this.openCard(rowId),
+      },
+      destroyRef,
+    );
     const exitTimer = setInterval(() => this.whenDue('exit', HIDDEN_LIVE_MS) && this.exitTick().catch(() => undefined), 15_000);
     destroyRef.onDestroy(() => clearInterval(exitTimer));
     // Back in view after a slower spell: refresh at once.
@@ -882,11 +814,8 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     });
   }
 
-  enableAlerts(): void {
-    if ('Notification' in window) Notification.requestPermission();
-  }
-
-  protected readonly alertsOn = () => 'Notification' in window && Notification.permission === 'granted';
+  readonly enableAlerts = this.alertsStore.enableAlerts.bind(this.alertsStore);
+  protected readonly alertsOn = this.alertsStore.alertsOn;
 
   // ---- Your trading history per wallet (personal.service.ts)
 
@@ -3123,7 +3052,6 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   /** Fast-drop alerts sent, with the price each drop started from (to say when it's been won back). */
   private readonly dropAlerts = new Map<string, { fromPrice: number; t: number }>();
   private liveBusy = false;
-  private readonly lastAlert = new Map<string, number>();
   protected readonly secondsAgo = (at: number) => Math.max(0, Math.round((Date.now() - at) / 1000));
 
   /**
@@ -3251,124 +3179,17 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     void postJson(`${location.origin}/api/journal/live-alerts`, row).catch(() => undefined);
   }
 
-  /** Desktop notification (and optional sound), at most once per position and kind per 5 minutes. */
-  private notify(rowId: string, kind: AlertKind, title: string, body: string, source?: AlertSource): void {
-    const key = `${rowId}|${kind}`;
-    const now = Date.now();
-    if (now - (this.lastAlert.get(key) ?? 0) < 5 * 60_000) return;
-    this.lastAlert.set(key, now);
-    this.pushAlert(rowId.split('|')[0], now, kind, title, body, source);
-    // A Close on a position you hold raises the Close alarm (Ting alerts are about pools you don't hold).
-    if (kind === 'close' && source !== 'ting' && this.settings.thresholds().closeAlarm) return this.raiseAlarm(rowId.split('|')[0], title, body);
-    if (!this.alertsOn()) return;
-    new Notification(title, { body });
-    if (this.settings.thresholds().alertSound) play(soundFor(kind, source));
-  }
+  /** Desktop notification (and optional sound), at most once per position and kind per 5 minutes (alerts.store.ts). */
+  private readonly notify = this.alertsStore.notify.bind(this.alertsStore);
 
-  // ---- Close alarm (close-alarm.ts) -------------------------------------------------------------
+  // ---- Close alarm (close-alarm.ts; state and timers in alerts.store.ts) ---------------------------
 
   /** Close alarms not yet acknowledged, by position. */
-  protected readonly closeAlarms = signal<Map<string, Alarm>>(new Map());
-  private readonly sirenSound = SOUNDS.find((s) => s.id === 'close-alarm')!;
-
-  private quiet(): boolean {
-    const t = this.settings.thresholds();
-    return inQuietHours(new Date(), t.quietFromHour, t.quietToHour);
-  }
-
-  /** A position turned Close: siren now and every 30 s, sticky notification, flashing tab, ringed card. */
-  private raiseAlarm(rowId: string, title: string, reason: string): void {
-    if (this.closeAlarms().has(rowId)) return;
-    const h = this.assessments().find((a) => this.rowId(a) === rowId)?.holding;
-    const pair = h ? `${h.tokenX}-${h.tokenY}` : title;
-    const now = Date.now();
-    const alarm: Alarm = { rowId, pair, reason, t: now, plays: 0 };
-    this.closeAlarms.update((m) => new Map(m).set(rowId, alarm));
-    if (this.alertsOn() && !this.quiet()) {
-      const n = new Notification(`CLOSE ${pair}`, { body: reason, requireInteraction: true, tag: `close:${rowId}` });
-      n.onclick = () => {
-        window.focus();
-        this.openCard(rowId);
-        n.close();
-      };
-    }
-    this.alarmTick();
-  }
-
-  /** Positions whose time stop already alarmed (card and open time), kept across reloads. */
-  private readonly timeStopsFired = new Set<string>(this.loadTimeStops());
-  private loadTimeStops(): string[] {
-    try {
-      return JSON.parse(localStorage.getItem('lp-close-advisor-timestops-fired') ?? '[]');
-    } catch {
-      return [];
-    }
-  }
-
-  /** At your time stop, up or down: the Close alarm (and the alert list), once per position. */
-  private timeStopTick(): void {
-    const t = this.settings.thresholds();
-    if (!t.timeStopAlarm && !t.upNudgeMin) return;
-    const cards = this.assessments().map((a) => ({ rowId: this.rowId(a), pair: `${a.holding.tokenX}-${a.holding.tokenY}`, since: cardSince(a.holding)?.since, pct: this.heldPct(a) }));
-    const due = t.timeStopAlarm ? timeStopsDue(cards, t.personalStopMin, Date.now(), this.timeStopsFired) : [];
-    // The soft nudge: one chime and an alert row (close-soon), no siren.
-    const nudges = upNudgesDue(cards, t.upNudgeMin, t.personalStopMin, Date.now(), this.timeStopsFired);
-    if (!due.length && !nudges.length) return;
-    for (const d of due) {
-      this.timeStopsFired.add(d.key);
-      this.notify(`${d.rowId}|timestop`, 'close', d.title, d.body);
-    }
-    for (const d of nudges) {
-      this.timeStopsFired.add(d.key);
-      this.notify(`${d.rowId}|upnudge`, 'close-soon', d.title, d.body);
-    }
-    // Keep only open positions' keys.
-    const open = new Set(cards.map((c) => c.rowId));
-    const keep = [...this.timeStopsFired].filter((k) => open.has(k.split('@')[0]));
-    try {
-      localStorage.setItem('lp-close-advisor-timestops-fired', JSON.stringify(keep));
-    } catch {}
-  }
-
-  /** Every few seconds: play the siren again when due (not in quiet hours, sounds on). */
-  private alarmTick(): void {
-    this.timeStopTick();
-    const now = Date.now();
-    const sound = this.settings.thresholds().alertSound && this.alertsOn() && !this.quiet();
-    let changed = false;
-    const next = new Map(this.closeAlarms());
-    for (const [id, a] of next) {
-      if (!sirenDue(a, now)) continue;
-      if (sound) play(this.sirenSound);
-      next.set(id, { ...a, plays: a.plays + 1, lastPlay: now });
-      changed = true;
-      break; // one siren at a time
-    }
-    if (changed) this.closeAlarms.set(next);
-  }
-
-  /** Stops a position's alarm (button on the card or in the alerts list, notification click, opening the card). */
-  acknowledge(rowId: string): void {
-    if (!this.closeAlarms().has(rowId)) return;
-    this.closeAlarms.update((m) => {
-      const n = new Map(m);
-      n.delete(rowId);
-      return n;
-    });
-  }
-
-  snoozeAlarm(rowId: string): void {
-    this.closeAlarms.update((m) => {
-      const a = m.get(rowId);
-      return a ? new Map(m).set(rowId, { ...a, snoozedUntil: Date.now() + SNOOZE_MS, plays: 0, lastPlay: undefined }) : m;
-    });
-  }
-
+  protected readonly closeAlarms = this.alertsStore.closeAlarms;
+  readonly acknowledge = this.alertsStore.acknowledge.bind(this.alertsStore);
+  readonly snoozeAlarm = this.alertsStore.snoozeAlarm.bind(this.alertsStore);
   /** The alarm showing on a card (not snoozed). */
-  alarmFor(rowId: string): Alarm | undefined {
-    const a = this.closeAlarms().get(rowId);
-    return a && alarmActive(a, this.clock()) ? a : undefined;
-  }
+  readonly alarmFor = this.alertsStore.alarmFor.bind(this.alertsStore);
 
   /** Brings up a position's card (Positions tab, opened) and acknowledges its alarm. */
   private openCard(rowId: string): void {

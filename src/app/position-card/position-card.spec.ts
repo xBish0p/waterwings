@@ -3,6 +3,7 @@ import { signal } from '@angular/core';
 import { PositionCard } from './position-card';
 import { CardHost } from './card-host';
 import { PositionsStore } from '../positions.store';
+import { AlertsStore } from '../alerts.store';
 import { Assessment } from '../models';
 
 const SOL = 'So11111111111111111111111111111111111111112';
@@ -20,15 +21,9 @@ const assessment = (n: number, pnlPct: number): Assessment =>
   }) as unknown as Assessment;
 
 const host: CardHost = {
-  alarmFor: () => undefined,
-  acknowledge: () => undefined,
-  snoozeAlarm: () => undefined,
   toggle: () => undefined,
   toggleWaiting: () => undefined,
   walletText: () => '••••',
-  cardAlertFor: () => undefined,
-  alertLabel: () => '',
-  alertTone: () => 'watch',
   heldSmart: signal(new Map()),
 };
 
@@ -61,6 +56,42 @@ describe('PositionCard', () => {
     await fixture.whenStable();
     expect(runs).toBe(first + 1);
     expect(fixture.nativeElement.textContent).toContain('+2.5%');
+    fixture.destroy();
+  });
+
+  it('takes its Close alarm from the alerts store: Acknowledge and Snooze act on it there', async () => {
+    const alerts = TestBed.inject(AlertsStore);
+    const fixture = TestBed.createComponent(PositionCard);
+    fixture.componentRef.setInput('assessment', assessment(1, -3.8));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const buttons = () => [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].map((b) => b.textContent?.trim());
+    expect(buttons()).not.toContain('Acknowledge');
+    alerts.closeAlarms.set(new Map([['W:POOL1', { rowId: 'W:POOL1', pair: 'T1-SOL', reason: 'r', t: Date.now(), plays: 0 }]]));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(buttons()).toContain('Acknowledge');
+    const ack = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Acknowledge')!;
+    ack.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(alerts.closeAlarms().size).toBe(0);
+    expect(buttons()).not.toContain('Acknowledge');
+    fixture.destroy();
+  });
+
+  it("shows its latest alert from the alerts store, with the store's label", async () => {
+    const alerts = TestBed.inject(AlertsStore);
+    const store = TestBed.inject(PositionsStore);
+    store.clock.set(Date.now());
+    // The Signals part (where the alert shows) is in the opened card.
+    store.expanded.set(new Set(['W:POOL1']));
+    alerts.pushAlert('W:POOL1', Date.now(), 'returning', 'Volume back: T1-SOL', 'Volume is back above the last hour.');
+    const fixture = TestBed.createComponent(PositionCard);
+    fixture.componentRef.setInput('assessment', assessment(1, 1));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('Opportunity');
     fixture.destroy();
   });
 });

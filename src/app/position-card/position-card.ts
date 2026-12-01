@@ -13,6 +13,7 @@ import { SettingsService } from '../settings.service';
 import { JournalService } from '../journal.service';
 import { RerangeService } from '../rerange.service';
 import { CardHost } from './card-host';
+import { AlertsStore } from '../alerts.store';
 import { CardClock, cardSince } from './card-clock';
 import { CardActivity } from './card-activity';
 import { momentum, short, usd } from '../advisor';
@@ -47,6 +48,7 @@ export class PositionCard {
 
   protected readonly store = inject(PositionsStore);
   protected readonly host = inject(CardHost);
+  protected readonly alertsStore = inject(AlertsStore);
   protected readonly settings = inject(SettingsService);
   protected readonly cardSince = cardSince;
   protected readonly journal = inject(JournalService);
@@ -65,7 +67,7 @@ export class PositionCard {
   protected readonly hz = computed(() => this.store.hzByRow().get(this.id()));
   protected readonly isOpen = computed(() => this.store.expanded().has(this.id()));
   protected readonly waiting = computed(() => this.store.waitingRows().has(this.id()));
-  protected readonly activeAlarm = computed(() => this.host.alarmFor(this.id()));
+  protected readonly activeAlarm = computed(() => this.alertsStore.alarmFor(this.id()));
   protected readonly pnl = computed(() => this.store.cardPnl(this.assessment()));
   protected readonly walk = computed(() => this.store.walkTp(this.assessment()));
   protected readonly tpTitleText = computed(() => this.store.tpTitle(this.assessment(), this.walk(), this.tpRow()));
@@ -86,7 +88,7 @@ export class PositionCard {
   protected readonly rangeText = computed(() => this.store.rangeLabel(this.assessment(), this.chainOut()));
   protected readonly factsText = computed(() => this.store.facts(this.assessment()));
   protected readonly volEntry = computed(() => this.store.volVsEntry(this.assessment()));
-  protected readonly cardAlert = computed(() => this.host.cardAlertFor(this.assessment()));
+  protected readonly cardAlert = computed(() => this.alertsStore.cardAlertFor(this.assessment()));
   protected readonly reason = computed(() => this.store.cardReason(this.assessment()));
   protected readonly holders = computed(() => this.store.holderTrend(this.assessment()));
   protected readonly poolAge = computed(() => this.store.poolAgeOf(this.assessment()));
@@ -95,13 +97,13 @@ export class PositionCard {
 
   // The page's parts (alarms, alerts, privacy) and the card's actions.
   protected readonly heldSmart = this.host.heldSmart;
-  protected readonly acknowledge = (id: string) => this.host.acknowledge(id);
-  protected readonly snoozeAlarm = (id: string) => this.host.snoozeAlarm(id);
+  protected readonly acknowledge = (id: string) => this.alertsStore.acknowledge(id);
+  protected readonly snoozeAlarm = (id: string) => this.alertsStore.snoozeAlarm(id);
   protected readonly toggle = (id: string) => this.host.toggle(id);
   protected readonly toggleWaiting = (id: string) => this.host.toggleWaiting(id);
   protected readonly walletText = (address: string) => this.host.walletText(address);
-  protected readonly alertLabel: CardHost['alertLabel'] = (kind, source) => this.host.alertLabel(kind, source);
-  protected readonly alertTone: CardHost['alertTone'] = (kind) => this.host.alertTone(kind);
+  protected readonly alertLabel: AlertsStore['alertLabel'] = (kind, source) => this.alertsStore.alertLabel(kind, source);
+  protected readonly alertTone: AlertsStore['alertTone'] = (kind) => this.alertsStore.alertTone(kind);
 
   // Formatting and links (pure).
   protected readonly asAssessment = (x: unknown) => x as Assessment;
