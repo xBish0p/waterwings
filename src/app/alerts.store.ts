@@ -155,7 +155,7 @@ export class AlertsStore {
   }
 
   /**
-   * Starts the alarm: siren repeats every 5 s, and the tab title and icon flash every second while one
+   * Starts the alarm: checked every 5 s (the siren repeats every 30 s, at most 5 times), and the tab title and icon flash every second while one
    * is unacknowledged. `source` gives the open cards (App's positions, until they move to a store).
    */
   start(source: AlarmSource, destroyRef: DestroyRef): void {
