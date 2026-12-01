@@ -29,7 +29,7 @@ import { Assessment, PoolHolding, Thresholds, TokenRisk, TrackedWallet, VolumePa
 import { CandlesService, LongHistory, meteoraOhlcv } from './candles.service';
 import { RefLevel } from './fib';
 import { MeteoraService } from './meteora.service';
-import { SettingsService, isSolanaAddress, parseAddresses } from './settings.service';
+import { SettingsService, isSolanaAddress } from './settings.service';
 import { TokenRiskService } from './token-risk.service';
 import { ResolvedAddress, SolanaService } from './solana.service';
 import { JournalService } from './journal.service';
@@ -101,11 +101,6 @@ import { UiPrefsStore } from './ui-prefs.store';
 import { UsageStore } from './usage.store';
 import { AlertsStore } from './alerts.store';
 import { WalletsStore } from './wallets.store';
-
-interface WalletError {
-  wallet: TrackedWallet;
-  message: string;
-}
 
 @Component({
   selector: 'app-root',

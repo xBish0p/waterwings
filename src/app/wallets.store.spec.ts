@@ -24,6 +24,13 @@ describe('WalletsStore', () => {
     spyOn(TestBed.inject(PersonalService), 'backfill').and.resolveTo();
   });
 
+  // Leave no made-up wallets behind: PersonalService reads them on a delayed load and would fetch
+  // during a later spec.
+  afterEach(() => {
+    settings.wallets.set([]);
+    settings.watched.set([]);
+  });
+
   const wallet = (address: string, label = ''): TrackedWallet => ({ address, label, hawkfi: false });
 
   it('add form: open while there are no wallets, adds pasted addresses and reports what it skipped', () => {
