@@ -100,6 +100,7 @@ import { calmVolatilityPerMin, fitDecay, volatilityPerMin } from './tp';
 import { UiPrefsStore } from './ui-prefs.store';
 import { UsageStore } from './usage.store';
 import { AlertsStore } from './alerts.store';
+import { WalletsStore } from './wallets.store';
 
 interface WalletError {
   wallet: TrackedWallet;
@@ -372,15 +373,20 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   protected readonly sol = (n: number) => `${n >= 0 ? '' : '−'}${Math.abs(n).toFixed(Math.abs(n) < 0.1 ? 4 : 3)} SOL`;
   protected readonly mins = (m: number) => (m < 90 ? `${Math.round(m)}m` : `${(m / 60).toFixed(1)}h`);
 
-  protected pasteText = '';
-  protected pasteLabel = '';
-  protected pasteHawkfi = false;
-  protected readonly pasteMessage = signal('');
+  /** Settings → Wallets (wallets.store.ts); the names below keep App's code and template as they were. */
+  private readonly walletsStore = inject(WalletsStore);
+  protected get pasteText(): string { return this.walletsStore.pasteText; }
+  protected set pasteText(v: string) { this.walletsStore.pasteText = v; }
+  protected get pasteLabel(): string { return this.walletsStore.pasteLabel; }
+  protected set pasteLabel(v: string) { this.walletsStore.pasteLabel = v; }
+  protected get pasteHawkfi(): boolean { return this.walletsStore.pasteHawkfi; }
+  protected set pasteHawkfi(v: boolean) { this.walletsStore.pasteHawkfi = v; }
+  protected readonly pasteMessage = this.walletsStore.pasteMessage;
 
   protected readonly loading = signal(false);
   protected readonly lastRun = signal<Date | null>(null);
   protected readonly assessments = signal<Assessment[]>([]);
-  protected readonly walletErrors = signal<WalletError[]>([]);
+  protected readonly walletErrors = this.walletsStore.walletErrors;
 
   /** LP flow follows the pools you hold (one entry per pool). */
   private readonly lpFlowTrack = effect(() => {
@@ -424,60 +430,18 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     if (ws && this.walletErrors().length >= ws) lines.push({ tone: 'close', text: 'No wallet could be read this refresh (Meteora or the network not answering): positions shown are the last good ones.' });
     return lines;
   });
-  /** Open position count per wallet address from the last check; absent if the lookup failed. */
-  protected readonly walletCounts = signal<Map<string, number>>(new Map());
-  /** What each entered address turned out to be, when it isn't a plain wallet. */
-  protected readonly resolved = signal<Map<string, ResolvedAddress>>(new Map());
-  /** Entries whose owner is already covered by an earlier entry. */
-  protected readonly duplicates = signal<Set<string>>(new Set());
-  /** Address just copied to the clipboard (shows "Copied" for a moment). */
-  protected readonly copied = signal<string | null>(null);
-
-  async copyAddress(address: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(address);
-    } catch {
-      // Older or restricted clipboard: copy through a hidden text box instead.
-      const box = document.createElement('textarea');
-      box.value = address;
-      box.style.position = 'fixed';
-      box.style.opacity = '0';
-      document.body.appendChild(box);
-      box.select();
-      document.execCommand('copy');
-      box.remove();
-    }
-    this.copied.set(address);
-    setTimeout(() => this.copied() === address && this.copied.set(null), 1500);
-  }
-
-  /** Wallet whose label is being edited inline. */
-  protected readonly editingLabel = signal<string | null>(null);
-  /** The edit in progress (label and HawkFi / Direct): kept only on Save. */
-  protected readonly draftLabel = signal('');
-  protected readonly draftHawkfi = signal(false);
-  protected readonly draftLearn = signal(true);
-
-  protected startLabel(w: TrackedWallet): void {
-    this.draftLabel.set(w.label);
-    this.draftHawkfi.set(w.hawkfi);
-    this.draftLearn.set(this.personal.enabled(w));
-    this.confirmRemove.set(null);
-    this.editingLabel.set(w.address);
-    setTimeout(() => document.getElementById('label-' + w.address)?.focus());
-  }
-
-  protected cancelLabel(_w: TrackedWallet): void {
-    this.editingLabel.set(null);
-  }
-
-  /** Saves the label, and HawkFi / Direct if it changed (the history is then re-read that way). */
-  protected saveEdit(w: TrackedWallet): void {
-    this.settings.updateWallet(w.address, { label: this.draftLabel().trim() });
-    if (this.draftHawkfi() !== w.hawkfi) void this.personal.setHawkfi(w, this.draftHawkfi());
-    if (this.draftLearn() !== this.personal.enabled(w)) this.personal.setEnabled({ ...w, hawkfi: this.draftHawkfi() }, this.draftLearn());
-    this.editingLabel.set(null);
-  }
+  protected readonly walletCounts = this.walletsStore.walletCounts;
+  protected readonly resolved = this.walletsStore.resolved;
+  protected readonly duplicates = this.walletsStore.duplicates;
+  protected readonly copied = this.walletsStore.copied;
+  readonly copyAddress = this.walletsStore.copyAddress.bind(this.walletsStore);
+  protected readonly editingLabel = this.walletsStore.editingLabel;
+  protected readonly draftLabel = this.walletsStore.draftLabel;
+  protected readonly draftHawkfi = this.walletsStore.draftHawkfi;
+  protected readonly draftLearn = this.walletsStore.draftLearn;
+  protected readonly startLabel = this.walletsStore.startLabel.bind(this.walletsStore);
+  protected readonly cancelLabel = this.walletsStore.cancelLabel.bind(this.walletsStore);
+  protected readonly saveEdit = this.walletsStore.saveEdit.bind(this.walletsStore);
 
   /** Hover text for a wallet row: label, what the address is, and the empty/last-seen note. */
   // ---- Shell: theme, tabs and the alerts box
@@ -585,34 +549,10 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   readonly walletText = this.uiPrefs.walletText;
   readonly togglePrivacy = this.uiPrefs.togglePrivacy.bind(this.uiPrefs);
 
-  protected walletTip(w: TrackedWallet): string {
-    const r = this.resolved().get(w.address);
-    const parts = [w.label || 'No label', this.privacy() ? this.walletText(w.address) : w.address];
-    if (r?.kind === 'position') parts.push(`Position account, owned by ${r.hawkfi ? 'HawkFi wallet' : 'wallet'} ${this.walletText(r.owner)}`);
-    else if (r?.kind === 'hawkfi') parts.push('HawkFi wallet (HFI)');
-    const n = this.walletCounts().get(w.address);
-    if (this.duplicates().has(w.address)) parts.push('Same owner as an entry above; its positions are listed there.');
-    else if (n === 0) {
-      const seen = this.lastSeenWithPositions().get(w.address);
-      parts.push(`No open positions right now.${seen ? ` Last had one ${this.age(seen)} ago.` : ''}`);
-    }
-    return parts.join('\n');
-  }
-
-  protected walletError(address: string): string | undefined {
-    return this.walletErrors().find((e) => e.wallet.address === address)?.message;
-  }
-
-  /** When each wallet last had an open position, from the journal. */
-  protected readonly lastSeenWithPositions = computed(() => {
-    const m = new Map<string, number>();
-    for (const p of this.journal.predictions()) {
-      if (p.kind === 'check') continue;
-      const w = p.key.split(':')[0];
-      m.set(w, Math.max(m.get(w) ?? 0, p.t));
-    }
-    return m;
-  });
+  /** Privacy is read here from App's own signal (WP-1a moves it to UiPrefsStore). */
+  protected walletTip(w: TrackedWallet): string { return this.walletsStore.walletTip(w, this.privacy(), this.walletText); }
+  protected readonly walletError = this.walletsStore.walletError.bind(this.walletsStore);
+  protected readonly lastSeenWithPositions = this.walletsStore.lastSeenWithPositions;
   protected readonly filter = signal<Verdict | 'All'>('All');
 
   protected readonly counts = computed(() => {
@@ -797,10 +737,6 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     this.scoreShapes().catch(() => undefined);
     const shapeTimer = setInterval(() => this.scoreShapes().catch(() => undefined), 10 * 60_000);
     destroyRef.onDestroy(() => clearInterval(shapeTimer));
-    // Wallet rows: open every one on load when the last choice was Expand all.
-    try {
-      if (localStorage.getItem(this.walletsOpenKey) === '1') this.walletOpen.set(new Set(this.settings.wallets().map((w) => w.address)));
-    } catch {}
     // New positions open or closed to match Expand all / Collapse all.
     effect(() => {
       this.assessments();
@@ -820,7 +756,8 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   // ---- Your trading history per wallet (personal.service.ts)
 
   protected readonly personal = inject(PersonalService);
-  protected pasteLearn = true;
+  protected get pasteLearn(): boolean { return this.walletsStore.pasteLearn; }
+  protected set pasteLearn(v: boolean) { this.walletsStore.pasteLearn = v; }
   protected readonly progressPct = progressPct;
   protected readonly sparkPoints = sparkPoints;
   protected readonly sparkZero = sparkZero;
@@ -831,62 +768,19 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   protected hawkfiFeeOf(w: TrackedWallet): number {
     return hawkfiFee(this.historyOf(w)?.summary?.feesSol ?? 0, w.hawkfi, this.settings.thresholds().hawkfiFeePct);
   }
-  /** Wallet rows opened in Settings; Expand all / Collapse all is remembered. */
-  private readonly walletsOpenKey = 'lp-close-advisor-wallets-open';
-  protected readonly walletOpen = signal<Set<string>>(new Set());
-  protected readonly allWalletsOpen = computed(() => {
-    const ws = this.settings.wallets();
-    return ws.length > 0 && ws.every((w) => this.walletOpen().has(w.address));
-  });
-  protected toggleWallet(address: string): void {
-    this.walletOpen.update((s) => {
-      const n = new Set(s);
-      if (n.has(address)) n.delete(address);
-      else n.add(address);
-      return n;
-    });
-  }
-  protected setWalletsOpen(open: boolean): void {
-    this.walletOpen.set(open ? new Set(this.settings.wallets().map((w) => w.address)) : new Set());
-    try {
-      localStorage.setItem(this.walletsOpenKey, open ? '1' : '0');
-    } catch {}
-  }
+  protected readonly walletOpen = this.walletsStore.walletOpen;
+  protected readonly allWalletsOpen = this.walletsStore.allWalletsOpen;
+  protected readonly toggleWallet = this.walletsStore.toggleWallet.bind(this.walletsStore);
+  protected readonly setWalletsOpen = this.walletsStore.setWalletsOpen.bind(this.walletsStore);
   /** "7 Oct" for an epoch-seconds time. */
   protected dayText(s: number | undefined): string {
     return s ? new Date(s * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '–';
   }
 
-  /** The add-wallet form: collapsed behind "+ Add", always open while there are no wallets. */
-  private readonly addRequested = signal(false);
-  protected readonly addOpen = computed(() => this.addRequested() || !this.settings.wallets().length);
-
-  openAdd(): void {
-    this.pasteMessage.set('');
-    this.addRequested.set(true);
-    setTimeout(() => document.getElementById('paste')?.focus(), 0);
-  }
-
-  closeAdd(): void {
-    this.addRequested.set(false);
-  }
-
-  addPasted(): void {
-    const { valid, invalid } = parseAddresses(this.pasteText);
-    const before = new Set(this.settings.wallets().map((w) => w.address));
-    const added = this.settings.addWallets(valid, this.pasteHawkfi, this.pasteLabel.trim(), this.pasteLearn);
-    // New wallets with "Learn from this wallet's history" start their backfill in the background.
-    if (this.pasteLearn) for (const w of this.settings.wallets().filter((x) => !before.has(x.address))) void this.personal.backfill(w);
-    const parts = [`Added ${added} wallet${added === 1 ? '' : 's'}.`];
-    if (valid.length > added) parts.push(`${valid.length - added} already in the list.`);
-    if (invalid.length) parts.push(`Skipped ${invalid.length} entry that isn't a Solana address: ${invalid.slice(0, 3).join(', ')}.`);
-    this.pasteMessage.set(parts.join(' '));
-    if (added) {
-      this.pasteText = '';
-      this.pasteLabel = '';
-      this.addRequested.set(false);
-    }
-  }
+  protected readonly addOpen = this.walletsStore.addOpen;
+  readonly openAdd = this.walletsStore.openAdd.bind(this.walletsStore);
+  readonly closeAdd = this.walletsStore.closeAdd.bind(this.walletsStore);
+  readonly addPasted = this.walletsStore.addPasted.bind(this.walletsStore);
 
   setThreshold(key: keyof Thresholds, value: number): void {
     if (Number.isFinite(value)) this.settings.thresholds.update((t) => ({ ...t, [key]: value }));
@@ -2642,27 +2536,14 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   protected readonly groupLabel = GROUP_LABEL;
 
   // ---- Watched wallets (KOLs, market makers...): stored in this browser, shown by name only.
-  protected readonly watchAddOpen = signal(false);
-  protected watchAddress = '';
-  protected watchName = '';
-  protected readonly watchMessage = signal('');
-
-  addWatched(): void {
-    const address = this.watchAddress.trim();
-    const name = this.watchName.trim();
-    if (!isSolanaAddress(address)) return this.watchMessage.set("That isn't a Solana wallet address.");
-    if (!name) return this.watchMessage.set('Give it a name or tag, e.g. KOL or MM.');
-    if (this.settings.watched().some((w) => w.address === address)) return this.watchMessage.set('Already watched.');
-    this.settings.watched.update((ws) => [...ws, { address, name }]);
-    this.watchAddress = '';
-    this.watchName = '';
-    this.watchMessage.set(`Watching ${name}.`);
-    this.watchAddOpen.set(false);
-  }
-
-  removeWatched(address: string): void {
-    this.settings.watched.update((ws) => ws.filter((w) => w.address !== address));
-  }
+  protected readonly watchAddOpen = this.walletsStore.watchAddOpen;
+  protected get watchAddress(): string { return this.walletsStore.watchAddress; }
+  protected set watchAddress(v: string) { this.walletsStore.watchAddress = v; }
+  protected get watchName(): string { return this.walletsStore.watchName; }
+  protected set watchName(v: string) { this.walletsStore.watchName = v; }
+  protected readonly watchMessage = this.walletsStore.watchMessage;
+  readonly addWatched = this.walletsStore.addWatched.bind(this.walletsStore);
+  readonly removeWatched = this.walletsStore.removeWatched.bind(this.walletsStore);
 
   protected readonly exitsOf = (mint: string | undefined) => {
     this.exitVersion();
@@ -2710,36 +2591,13 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
 
   // ---- Wallet removal: confirm in place, then Undo
 
-  protected readonly confirmRemove = signal<string | null>(null);
-  protected readonly undo = signal<{ wallet: TrackedWallet; index: number } | null>(null);
-  private confirmTimer?: ReturnType<typeof setTimeout>;
-  private undoTimer?: ReturnType<typeof setTimeout>;
-
-  /** First click asks "Remove? Yes / No" in the row (cancels itself after 5s). */
-  askRemove(address: string): void {
-    this.confirmRemove.set(address);
-    clearTimeout(this.confirmTimer);
-    this.confirmTimer = setTimeout(() => this.confirmRemove.set(null), 5000);
-  }
-
-  /** Removes the wallet and offers Undo for 10 seconds. */
-  doRemove(address: string): void {
-    const index = this.settings.wallets().findIndex((w) => w.address === address);
-    const wallet = this.settings.wallets()[index];
-    this.confirmRemove.set(null);
-    if (!wallet) return;
-    this.settings.removeWallet(address);
-    this.undo.set({ wallet, index });
-    clearTimeout(this.undoTimer);
-    this.undoTimer = setTimeout(() => this.undo.set(null), 10_000);
-  }
-
+  protected readonly confirmRemove = this.walletsStore.confirmRemove;
+  protected readonly undo = this.walletsStore.undo;
+  readonly askRemove = this.walletsStore.askRemove.bind(this.walletsStore);
+  readonly doRemove = this.walletsStore.doRemove.bind(this.walletsStore);
+  /** Undo puts the wallet back; the positions refresh stays here. */
   undoRemove(): void {
-    const u = this.undo();
-    if (!u) return;
-    this.settings.restoreWallet(u.wallet, u.index);
-    this.undo.set(null);
-    this.analyze();
+    if (this.walletsStore.undoRemove()) this.analyze();
   }
 
   // ---- Position age
