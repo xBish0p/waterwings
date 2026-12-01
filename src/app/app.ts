@@ -98,6 +98,7 @@ const MAX_WIDTH = 300;
 import { trendPctPerHour } from './recovery';
 import { calmVolatilityPerMin, fitDecay, volatilityPerMin } from './tp';
 import { UiPrefsStore } from './ui-prefs.store';
+import { UsageStore } from './usage.store';
 
 interface WalletError {
   wallet: TrackedWallet;
@@ -167,66 +168,31 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   protected readonly st = inject(StService);
   /** Held tokens already given their first Solana Tracker fetch. */
   private readonly stSeen = new Set<string>();
-  protected readonly stAsOf = asOf;
-  protected readonly stPauseShare = ST_PAUSE_SHARE;
-  protected stPeriodStart(): string {
-    return new Date(this.st.usage().periodStart).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  }
+  /** API usage and rate limits (usage.store.ts). */
+  private readonly usageStore = inject(UsageStore);
+  protected readonly stAsOf = this.usageStore.stAsOf;
+  protected readonly stPauseShare = this.usageStore.stPauseShare;
+  protected readonly stPeriodStart = this.usageStore.stPeriodStart.bind(this.usageStore);
   /** Last good candles and pool stats per pool, for refreshes that fail. */
   private readonly lastPaces = new Map<string, { pace: VolumePace; at: number }>();
   private readonly lastPools = new Map<string, { pool: NonNullable<Assessment['pool']>; at: number }>();
-  /** "GeckoTerminal rate limited, retrying after 10:42:05 PM" while a shared gate is paused (refreshed by the clock). */
-  protected limitNote(): string | undefined {
-    const now = this.clock() && Date.now();
-    const notes: string[] = [];
-    if (geckoGate.pausedUntil > now) notes.push(`GeckoTerminal rate limited, retrying after ${new Date(geckoGate.pausedUntil).toLocaleTimeString()}`);
-    if (rpcGate.pausedUntil > now) {
-      // With a backup RPC under budget, the public RPC's pause just means the backup is answering.
-      notes.push(this.rpcBudget.configured && this.rpcBudget.gate().ok ? `Public RPC rate limited, using ${this.rpcBudget.name()}` : `Solana RPC rate limited, retrying after ${new Date(rpcGate.pausedUntil).toLocaleTimeString()}`);
-    }
-    return notes.length ? notes.join(' · ') : undefined;
-  }
+  protected readonly limitNote = this.usageStore.limitNote.bind(this.usageStore);
   protected readonly rpcBudget = inject(RpcBudgetService);
-  protected readonly rpcStats = rpcStats;
-  protected rpcPeriodStart(): string {
-    return new Date(this.rpcBudget.usage().periodStart).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  }
-  /** API usage by source (Settings), refreshed every 10 seconds while Settings is open. */
-  protected readonly usageRows = signal<UsageRow[]>([]);
-  protected readonly usageSpan = signal(1);
-  /** The journal server's GeckoTerminal budget (every tab and copy of the app on this machine). */
-  protected readonly gtServer = signal<{ sent: number; cached: number; limited: number; busy?: number } | undefined>(undefined);
-  protected readonly usageOpen = signal<Set<string>>(new Set());
-  protected toggleUsage(source: string): void {
-    const n = new Set(this.usageOpen());
-    if (n.has(source)) n.delete(source);
-    else n.add(source);
-    this.usageOpen.set(n);
-  }
-  private refreshUsage(): void {
-    this.usageRows.set(usage.report());
-    this.usageSpan.set(usage.hourSpanMin());
-    fetch('/api/journal/gt-stats')
-      .then((r) => (r.ok ? r.json() : undefined))
-      .then((s) => this.gtServer.set(s && typeof s.sent === 'number' ? s : undefined))
-      .catch(() => this.gtServer.set(undefined));
-  }
-  /** "12/h" scaled to an hour when less than an hour has been seen. */
-  protected perHour(n: number): string {
-    const span = this.usageSpan();
-    return span >= 60 ? `${n}` : `${Math.round((n * 60) / span)}`;
-  }
+  protected readonly rpcStats = this.usageStore.rpcStats;
+  protected readonly rpcPeriodStart = this.usageStore.rpcPeriodStart.bind(this.usageStore);
+  protected readonly usageRows = this.usageStore.usageRows;
+  protected readonly usageSpan = this.usageStore.usageSpan;
+  protected readonly gtServer = this.usageStore.gtServer;
+  protected readonly usageOpen = this.usageStore.usageOpen;
+  protected readonly toggleUsage = this.usageStore.toggleUsage.bind(this.usageStore);
+  protected readonly perHour = this.usageStore.perHour.bind(this.usageStore);
   /** No real fee edge at this size and range: the plan's expected result is ≤ 0, or its TP is under 0.5%. */
   protected readonly bestWidth = bestWidth;
   protected noFeeEdge(sd: SidedPlan, pt?: PeakTp): boolean {
     return sd.expectedPnlSol <= 0 || (pt !== undefined && pt.tpGainPct < 0.5);
   }
 
-  protected gmgnUsage(): string {
-    const c = this.gmgnService.client;
-    const off = [...c.unavailable.values()];
-    return `${c.sent} calls (weight ${c.sentWeight}) this session${off.length ? `; not on your plan: ${off.join(' ')}` : ''}`;
-  }
+  protected readonly gmgnUsage = this.usageStore.gmgnUsage.bind(this.usageStore);
   protected readonly rerange = inject(RerangeService);
   protected readonly rerangeBacktest = BACKTEST;
   protected readonly firmAllowed = firmAllowed;
@@ -829,8 +795,8 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       this.clock.set(Date.now());
       void this.pingJournal();
     }, 30_000);
-    const usageTimer = setInterval(() => this.tab() === 'settings' && !document.hidden && this.refreshUsage(), 10_000);
-    destroyRef.onDestroy(() => clearInterval(usageTimer));
+    // The usage table: at once when Settings opens, then every 10 s while it's open and visible.
+    this.usageStore.startAutoRefresh(() => this.tab() === 'settings');
     // Every 10 minutes, the last 10 whole minutes of outside calls go to the journal (counts only).
     const usageLogTimer = setInterval(() => {
       const to = Math.floor(Date.now() / 60_000);
@@ -838,7 +804,6 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       if (rows.length) void postJson(`${location.origin}/api/journal/api-usage`, rows.map((r) => ({ id: `${to}:${r.source}:${r.purpose}`, t: to * 60_000, minutes: 10, hidden: document.hidden || undefined, ...r }))).catch(() => undefined);
     }, 10 * 60_000);
     destroyRef.onDestroy(() => clearInterval(usageLogTimer));
-    effect(() => this.tab() === 'settings' && untracked(() => this.refreshUsage()));
     // Ctrl+Shift+H (privacy mode) is handled by UiPrefsStore.
     // Market volume rhythm: rebuilt hourly (refresh is a no-op while the cached curve is fresh).
     this.rhythm.refresh().catch(() => undefined);
