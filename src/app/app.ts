@@ -97,6 +97,7 @@ const WIDTHS = [10, 20, 35, 50, 70, 100, 150, 200, 300];
 const MAX_WIDTH = 300;
 import { trendPctPerHour } from './recovery';
 import { calmVolatilityPerMin, fitDecay, volatilityPerMin } from './tp';
+import { UiPrefsStore } from './ui-prefs.store';
 
 interface WalletError {
   wallet: TrackedWallet;
@@ -514,65 +515,24 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   /** Hover text for a wallet row: label, what the address is, and the empty/last-seen note. */
   // ---- Shell: theme, tabs and the alerts box
 
-  private readonly themeKey = 'lp-close-advisor-theme';
-  protected readonly themes = ['dark', 'light', 'system'] as const;
-  protected readonly theme = signal<'dark' | 'light' | 'system'>(this.loadTheme());
-
-  private loadTheme(): 'dark' | 'light' | 'system' {
-    try {
-      const t = localStorage.getItem(this.themeKey);
-      return t === 'light' || t === 'system' ? t : 'dark';
-    } catch {
-      return 'dark';
-    }
-  }
-
-  setTheme(t: 'dark' | 'light' | 'system'): void {
-    this.theme.set(t);
-    try {
-      localStorage.setItem(this.themeKey, t);
-    } catch {
-      // Remembered for this session only.
-    }
-  }
-
-  private readonly baseKey = 'lp-close-advisor-base';
+  /** Shell and layout preferences (ui-prefs.store.ts); the names below keep App's code and template as they were. */
+  protected readonly uiPrefs = inject(UiPrefsStore);
+  protected readonly themes = this.uiPrefs.themes;
+  protected readonly theme = this.uiPrefs.theme;
+  readonly setTheme = this.uiPrefs.setTheme.bind(this.uiPrefs);
   /** spartan's base colours: the neutral greys of the page, cards and borders. */
-  protected readonly baseColors = ['stone', 'slate', 'zinc', 'neutral', 'gray'] as const;
-  protected readonly baseColor = signal<BaseColor>(this.loadBaseColor());
-
-  private loadBaseColor(): BaseColor {
-    try {
-      const b = localStorage.getItem(this.baseKey);
-      return this.baseColors.find((c) => c === b) ?? 'stone';
-    } catch {
-      return 'stone';
-    }
-  }
-
-  setBaseColor(b: string | null | undefined): void {
-    const c = this.baseColors.find((x) => x === b) ?? 'stone';
-    this.baseColor.set(c);
-    try {
-      localStorage.setItem(this.baseKey, c);
-    } catch {
-      // Remembered for this session only.
-    }
-  }
+  protected readonly baseColors = this.uiPrefs.baseColors;
+  protected readonly baseColor = this.uiPrefs.baseColor;
+  readonly setBaseColor = this.uiPrefs.setBaseColor.bind(this.uiPrefs);
 
   // ---- Layout: the Pools column fold, and open / closed cards
 
-  private readonly railKey = 'lp-close-advisor-rail';
   /** The Pools column folded into a rail (from 900px wide; below that it sits above the positions). */
-  readonly railFolded = signal(this.readFlag(this.railKey));
-  setRailFolded(v: boolean): void {
-    this.railFolded.set(v);
-    this.writeFlag(this.railKey, v);
-  }
+  readonly railFolded = this.uiPrefs.railFolded;
+  readonly setRailFolded = this.uiPrefs.setRailFolded.bind(this.uiPrefs);
 
-  private readonly cardsOpenKey = 'lp-close-advisor-cards-open';
   /** Expand all / Collapse all, remembered: new positions open or closed to match. */
-  protected readonly cardsOpenDefault = signal(this.readFlag(this.cardsOpenKey));
+  protected readonly cardsOpenDefault = this.uiPrefs.cardsOpenDefault;
   /** Rows already opened by the remembered default (so closing one by hand keeps it closed). */
   private readonly autoOpened = new Set<string>();
   protected readonly allCardsOpen = computed(() => {
@@ -584,8 +544,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     const rows = this.assessments().map((a) => this.rowId(a));
     rows.forEach((id) => this.autoOpened.add(id));
     this.expanded.set(open ? new Set(rows) : new Set());
-    this.cardsOpenDefault.set(open);
-    this.writeFlag(this.cardsOpenKey, open);
+    this.uiPrefs.setCardsOpenDefault(open);
   }
   /** Opens new positions when the remembered default is "all open". */
   private openNewCards(): void {
@@ -604,21 +563,6 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     return this.journal.checkRows().filter((p) => p.t >= since && isOpenCall(p)).length;
   });
 
-  private readFlag(key: string): boolean {
-    try {
-      return localStorage.getItem(key) === '1';
-    } catch {
-      return false;
-    }
-  }
-  private writeFlag(key: string, v: boolean): void {
-    try {
-      localStorage.setItem(key, v ? '1' : '0');
-    } catch {
-      // Remembered for this session only.
-    }
-  }
-
   /** How many tracked wallets are HawkFi ones (for the Positions tab's wallets line). */
   protected readonly hawkfiCount = computed(() => this.settings.wallets().filter((w) => w.hawkfi).length);
 
@@ -632,27 +576,12 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   /** Settings: show the data keys in clear (they're masked by default). */
   protected readonly showKeys = signal(false);
 
-  private readonly tabKey = 'lp-close-advisor-tab';
-  protected readonly tab = signal<string>(this.loadTab());
-
-  private loadTab(): string {
-    try {
-      const t = localStorage.getItem(this.tabKey);
-      return t && ['positions', 'check', 'record', 'settings'].includes(t) ? t : 'positions';
-    } catch {
-      return 'positions';
-    }
-  }
+  protected readonly tab = this.uiPrefs.tab;
 
   setTab(t: string): void {
-    this.tab.set(t);
+    this.uiPrefs.setTab(t);
     // Opening Track record re-scores past checks now (otherwise every 10 minutes).
     if (t === 'record') void this.refreshReplays(true);
-    try {
-      localStorage.setItem(this.tabKey, t);
-    } catch {
-      // Remembered for this session only.
-    }
   }
 
   /**
@@ -742,25 +671,9 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   }
 
   /** Privacy mode (on by default): wallet and position addresses show as •••• everywhere. */
-  protected readonly privacy = signal(this.loadPrivacy());
-  readonly walletText = (a: string) => (this.privacy() ? '••••' : short(a));
-
-  private loadPrivacy(): boolean {
-    try {
-      return localStorage.getItem('lp-close-advisor-privacy') !== 'off';
-    } catch {
-      return true;
-    }
-  }
-
-  togglePrivacy(): void {
-    this.privacy.update((v) => !v);
-    try {
-      localStorage.setItem('lp-close-advisor-privacy', this.privacy() ? 'on' : 'off');
-    } catch {
-      // Storage unavailable: lasts for this session.
-    }
-  }
+  protected readonly privacy = this.uiPrefs.privacy;
+  readonly walletText = this.uiPrefs.walletText;
+  readonly togglePrivacy = this.uiPrefs.togglePrivacy.bind(this.uiPrefs);
 
   protected walletTip(w: TrackedWallet): string {
     const r = this.resolved().get(w.address);
@@ -910,21 +823,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
       clearInterval(liveTimer);
       if (seconds > 0) liveTimer = setInterval(() => this.whenDue('live', HIDDEN_LIVE_MS) && this.liveTick(), Math.max(10, seconds) * 1000);
     });
-    // Theme: spartan's components key off a `dark` class on <html> (index.html sets it before first paint).
-    const darkQuery = matchMedia('(prefers-color-scheme: dark)');
-    const applyTheme = () => {
-      const t = this.theme();
-      document.documentElement.classList.toggle('dark', t === 'dark' || (t === 'system' && darkQuery.matches));
-    };
-    effect(applyTheme);
-    // Base colour: a data-base attribute on <html> picks the token set in styles.css (Stone has none).
-    effect(() => {
-      const b = this.baseColor();
-      if (b === 'stone') document.documentElement.removeAttribute('data-base');
-      else document.documentElement.setAttribute('data-base', b);
-    });
-    darkQuery.addEventListener('change', applyTheme);
-    destroyRef.onDestroy(() => darkQuery.removeEventListener('change', applyTheme));
+    // Theme and base colour are applied to <html> by UiPrefsStore.
     void this.pingJournal();
     const clockTimer = setInterval(() => {
       this.clock.set(Date.now());
@@ -940,15 +839,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     }, 10 * 60_000);
     destroyRef.onDestroy(() => clearInterval(usageLogTimer));
     effect(() => this.tab() === 'settings' && untracked(() => this.refreshUsage()));
-    // Ctrl+Shift+H toggles privacy mode.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') {
-        e.preventDefault();
-        this.togglePrivacy();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    destroyRef.onDestroy(() => document.removeEventListener('keydown', onKey));
+    // Ctrl+Shift+H (privacy mode) is handled by UiPrefsStore.
     // Market volume rhythm: rebuilt hourly (refresh is a no-op while the cached curve is fresh).
     this.rhythm.refresh().catch(() => undefined);
     const rhythmTimer = setInterval(() => this.rhythm.refresh().catch(() => undefined), 10 * 60_000);
@@ -3551,8 +3442,6 @@ interface CheckPrefs {
   /** Single check rows removed from the Pools card. */
   hiddenIds?: string[];
 }
-
-type BaseColor = 'stone' | 'slate' | 'zinc' | 'neutral' | 'gray';
 
 /** Recent drift (last 30 minutes) as log price change per minute. */
 function trendPerMin(pace: VolumePace): number {
