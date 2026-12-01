@@ -74,7 +74,7 @@ import { HlmBadge, BadgeVariants } from '@spartan-ng/helm/badge';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { KnownLpsLine } from './known-lps/known-lps-line';
 import { rankPools } from './pool-pick';
-import { PerfService } from './perf';
+import { PerfService, TAB_NAMES } from './perf';
 import { PnlRead, guardPnl } from './pnl-guard';
 import type { PoolPickLog } from './poolcheck';
 import { KnownLpsService } from './known-lps/known-lps.service';
@@ -895,6 +895,9 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
 
   constructor() {
     const destroyRef = inject(DestroyRef);
+    // Freeze recorder: slow render passes are named after the open tab ("render Positions").
+    this.perf.renderLabel = () => TAB_NAMES[untracked(this.tab)] ?? 'app';
+    destroyRef.onDestroy(() => (this.perf.renderLabel = () => 'app'));
     let timer: ReturnType<typeof setInterval> | undefined;
     effect(() => {
       const seconds = this.settings.thresholds().refreshSeconds;

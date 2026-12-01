@@ -1,10 +1,12 @@
-import { Injectable } from '@angular/core';
+import { Injectable, Provider, inject, ɵTracingService as TracingService, type ɵTracingSnapshot as TracingSnapshot } from '@angular/core';
 
 /**
  * Freeze recorder: what blocks the page and what you were doing then, so UI work goes where the time
  * really goes. Records long tasks (the page blocked for 100 ms or more), slow clicks and key presses
- * (press to screen update), and the app's own heavy steps, each with its context. Rows go to
- * data/perf.jsonl every 30 s: milliseconds, step names and short control labels only.
+ * (press to screen update), the app's own heavy steps, and slow render passes ("render Positions":
+ * Angular's change detection and after-render hooks, named after the tab on screen), each with its
+ * context. A long task that no step overlaps says so (`what: 'no step'`). Rows go to data/perf.jsonl
+ * every 30 s: milliseconds, step names and short control labels only.
  */
 
 export interface PerfRow {
@@ -12,7 +14,7 @@ export interface PerfRow {
   t: number;
   kind: 'long' | 'input' | 'step';
   ms: number;
-  /** For an input: click, keydown…; for a step: its name. */
+  /** For an input: click, keydown…; for a step: its name; for a long task: 'no step' when no step overlapped it. */
   what?: string;
   /** What was going on: steps running, focus just regained, a recent click or scroll. */
   ctx?: string;
@@ -32,10 +34,21 @@ export function labelOf(el: Element | null): string {
   return raw.replace(/[1-9A-HJ-NP-Za-km-z]{32,44}/g, '…').replace(/\s+/g, ' ').trim().slice(0, 40);
 }
 
+export interface Step {
+  name: string;
+  start: number;
+  end: number;
+}
+
+/** The names of the steps overlapping `t`..`end`, each once, in the order they started. */
+export function stepsAt(t: number, end: number, steps: Step[]): string[] {
+  return [...new Set(steps.filter((x) => x.start < end && x.end > t).map((x) => x.name))];
+}
+
 /** What was going on at `t`: steps overlapping it, focus regained, the last click or scroll. */
-export function contextAt(t: number, end: number, s: { steps: { name: string; start: number; end: number }[]; focusAt: number; click?: { at: number; label: string }; scrollAt: number }): string {
+export function contextAt(t: number, end: number, s: { steps: Step[]; focusAt: number; click?: { at: number; label: string }; scrollAt: number }): string {
   const parts: string[] = [];
-  const steps = [...new Set(s.steps.filter((x) => x.start < end && x.end > t).map((x) => x.name))];
+  const steps = stepsAt(t, end, s.steps);
   if (steps.length) parts.push(`during ${steps.join(', ')}`);
   if (t - s.focusAt >= 0 && t - s.focusAt < 3000) parts.push(`${Math.round(t - s.focusAt)} ms after focus`);
   if (s.click && t - s.click.at >= 0 && t - s.click.at < 1000) parts.push(`after click "${s.click.label}"`);
@@ -43,14 +56,76 @@ export function contextAt(t: number, end: number, s: { steps: { name: string; st
   return parts.join(' · ');
 }
 
+/** The top tabs' names as the log gives them ("render Pool check"). */
+export const TAB_NAMES: Record<string, string> = { positions: 'Positions', check: 'Pool check', record: 'Track record', settings: 'Settings' };
+
+/**
+ * Angular's tracing action for a render pass: the whole tick, so change detection plus the effects,
+ * computeds read by templates and after-render hooks it runs (and in dev builds the second
+ * no-changes check, so dev numbers run higher than a production build; compare like with like).
+ * The first bootstrap render and a tick asked for during another tick aren't timed.
+ */
+const CHANGE_DETECTION = 0;
+
+/**
+ * Times Angular's render passes. Angular has no public hook around a whole pass, so this is given
+ * to it as its tracing service (`ɵTracingService`, see `providePerfRenders`): Angular takes a
+ * snapshot whenever something asks for a redraw and runs the next pass through `run`. One object
+ * serves every snapshot, so a pass under STEP_MS costs two clock reads and allocates nothing; a
+ * slower one is handed to `onSlow`.
+ */
+export class RenderTimer implements TracingSnapshot {
+  constructor(
+    private readonly now: () => number,
+    private readonly onSlow: (start: number, end: number) => void,
+  ) {}
+
+  snapshot(): RenderTimer {
+    return this;
+  }
+
+  dispose(): void {}
+
+  run<T>(action: number, fn: () => T): T {
+    if (action !== CHANGE_DETECTION) return fn();
+    const start = this.now();
+    try {
+      return fn();
+    } finally {
+      const end = this.now();
+      if (end - start >= STEP_MS) {
+        // Never let the timer throw into (or replace the result of) Angular's own pass.
+        try {
+          this.onSlow(start, end);
+        } catch {
+          // A pass that can't be logged is simply not logged.
+        }
+      }
+    }
+  }
+}
+
+/** Times render passes into the freeze recorder (app.config.ts). Without it renders go untimed. */
+export function providePerfRenders(): Provider {
+  return { provide: TracingService, useFactory: () => inject(PerfService).renders };
+}
+
 @Injectable({ providedIn: 'root' })
 export class PerfService {
   private readonly rows: PerfRow[] = [];
-  private readonly steps: { name: string; start: number; end: number }[] = [];
+  private readonly steps: Step[] = [];
   private focusAt = -1e9;
   private scrollAt = -1e9;
   private click?: { at: number; label: string };
   private seq = 0;
+
+  /** What the page shows, for naming render steps; App sets it to the open tab's name. */
+  renderLabel: () => string = () => 'app';
+  /** Angular's render passes, timed (see `providePerfRenders`); slow ones become `render <label>` steps. */
+  readonly renders = new RenderTimer(
+    () => performance.now(),
+    (start, end) => this.record(`render ${this.renderLabel()}`, start, end),
+  );
 
   constructor() {
     if (typeof PerformanceObserver === 'undefined' || typeof document === 'undefined') return;
@@ -61,7 +136,11 @@ export class PerfService {
     document.addEventListener('pointerdown', (e) => (this.click = { at: now(), label: labelOf(e.target as Element) }), { capture: true, passive: true });
     try {
       new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) if (e.duration >= LONG_MS) this.push('long', e.duration, e.startTime, undefined, contextAt(e.startTime, e.startTime + e.duration, this.state()));
+        for (const e of list.getEntries()) {
+          if (e.duration < LONG_MS) continue;
+          const end = e.startTime + e.duration;
+          this.push('long', e.duration, e.startTime, stepsAt(e.startTime, end, this.steps).length ? undefined : 'no step', contextAt(e.startTime, end, this.state()));
+        }
       }).observe({ type: 'longtask', buffered: true });
     } catch {}
     try {
@@ -96,7 +175,10 @@ export class PerfService {
   }
 
   private done(name: string, start: number): void {
-    const end = performance.now();
+    this.record(name, start, performance.now());
+  }
+
+  private record(name: string, start: number, end: number): void {
     this.steps.push({ name, start, end });
     if (this.steps.length > 200) this.steps.splice(0, this.steps.length - 200);
     if (end - start >= STEP_MS) this.push('step', end - start, start, name, contextAt(start, end, this.state()));

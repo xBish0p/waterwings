@@ -16,14 +16,6 @@ export class GmgnService {
     () => this.settings.thresholds().gmgnPlan || 5,
   );
 
-  constructor() {
-    // Temporary: GMGN field names (no values or addresses) to data/gmgn-fields.jsonl, to spot Proxima fields.
-    this.client.onFields = (line) => {
-      const t = Date.now();
-      void fetch('/api/journal/gmgn-fields', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([{ id: `${line.path}:${t}`, t, ...line }]) }).catch(() => undefined);
-    };
-  }
-
   get enabled(): boolean {
     return !!this.settings.keys().gmgn;
   }

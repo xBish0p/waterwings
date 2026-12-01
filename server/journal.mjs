@@ -48,8 +48,6 @@ const FILES = {
   'lp-flow': join(DATA, 'lp-flow.jsonl'),
   // Freeze recorder (src/app/perf.ts): long tasks, slow clicks and slow steps, milliseconds only.
   perf: join(DATA, 'perf.jsonl'),
-  // Temporary: GMGN answer field names and holder tags (names only), to spot new fields (Proxima bundles).
-  'gmgn-fields': join(DATA, 'gmgn-fields.jsonl'),
 };
 const MODEL = join(DATA, 'model.json');
 // Solana Tracker credits used this billing period (no key, just counts).
