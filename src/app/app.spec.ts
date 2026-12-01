@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { App } from './app';
+import { JournalService } from './journal.service';
+import { SNAPSHOT_VERSION } from './check-log';
 
 describe('App shell', () => {
   beforeEach(() => {
@@ -26,7 +28,128 @@ describe('App shell', () => {
     expect(errors).toEqual([]);
     fixture.destroy();
   });
+});
 
+/**
+ * Smoke spec (docs/srs-component-split.md, WP-0): every top tab rendered with made-up content, checked
+ * by landmarks (section labels and headings) and no console errors. Every work package of the split
+ * must keep it passing. The journal comes in through faked fetch answers; the positions and the alert
+ * are seeded in `seed` below, the one place to change when that state moves into a store.
+ */
+describe('App smoke (every tab with content)', () => {
+  // Made-up, address-shaped strings (base58 alphabet), never real addresses.
+  const POOL = 'FakePoo1111111111111111111111111111111111111';
+  const MINT = 'FakeMint111111111111111111111111111111111111';
+  const WALLET = 'FakeWa11et11111111111111111111111111111111111';
+  const SOL = 'So11111111111111111111111111111111111111112';
+  const holding = {
+    wallet: { address: WALLET, label: 'Test wallet', hawkfi: false },
+    poolAddress: POOL, tokenX: 'FAKE', tokenY: 'SOL', tokenXMint: MINT, tokenYMint: SOL,
+    binStep: 100, balancesUsd: 150, unclaimedFeesUsd: 2, totalDepositUsd: 150, pnlUsd: 2, pnlPct: 1.3, feePerTvl24h: 4,
+    positions: ['FakePos11111111111111111111111111111111111111'], positionsOutOfRange: [], pnlReliable: true,
+  };
+  const assessment = { holding, risks: [], verdict: 'Close', reasons: [{ criterion: 'Volume', text: 'Volume faded to a third of the last hour', severity: 'high' }] };
+  const call = (c: string) => ({ call: c, reasons: ['Volume steady over the last hour'] });
+  // A Pool check as the journal keeps it, with its saved result (check-log.ts), so the log shows it in full.
+  const result = { name: 'FAKE-SOL', solUsd: 150, a: { ...assessment, verdict: 'Hold', reasons: [] }, v: call('Go'), calls: { quick: call('Go'), hold: call('Caution') } };
+  const check = {
+    id: 'smoke-check', kind: 'check', t: Date.now() - 5 * 60_000, key: POOL, pool: POOL, symbol: 'FAKE-SOL', mint: MINT,
+    inRange: true, label: 'Likely', handScore: 70, model: 'hand', verdict: 'Go', calls: { quick: 'Go', hold: 'Caution' },
+    reasons: ['Volume steady over the last hour'], plan: { depositSol: 1, bins: 60, shape: 'Spot', binStep: 100 },
+    snapshot: { v: SNAPSHOT_VERSION, r: result },
+  };
+
+  let errors: string[];
+  beforeEach(() => {
+    errors = [];
+    spyOn(console, 'error').and.callFake((...a: unknown[]) => errors.push(a.map(String).join(' ')));
+    spyOn(window, 'fetch').and.callFake((async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.endsWith('/api/journal/predictions')) return new Response(JSON.stringify([check]), { status: 200 });
+      if (url.endsWith('/api/journal/model')) return new Response('{}', { status: 200 });
+      return new Response('[]', { status: 200 });
+    }) as typeof fetch);
+    for (const k of ['lp-close-advisor-checks', 'lp-close-advisor-tab', 'lp-close-advisor-rail', 'lp-close-advisor-cards-open']) localStorage.removeItem(k);
+  });
+
+  /** State that App still owns (moves to PositionsStore / AlertsStore in later work packages). */
+  function seed(app: any): void {
+    app.assessments.set([assessment]);
+    app.pushAlert(app.rowId(assessment), Date.now(), 'close', 'Close: FAKE-SOL', 'Volume faded to a third of the last hour.');
+  }
+
+  async function setup() {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as any;
+    const journal = TestBed.inject(JournalService);
+    for (let i = 0; i < 50 && !journal.predictions().length; i++) await new Promise((r) => setTimeout(r, 10));
+    seed(app);
+    const el: HTMLElement = fixture.nativeElement;
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    await settle();
+    const tab = async (name: string) => {
+      [...el.querySelectorAll<HTMLButtonElement>('[role=tab]')].find((t) => t.textContent?.trim() === name)!.click();
+      await settle();
+    };
+    const labelled = (l: string) => el.querySelector(`[aria-label="${l}"]`);
+    const headings = () => [...el.querySelectorAll('h2, h3')].filter((h) => !h.closest('[hidden]')).map((h) => h.textContent?.trim() ?? '');
+    return { fixture, app, el, settle, tab, labelled, headings };
+  }
+
+  it('Positions: the alert and the position card', async () => {
+    const { fixture, el, labelled, headings, settle } = await setup();
+    expect(labelled('Sections')).not.toBeNull();
+    const alerts = labelled('Alerts')!;
+    expect(alerts).not.toBeNull();
+    expect(headings().some((h) => h.startsWith('Alerts · 1'))).toBeTrue();
+    expect(alerts.textContent).toContain('FAKE-SOL');
+    const cards = el.querySelectorAll('app-position-card article');
+    expect(cards.length).toBe(1);
+    // Open the card: its sections are there.
+    el.querySelector<HTMLButtonElement>('button[aria-label="Open FAKE-SOL"]')!.click();
+    await settle();
+    expect(headings()).toEqual(jasmine.arrayContaining(['Position', 'Pool', 'Signals', 'Why']));
+    expect(el.textContent).not.toContain(WALLET);
+    expect(errors).toEqual([]);
+    fixture.destroy();
+  });
+
+  it('Pool check: the form, the check log and the saved result', async () => {
+    const { fixture, el, tab, labelled, headings, settle } = await setup();
+    await tab('Pool check');
+    expect(el.querySelector('#check-input')).not.toBeNull();
+    // Open the check from the Pools column: the log opens on it, with its saved result.
+    [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => (b.title ?? '').includes('Click to open this check'))!.click();
+    await settle();
+    expect(labelled('Check log')).not.toBeNull();
+    expect(headings()).toEqual(jasmine.arrayContaining(['Check log · 1', 'FAKE-SOL']));
+    expect(el.textContent).toContain('Not live.');
+    expect(errors).toEqual([]);
+    fixture.destroy();
+  });
+
+  it('Track record: the calls, recovery and learning sections', async () => {
+    const { fixture, el, tab, headings } = await setup();
+    await tab('Track record');
+    expect(headings()).toEqual(jasmine.arrayContaining(['How the calls did', 'Recovery outlook on held positions', 'How it learns']));
+    expect(el.textContent).toContain('1 predictions journaled');
+    expect(errors).toEqual([]);
+    fixture.destroy();
+  });
+
+  it('Settings: every section', async () => {
+    const { fixture, tab, labelled, headings } = await setup();
+    await tab('Settings');
+    expect(labelled('Appearance')).not.toBeNull();
+    expect(labelled('Alert sounds')).not.toBeNull();
+    expect(headings()).toEqual(jasmine.arrayContaining(['Appearance', 'Alert sounds', 'Wallets', 'Watched wallets', 'Data keys', 'API usage']));
+    expect(errors).toEqual([]);
+    fixture.destroy();
+  });
 });
 
 describe('Pools card actions (clicks)', () => {
