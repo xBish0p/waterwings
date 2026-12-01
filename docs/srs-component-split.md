@@ -5,7 +5,7 @@ components, built by several sub-agents in parallel worktrees. It carries on fro
 `docs/component-plan.md` (agreed 3 Nov 2026), whose Phase 1 and steps 3.1 and 3.2 are done. This SRS
 replaces that plan's remaining steps (2.1-2.3, 3.3-3.6 and Phase 4).
 
-Status: **draft for Corey's approval** (1 Dec 2026). Nothing in it is built yet.
+Status: **approved** by Corey on 1 Dec 2026, with the recommended answer to each decision in section 8.
 
 ## 1. Where we are
 
@@ -211,11 +211,11 @@ That makes 15 WPs. At most 4 run at once (waves 1 and 4); waves 2 and 3 have 3 a
 | Parity drift that the tests can't see (sounds, notifications) | `AlertsStore` spec covers every alert kind's sound and notification text. The reviewer checks acceptance against the outcome. |
 | The redraw gain is smaller than hoped | Measured per wave and reported as is. If the unnamed share stays high, the after-measurement names what's left. |
 
-## 8. Decisions for Corey
+## 8. Decisions (Corey, 1 Dec 2026: "your picks")
 
-1. **Parallelism:** up to 4 agents at once in waves 1 and 4 (recommended), or fewer.
-2. **Strict parity**, no restyling during the split (recommended), with visual changes after it as their
-   own changes. Or allow small tidy-ups as we go.
-3. **Merge cadence:** one panel entry per WP, merged a wave at a time (recommended). Or one combined
-   entry per wave.
-4. **Start:** WP-0 first, on its own, then wave 1.
+1. Up to 4 agents at once (waves 1 and 4).
+2. Strict parity: no restyling during the split; visual changes come after, as their own changes.
+3. One panel entry per WP, merged a wave at a time.
+4. WP-0 first, on its own, then wave 1.
+
+Status: approved; WP-0 started 1 Dec 2026.
