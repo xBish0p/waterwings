@@ -1,5 +1,8 @@
 # Component plan
 
+> 1 Dec 2026: the remaining steps (2.1-2.3, 3.3-3.6, Phase 4) are replaced by
+> `docs/srs-component-split.md` (work packages for parallel sub-agents).
+
 Splitting the one App component (app.ts ~3,650 lines, app.html ~1,780) into stores and components,
 with fewer outside API calls on the way. Agreed with Corey on 3 Nov 2026; first focus: shared data
 and API call reduction, then card first (Corey's pick): each store comes out with the component that
