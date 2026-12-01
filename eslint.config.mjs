@@ -4,6 +4,16 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import angular from 'angular-eslint';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+// Component classes under src/app (any .ts with @Component, not specs), for the size warning below.
+const components = readdirSync('src/app', { recursive: true, withFileTypes: true })
+  .filter((f) => f.isFile() && f.name.endsWith('.ts') && !f.name.endsWith('.spec.ts'))
+  .map((f) => join(f.parentPath, f.name).replaceAll('\\', '/'))
+  .filter((f) => readFileSync(f, 'utf8').includes('@Component('));
+// A warning, not an error, while App is being split (docs/srs-component-split.md): blank lines and comments don't count.
+const maxLines = ['warn', { max: 400, skipBlankLines: true, skipComments: true }];
 
 export default tseslint.config(
   { ignores: ['dist/**', 'node_modules/**', 'libs/ui/**', '.angular/**', '.nx/**', 'coverage/**', 'tmp/**', 'out-tsc/**', 'data/**', 'screenshots/**', '.review/**'] },
@@ -30,6 +40,8 @@ export default tseslint.config(
       '@angular-eslint/template/label-has-associated-control': ['error', { controlComponents: ['hlm-switch'] }],
     },
   },
+  { files: components, rules: { 'max-lines': maxLines } },
+  { files: ['src/app/**/*.html'], rules: { 'max-lines': maxLines } },
   {
     files: ['server/**/*.mjs', 'scripts/**/*.mjs'],
     extends: [js.configs.recommended],
