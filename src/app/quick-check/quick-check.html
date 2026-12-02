@@ -54,19 +54,19 @@
       <form class="flex items-center gap-2" (submit)="$event.preventDefault(); run()">
         <input #search hlmInput class="h-11 flex-1 font-mono" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
           placeholder="Paste a pool or token address: it checks at once" aria-label="Pool or token address" [ngModel]="text()" (ngModelChange)="text.set($event); fromClipboard.set(false)" (paste)="onPaste($event)" name="address" />
-        <button hlmBtn type="submit" class="h-11" [disabled]="!text().trim() || host.checkBusy()">
-          @if (host.checkBusy() && started()) { <hlm-spinner aria-label="Checking" /> } @else { Check }
+        <button hlmBtn type="submit" class="h-11" [disabled]="!text().trim() || check.checkBusy()">
+          @if (check.checkBusy() && started()) { <hlm-spinner aria-label="Checking" /> } @else { Check }
         </button>
       </form>
       @if (fromClipboard()) { <span class="-mt-2 text-xs text-muted-foreground">From your clipboard · Enter to check</span> }
-      @if (started() && host.checkBusy()) { <span class="flex items-center gap-1.5 text-xs text-muted-foreground"><hlm-spinner aria-label="Checking" />Checking…</span> }
-      @if (started() && host.checkMessage()) { <span class="text-xs text-close">{{ host.checkMessage() }}</span> }
-      @if (started() && host.checkChoices().length) {
+      @if (started() && check.checkBusy()) { <span class="flex items-center gap-1.5 text-xs text-muted-foreground"><hlm-spinner aria-label="Checking" />Checking…</span> }
+      @if (started() && check.checkMessage()) { <span class="text-xs text-close">{{ check.checkMessage() }}</span> }
+      @if (started() && check.checkChoices().length) {
         <div class="flex flex-col gap-1">
           <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Pick a pool</span>
-          @for (r of host.rankedChoices(); track r.pool.address) {
+          @for (r of check.rankedChoices(); track r.pool.address) {
             @let c = r.pool;
-            <button type="button" class="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted/50" [class.bg-muted]="host.pickedPool() === c.address" [class.opacity-60]="r.status !== 'ok'" [title]="r.note ?? ''" (click)="host.pickPool(c)">
+            <button type="button" class="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted/50" [class.bg-muted]="check.pickedPool() === c.address" [class.opacity-60]="r.status !== 'ok'" [title]="r.note ?? ''" (click)="check.pickPool(c)">
               <span class="font-medium">{{ c.tokenX }}-{{ c.tokenY }}</span><span class="text-xs text-muted-foreground">{{ c.binStep }} bin</span>
               @if (r.badge === 'best') { <span class="text-xs text-hold">best</span> } @else if (r.badge === 'deeper') { <span class="text-xs text-muted-foreground">deeper</span> } @else if (r.status !== 'ok') { <span class="text-xs text-watch">{{ r.status }}</span> }
               <span class="flex-1"></span>

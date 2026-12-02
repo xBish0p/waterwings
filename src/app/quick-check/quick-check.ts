@@ -8,6 +8,7 @@ import { SettingsService, isSolanaAddress } from '../settings.service';
 import { checkPoolLink, gmgnUrl } from '../links';
 import { usdShort } from '../poolcheck';
 import { QuickCheckHost } from './quick-check-host';
+import { PoolCheckService } from '../pool-check.service';
 
 /**
  * Pool search from anywhere: "/" or Ctrl+K (or the header's Check pool button, or the floating button
@@ -26,6 +27,9 @@ import { QuickCheckHost } from './quick-check-host';
   },
 })
 export class QuickCheck {
+  /** The Pool check (the same as the tab's). */
+  protected readonly check = inject(PoolCheckService);
+  /** The Pools feed: Missed Opens and recent checks. */
   protected readonly host = inject(QuickCheckHost);
   private readonly settings = inject(SettingsService);
   private readonly input = viewChild<ElementRef<HTMLInputElement>>('search');
@@ -36,7 +40,7 @@ export class QuickCheck {
   protected readonly fromClipboard = signal(false);
   /** A check started from this box: its result shows here until another one starts. */
   protected readonly started = signal(false);
-  protected readonly result = computed(() => (this.started() ? this.host.quickView() : undefined));
+  protected readonly result = computed(() => (this.started() ? this.check.quickView() : undefined));
   protected readonly recent = computed(() => this.host.feedRows().slice(0, 5));
   protected readonly link = computed(() => {
     const r = this.result();
@@ -94,7 +98,7 @@ export class QuickCheck {
     this.running = a;
     this.started.set(true);
     try {
-      await this.host.quickCheck(a);
+      await this.check.quickCheck(a);
     } finally {
       this.running = undefined;
     }
@@ -123,7 +127,7 @@ export class QuickCheck {
   }
 
   protected fullCheck(): void {
-    this.host.openFullCheck();
+    this.check.openFullCheck();
     this.close();
   }
 }

@@ -2,26 +2,31 @@ import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { QuickCheck } from './quick-check';
 import { QuickCheckHost, QuickView } from './quick-check-host';
+import { PoolCheckService } from '../pool-check.service';
 
 describe('QuickCheck', () => {
   const view = signal<QuickView | undefined>(undefined);
   let checked: string[];
-  const host = (): QuickCheckHost => ({
+  /** The Pool check, faked: only what the box reads. */
+  const check = () => ({
     quickView: view,
     checkBusy: signal(false),
     checkMessage: signal(''),
     checkChoices: signal([]),
     rankedChoices: signal([]),
     pickedPool: signal(''),
-    missedOpens: signal([]),
-    feedRows: signal([]),
     quickCheck: async (a: string) => {
       checked.push(a);
       view.set({ name: 'NEWTKN-SOL', pool: 'P', binStep: 100, quick: { call: 'Open' }, hold: { call: 'Wait' }, warnings: [], filling: false });
     },
     pickPool: async () => undefined,
-    openCheck: () => undefined,
     openFullCheck: () => undefined,
+  });
+  /** The Pools feed, faked. */
+  const host = (): QuickCheckHost => ({
+    missedOpens: signal([]),
+    feedRows: signal([]),
+    openCheck: () => undefined,
     callText: () => ({ text: 'Wait', tone: 'watch' }),
     shortAge: () => '1h',
   });
@@ -29,7 +34,7 @@ describe('QuickCheck', () => {
   beforeEach(() => {
     checked = [];
     view.set(undefined);
-    TestBed.configureTestingModule({ providers: [{ provide: QuickCheckHost, useFactory: host }] });
+    TestBed.configureTestingModule({ providers: [{ provide: QuickCheckHost, useFactory: host }, { provide: PoolCheckService, useFactory: check }] });
   });
 
   async function setup() {
@@ -79,7 +84,7 @@ describe('QuickCheck', () => {
   it('a paste that is not an address is just pasted, and Enter right after a paste does not check twice', async () => {
     let finish!: () => void;
     const { el, key, fixture } = await setup();
-    const h = TestBed.inject(QuickCheckHost);
+    const h = TestBed.inject(PoolCheckService);
     h.quickCheck = (a: string) => (checked.push(a), new Promise<void>((ok) => (finish = ok)));
     await key({ key: '/' });
     const input = el.querySelector<HTMLInputElement>('input[aria-label="Pool or token address"]')!;
