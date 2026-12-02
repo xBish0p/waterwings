@@ -158,7 +158,12 @@ function byLevel(rs: Reason[]) {
   return { close: rs.filter((r) => r.level === 'Close'), watch: rs.filter((r) => r.level === 'Watch'), hold: rs.filter((r) => r.level === 'Hold') };
 }
 
+/** Every Volume row goes through decided(), so a Volume reason that decided the call always shows against. */
 function volumeRow(a: Assessment, dec: Decider[]): CheckRow {
+  return decided(volumeRead(a, dec), dec);
+}
+
+function volumeRead(a: Assessment, dec: Decider[]): CheckRow {
   const rs = a.reasons.filter((r) => r.criterion === 'Volume');
   const { close, watch, hold } = byLevel(rs);
   const detail: string[] = [];
@@ -168,9 +173,9 @@ function volumeRow(a: Assessment, dec: Decider[]): CheckRow {
   const half = a.tp?.halfLifeMin;
   const fadingFast = half !== undefined && half < 45;
   if (fadingFast) detail.push(`Volume half-life ${Math.round(half!)} minutes.`);
-  const decides = dec.length > 0 || undefined;
-  if (!rs.length && !tv) {
-    if (!a.pace && dec.length) return decided({ area: 'Volume', pull: 'mixed', weight: 1, phrase: 'No candle data', detail: ['No recent candles for this pool.'], clause: 'there is no candle data yet', flip: 'candle data comes in for the pool' }, dec);
+  const noCandles = dec.some((d) => /No recent candle data/.test(d.text));
+  if (noCandles || (!rs.length && !tv && !fadingFast)) {
+    if (noCandles) return { area: 'Volume', pull: 'mixed', weight: 1, phrase: 'No candle data', detail: [...detail, 'No recent candles for this pool.'], clause: 'there is no candle data yet', flip: 'candle data comes in for the pool' };
     return { area: 'Volume', pull: 'none', weight: 0, phrase: a.pace ? 'No volume read yet' : 'No candle data', detail: detail.length ? detail : ['No volume read yet.'] };
   }
   const has = (re: RegExp, list: Reason[]) => list.some((r) => re.test(r.text));
@@ -178,12 +183,12 @@ function volumeRow(a: Assessment, dec: Decider[]): CheckRow {
   const busy = positive.length > 0;
   // Any Close or Watch volume reason (or fast fading) decides against opening, whatever else is busy.
   if (close.length) {
-    return { area: 'Volume', pull: 'against', weight: 3, phrase: busy ? 'Busy, but leaving fast' : 'Leaving fast', detail, decides, clause: 'volume is leaving fast', flip: 'volume stops falling for 15 minutes' };
+    return { area: 'Volume', pull: 'against', weight: 3, phrase: busy ? 'Busy, but leaving fast' : 'Leaving fast', detail, clause: 'volume is leaving fast', flip: 'volume stops falling for 15 minutes' };
   }
   if (watch.length || fadingFast) {
     const phrase = has(/leaving/, watch) ? 'Leaving, not confirmed yet' : has(/No recent volume/, watch) ? 'No recent volume' : busy ? 'Busy, but fading' : 'Fading';
     const clause = phrase === 'No recent volume' ? 'there is no recent volume' : busy ? 'volume is busy but fading' : 'volume is fading';
-    return { area: 'Volume', pull: 'against', weight: 2, phrase, detail, decides, clause, flip: phrase === 'No recent volume' ? 'volume comes back to the pool' : 'volume holds steady for 10 minutes' };
+    return { area: 'Volume', pull: 'against', weight: 2, phrase, detail, clause, flip: phrase === 'No recent volume' ? 'volume comes back to the pool' : 'volume holds steady for 10 minutes' };
   }
   if (busy) {
     const strong = has(/spiking/, positive) || has(/Busy token/, positive);
@@ -319,13 +324,12 @@ function feeRow(a: Assessment, quick: HorizonCall | undefined, tpWindowMin: numb
   if (a.tp && solUsd) detail.push(`Fees about ${((a.tp.feesPerMinUsd * 60) / solUsd).toFixed(3)} SOL/h for this size now (estimate, before price moves)`);
   const health = a.reasons.filter((r) => r.criterion === 'Pool health' && r.level !== 'Hold');
   detail.push(...health.map((r) => r.text));
-  const decides = dec.length > 0 || undefined;
-  if (health.length) return { area: 'Fee edge', pull: 'against', weight: 3, phrase: 'Pool flagged', detail, decides, clause: 'the pool itself is flagged' };
+  if (health.length) return decided({ area: 'Fee edge', pull: 'against', weight: 3, phrase: 'Pool flagged', detail, clause: 'the pool itself is flagged' }, dec);
   if (g === undefined) return { area: 'Fee edge', pull: 'none', weight: 0, phrase: 'No fee projection', detail: detail.length ? detail : ['Needs price history to project fees.'] };
   const lbl = `${signed(g)} in ${tpWindowMin} min`;
   if (g >= QUICK_MIN_TP_PCT) return { area: 'Fee edge', pull: 'for', weight: g >= 5 ? 3 : 2, phrase: `${lbl} expected`, detail, clause: `fees should earn about ${signed(g, 0)} in ${tpWindowMin} minutes` };
   // Under the +2% Quick minimum an Open becomes a Wait, so it always counts against.
-  return { area: 'Fee edge', pull: 'against', weight: g >= QUICK_MIN_TP_PCT / 2 ? 1 : 2, phrase: `Only ${lbl}`, detail, decides, clause: `fees only promise ${signed(g)} in ${tpWindowMin} minutes`, flip: `the ${tpWindowMin}-minute take profit reaches +${QUICK_MIN_TP_PCT}%` };
+  return decided({ area: 'Fee edge', pull: 'against', weight: g >= QUICK_MIN_TP_PCT / 2 ? 1 : 2, phrase: `Only ${lbl}`, detail, clause: `fees only promise ${signed(g)} in ${tpWindowMin} minutes`, flip: `the ${tpWindowMin}-minute take profit reaches +${QUICK_MIN_TP_PCT}%` }, dec);
 }
 
 /** The five rows, always in CHECK_ORDER, with the reasons that decided the call placed in theirs. */

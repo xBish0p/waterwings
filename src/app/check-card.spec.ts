@@ -97,7 +97,7 @@ describe('check card', () => {
     expect(c.word).toBe('Wait');
     expect(c.rows[0]).toEqual(jasmine.objectContaining({ pull: 'against', weight: 2, phrase: 'Busy, but fading', decides: true }));
     expect(c.rows[1]).toEqual(jasmine.objectContaining({ pull: 'against', decides: true }));
-    expect(c.rows[4]).toEqual(jasmine.objectContaining({ area: 'Fee edge', pull: 'against', weight: 1, phrase: 'Only +1.4% in 20 min', decides: true }));
+    expect(c.rows[4]).toEqual(jasmine.objectContaining({ area: 'Fee edge', pull: 'against', weight: 2, phrase: 'Only +1.4% in 20 min', decides: true }));
     expect(c.flip?.to).toBe('Open');
     expect(c.flip?.items.length).toBeGreaterThan(1);
     expect(c.summary).toMatch(/^[A-Z].*\.$/);
@@ -180,6 +180,21 @@ describe('check card', () => {
     expect(c.rows[1]).toEqual(jasmine.objectContaining({ area: 'Price', pull: 'against', weight: 3, phrase: 'Down hard in 24h', decides: true }));
     expect(c.rows[2].decides).toBeUndefined();
     expect(c.summary).toMatch(/^Price is down hard over 24 hours/);
+  });
+
+  it('a no-candles Wait shows in Volume even when the token is busy on other DEXes', () => {
+    const noCandles = 'No recent candle data, so volume and price action are unknown.';
+    const a = assessment({ reasons: [reason('Hold', 'Volume', 'Busy token: $12k/min.')], extra: { pace: undefined, tokenVolume: { perMin5m: 12000, interesting: true } } });
+    const c = checkCard(base(a, call('Caution', { reasons: [noCandles] })));
+    expect(c.rows[0]).toEqual(jasmine.objectContaining({ pull: 'against', weight: 2, phrase: 'No candle data', decides: true }));
+    expect(c.summary).toMatch(/^There is no candle data yet/);
+    expect(c.flip?.items).toContain('candle data comes in for the pool');
+  });
+
+  it('a fast fade decides the Wait even with no volume reasons or token figures', () => {
+    const a = assessment({ extra: { tp: { halfLifeMin: 30, feesPerMinUsd: 1 } } });
+    const c = checkCard(base(a, call('Caution', { gainPct: 4, reasons: ['Volume is fading fast: half-life 30 minutes.'] })));
+    expect(c.rows[0]).toEqual(jasmine.objectContaining({ pull: 'against', weight: 2, phrase: 'Fading', decides: true }));
   });
 
   it('weights and the bar: cut-offs, and both ways split half and half', () => {
