@@ -67,6 +67,8 @@ describe('StService', () => {
     spyOn(window, 'fetch').and.callFake((async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/api/journal/st-usage')) return new Response(init?.method === 'PUT' ? '{"ok":true}' : '{}', { status: 200 });
+      // Only Solana Tracker calls count (not a request left running by an earlier spec).
+      if (!url.startsWith('https://data.solanatracker.io/')) return new Response('[]', { status: 200 });
       calls.push(url);
       if (status !== 200) return new Response('{}', { status });
       if (url.endsWith('/bundlers')) return new Response(JSON.stringify({ percentage: 12 }), { status: 200 });
@@ -136,6 +138,7 @@ describe('StService', () => {
     (window.fetch as jasmine.Spy).and.callFake((async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/journal/st-usage')) return new Response('{}', { status: 200 });
+      if (!url.startsWith('https://data.solanatracker.io/')) return new Response('[]', { status: 200 });
       order.push(url.split('/tokens/')[1]);
       return new Response('{}', { status: 200 });
     }) as typeof fetch);

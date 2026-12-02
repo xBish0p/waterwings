@@ -13,6 +13,8 @@ describe('MeteoraService batching', () => {
     failBatch = false;
     spyOn(window, 'fetch').and.callFake((async (input: RequestInfo | URL) => {
       const url = String(input);
+      // Only Meteora's API counts (not a request left running by an earlier spec).
+      if (!url.startsWith('https://dlmm.datapi.meteora.ag')) return new Response('[]', { status: 200 });
       calls.push(url);
       if (url.includes('filter_by=')) {
         if (failBatch) return new Response('{}', { status: 500 });

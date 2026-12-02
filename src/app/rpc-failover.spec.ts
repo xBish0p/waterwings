@@ -17,6 +17,9 @@ describe('RPC failover', () => {
     backupGate.pausedUntil = 0;
     resetRpcFailover();
     (window as any).fetch = async (url: string) => {
+      // Only this spec's two RPCs count: a request left running by an earlier spec (a journal or
+      // candles read) mustn't show up as a backup hit.
+      if (url !== PUBLIC_RPC && !url.startsWith('https://backup.test')) return new Response('[]', { status: 200 });
       const which = url === PUBLIC_RPC ? 'public' : 'backup';
       hits.push(which);
       if (which === 'public' && publicStatus !== 200) return new Response('', { status: publicStatus });
