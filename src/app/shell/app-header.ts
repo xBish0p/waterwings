@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, output, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -42,7 +42,10 @@ export class AppHeader {
   readonly openSearch = output<void>();
 
   protected readonly marketClock = computed(() => marketClock(this.positions.clock(), this.rhythm.rhythm()));
-  protected readonly limitNote = this.usageStore.limitNote.bind(this.usageStore);
+  protected limitNote(): string | undefined {
+    this.gateTick();
+    return this.usageStore.limitNote();
+  }
   protected readonly privacy = this.uiPrefs.privacy;
   protected readonly togglePrivacy = this.uiPrefs.togglePrivacy.bind(this.uiPrefs);
   protected readonly loading = this.refresh.loading;
@@ -55,11 +58,23 @@ export class AppHeader {
 
   /** Notification permission isn't a signal: a change to it redraws the header straight away. */
   private readonly permission = signal(0);
+  /** Rate-limit pauses aren't signals either: look again every 5 s (App used to on its frequent redraws). */
+  private readonly gateTick = signal(0);
   constructor() {
+    const destroyRef = inject(DestroyRef);
+    let status: PermissionStatus | undefined;
     navigator.permissions
       ?.query({ name: 'notifications' })
-      .then((s) => (s.onchange = () => this.permission.update((n) => n + 1)))
+      .then((s) => {
+        status = s;
+        s.onchange = () => this.permission.update((n) => n + 1);
+      })
       .catch(() => undefined);
+    const t = setInterval(() => this.gateTick.update((n) => n + 1), 5_000);
+    destroyRef.onDestroy(() => {
+      clearInterval(t);
+      if (status) status.onchange = null;
+    });
   }
   protected alertsOn(): boolean {
     this.permission();

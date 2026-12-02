@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { UiPrefsStore } from '../ui-prefs.store';
 import { WalletsStore } from '../wallets.store';
+import { whenEl } from '../when-el';
 
 /**
  * Jumps into Settings from the header and the Positions tab (the same steps as App's `openChanges`
@@ -14,13 +15,14 @@ export class ShellNav {
   /** The header's "N waiting": Settings, scrolled to Changes waiting. */
   openChanges(): void {
     this.uiPrefs.setTab('settings');
-    setTimeout(() => document.getElementById('changes-waiting')?.scrollIntoView({ block: 'start' }), 50);
+    // Settings loads when first opened, so wait for the section if it isn't there yet.
+    setTimeout(() => whenEl('changes-waiting', (el) => el.scrollIntoView({ block: 'start' })), 50);
   }
 
   /** Opens Settings at the Wallets section (optionally with the add form open). */
   manageWallets(add = false): void {
     this.uiPrefs.setTab('settings');
     if (add) this.wallets.openAdd();
-    setTimeout(() => document.getElementById('wallets-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    setTimeout(() => whenEl('wallets-settings', (el) => el.scrollIntoView({ behavior: 'smooth', block: 'start' })));
   }
 }

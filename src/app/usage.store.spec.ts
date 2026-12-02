@@ -1,3 +1,4 @@
+import { geckoGate } from './gecko';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { UsageStore } from './usage.store';
@@ -64,13 +65,17 @@ describe('UsageStore', () => {
   it('says when the Solana RPC is rate limited, and nothing when no gate is paused', () => {
     const store = TestBed.inject(UsageStore);
     const saved = rpcGate.pausedUntil;
+    // GeckoTerminal's gate is shared too: another spec may have left it paused.
+    const savedGecko = geckoGate.pausedUntil;
     try {
       rpcGate.pausedUntil = 0;
+      geckoGate.pausedUntil = 0;
       expect(store.limitNote()).toBeUndefined();
       rpcGate.pausedUntil = Date.now() + 60_000;
       expect(store.limitNote()).toMatch(/RPC rate limited/);
     } finally {
       rpcGate.pausedUntil = saved;
+      geckoGate.pausedUntil = savedGecko;
     }
   });
 
