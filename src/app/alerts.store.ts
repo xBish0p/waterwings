@@ -9,8 +9,8 @@ import { ALARM_ICON, Alarm, SNOOZE_MS, TimeStopCard, TitleCard, alarmActive, inQ
 import { SOUNDS, Sound, play, soundFor } from './sounds';
 
 /**
- * What the alarm needs from the page while the open positions still live in App (until WP-2c moves
- * them into PositionsStore): the open cards, and bringing a card up when its notification is clicked.
+ * What the alarm reads from the positions (wired by AppStartup): the open cards, and bringing a card
+ * up when its notification is clicked.
  */
 export interface AlarmSource {
   /** Open cards for the tab title and the alarm's pair name. */
@@ -24,8 +24,8 @@ const TIME_STOPS_KEY = 'lp-close-advisor-timestops-fired';
 
 /**
  * The alerts box, desktop notifications and sounds, and the Close alarm (siren, sticky notification,
- * flashing tab, time stops). App and the position cards read it; App's refreshes raise alerts through
- * `notify` and `pushAlert`.
+ * flashing tab, time stops). The Positions tab and the cards read it; the refreshes, the sell-off watch
+ * and incoming alerts raise alerts through `notify` and `pushAlert`.
  */
 @Injectable({ providedIn: 'root' })
 export class AlertsStore {
@@ -156,7 +156,7 @@ export class AlertsStore {
 
   /**
    * Starts the alarm: checked every 5 s (the siren repeats every 30 s, at most 5 times), and the tab title and icon flash every second while one
-   * is unacknowledged. `source` gives the open cards (App's positions, until they move to a store).
+   * is unacknowledged. `source` gives the open cards (wired by AppStartup).
    */
   start(source: AlarmSource, destroyRef: DestroyRef): void {
     this.source = source;

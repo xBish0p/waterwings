@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { PositionsTab } from './positions-tab';
 import { ShellNav } from '../shell/shell-nav';
-import { CardHost } from '../position-card/card-host';
+import { CardsStore } from '../cards.store';
 import { PositionsRefreshService } from '../positions-refresh.service';
 import { SettingsService } from '../settings.service';
 import { Assessment, TrackedWallet, Verdict } from '../models';
@@ -36,17 +36,18 @@ describe('PositionsTab', () => {
   function make(list: Assessment[], wallets: TrackedWallet[]) {
     const refresh = { assessments: signal(list), loading: signal(false), lastRun: signal(new Date()) };
     const nav = { manageWallets: jasmine.createSpy('manageWallets'), openChanges: () => undefined };
+    const cards = { setCardsOpen: jasmine.createSpy('setCardsOpen'), toggle: () => undefined };
     TestBed.configureTestingModule({
       providers: [
         { provide: PositionsRefreshService, useValue: refresh },
         { provide: ShellNav, useValue: nav },
-        { provide: CardHost, useValue: { toggle: () => undefined, toggleWaiting: () => undefined, walletText: () => '••••' } },
+        { provide: CardsStore, useValue: cards },
       ],
     });
     TestBed.inject(SettingsService).wallets.set(wallets);
     const f = TestBed.createComponent(PositionsTab);
     f.detectChanges();
-    return { f, el: f.nativeElement as HTMLElement, nav, refresh };
+    return { f, el: f.nativeElement as HTMLElement, nav, refresh, cards };
   }
 
   it('lists the cards Close first, filters by verdict, and counts the wallets', async () => {
@@ -71,12 +72,10 @@ describe('PositionsTab', () => {
     f.destroy();
   });
 
-  it('passes Expand all up to App', () => {
-    const { f, el } = make([fakeAssessment(1, 'Hold')], [{ address: 'FakeWallet', label: 'Main', hawkfi: false }]);
-    let open: boolean | undefined;
-    f.componentInstance.cardsOpen.subscribe((v) => (open = v));
+  it('Expand all goes to the cards store (remembered there for new positions)', () => {
+    const { f, el, cards } = make([fakeAssessment(1, 'Hold')], [{ address: 'FakeWallet', label: 'Main', hawkfi: false }]);
     ([...el.querySelectorAll('button')].find((b) => b.textContent?.includes('Expand all')) as HTMLButtonElement).click();
-    expect(open).toBeTrue();
+    expect(cards.setCardsOpen).toHaveBeenCalledOnceWith(true);
     f.destroy();
   });
 });

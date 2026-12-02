@@ -124,3 +124,37 @@ describe('UsageStore', () => {
     }
   });
 });
+
+describe('UsageStore: journal server and usage log', () => {
+  it('the journal is up when its route answers 200 or 404, down when the request fails', async () => {
+    const fetchSpy = spyOn(window, 'fetch').and.resolveTo(new Response('', { status: 404 }));
+    const store = TestBed.inject(UsageStore);
+    expect(store.journalUp()).toBeUndefined();
+    await store.pingJournal();
+    expect(store.journalUp()).toBeTrue();
+    fetchSpy.and.resolveTo(new Response('', { status: 502 }));
+    await store.pingJournal();
+    expect(store.journalUp()).toBeFalse();
+    fetchSpy.and.rejectWith(new TypeError('offline'));
+    await store.pingJournal();
+    expect(store.journalUp()).toBeFalse();
+  });
+
+  it('logs the last 10 minutes of outside calls, and nothing when there were none', () => {
+    const fetchSpy = spyOn(window, 'fetch').and.resolveTo(new Response('{}', { status: 200 }));
+    const store = TestBed.inject(UsageStore);
+    const between = spyOn(usage, 'between').and.returnValue([]);
+    const posted = () => fetchSpy.calls.allArgs().filter(([u]) => String(u).includes('/api/journal/api-usage')).length;
+    store.logRecentUsage();
+    expect(posted()).toBe(0);
+    // One outside source in the window: one post, the journal's own calls left out.
+    between.and.returnValue([
+      { source: 'Meteora', purpose: 'pools', sent: 3, cached: 0, limited: 0, failed: 0 },
+      { source: 'Journal server', purpose: 'log', sent: 9, cached: 0, limited: 0, failed: 0 },
+    ]);
+    store.logRecentUsage();
+    expect(posted()).toBe(1);
+    const body = JSON.parse(String((fetchSpy.calls.mostRecent().args[1] as RequestInit).body));
+    expect(body.map((r: { source: string }) => r.source)).toEqual(['Meteora']);
+  });
+});

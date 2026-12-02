@@ -1,16 +1,25 @@
 import { Injectable, inject } from '@angular/core';
 import { UiPrefsStore } from '../ui-prefs.store';
 import { WalletsStore } from '../wallets.store';
+import { ChecksFeedStore } from '../checks-feed.store';
 import { whenEl } from '../when-el';
 
 /**
- * Jumps into Settings from the header and the Positions tab (the same steps as App's `openChanges`
- * and `manageWallets`; App's `setTab` only adds work for Track record, so Settings goes straight to the store).
+ * The tab bar's tab switch (Track record re-scores past checks when it opens), and the jumps into
+ * Settings from the header and the Positions tab (straight to the store: only Track record adds work).
  */
 @Injectable({ providedIn: 'root' })
 export class ShellNav {
   private readonly uiPrefs = inject(UiPrefsStore);
   private readonly wallets = inject(WalletsStore);
+  private readonly feed = inject(ChecksFeedStore);
+
+  /** A tab picked in the tab bar. */
+  setTab(t: string): void {
+    this.uiPrefs.setTab(t);
+    // Opening Track record re-scores past checks now (otherwise every 10 minutes).
+    if (t === 'record') void this.feed.refreshReplays(true);
+  }
 
   /** The header's "N waiting": Settings, scrolled to Changes waiting. */
   openChanges(): void {

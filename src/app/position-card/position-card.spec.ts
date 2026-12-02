@@ -1,6 +1,5 @@
 import { TestBed } from '@angular/core/testing';
 import { PositionCard } from './position-card';
-import { CardHost } from './card-host';
 import { PositionsStore } from '../positions.store';
 import { AlertsStore } from '../alerts.store';
 import { Assessment } from '../models';
@@ -19,16 +18,9 @@ const assessment = (n: number, pnlPct: number): Assessment =>
     reasons: [],
   }) as unknown as Assessment;
 
-const host: CardHost = {
-  toggle: () => undefined,
-  toggleWaiting: () => undefined,
-  walletText: () => '••••',
-};
-
 describe('PositionCard', () => {
   beforeEach(() => {
     spyOn(window, 'fetch').and.callFake((async () => new Response('[]', { status: 200 })) as typeof fetch);
-    TestBed.configureTestingModule({ providers: [{ provide: CardHost, useValue: host }] });
   });
 
   it('shows its PnL, and works it out again only when something it reads changes', async () => {

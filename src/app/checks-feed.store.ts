@@ -6,13 +6,14 @@ import { PerfService } from './perf';
 import { PositionsStore } from './positions.store';
 import { TingResult } from './ting-queue';
 import { TingStats, tingName } from './ting-fields';
-import { CheckOrigin, FeedFilter, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, sourceTally, timeline, timelineSummary } from './pools-feed';
-import { checkLog, isOpenCall, outcomesOf, recentRows, tingFor } from './check-log';
+import { CheckOrigin, FeedFilter, SourceTally, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, sourceTally, timeline, timelineSummary } from './pools-feed';
+import { RecentRow, checkLog, isOpenCall, outcomesOf, recentRows, tingFor } from './check-log';
 import { Outcome, Prediction } from './learn';
-import { CALL_LABEL, CheckPlan, Mark, Replay, markHold, markVerdict, replayCheck, replayLine, usdShort } from './poolcheck';
+import { CheckPlan, callLabel, shortCall, Mark, Replay, markHold, markVerdict, replayCheck, replayLine, usdShort } from './poolcheck';
 import { checkPoolLink, poolLink, worthOpening } from './links';
 import { meteoraOhlcv } from './candles.service';
 import { GROUP_LABEL, GroupKind } from './exitwatch';
+import { poolLabel } from './format';
 
 /** Pinned pools, pools hidden up to a time, and single check rows removed from the Pools card. */
 export interface CheckPrefs {
@@ -24,7 +25,7 @@ export interface CheckPrefs {
 
 /**
  * What the feed reads from the rest of the page: the alert queue and Ting results (the Ting section),
- * the pools and tokens you hold, the sell-off watch and how an alert is named. App wires it in `start`.
+ * the pools and tokens you hold, the sell-off watch and how an alert is named. AppStartup wires it in `start`.
  */
 export interface FeedSource {
   /** What each processed alert turned into. */
@@ -50,14 +51,17 @@ const NO_SOURCE: FeedSource = {
   alertName: (al) => ({ name: tingName(al.text).name }),
 };
 
+/** One row of the Pools sidebar: a token's newest check, how many there were, and an earlier Open. */
+export type FeedRow = RecentRow & { n: number; openP?: Prediction; skip: boolean; sources?: SourceTally; lastAt?: number };
+
 const PREFS_KEY = 'lp-close-advisor-checks';
 const SEEN_OPENS_KEY = 'lp-close-advisor-seen-opens';
 
 /**
  * The Pools card and recent checks: one row per token with its alerts folded in, the filters, Missed
  * Opens, the queue line, timelines, marks from replays, pins and remove/undo, and the check log under
- * the Pool check. The sidebar and its rows read it directly; App keeps one-line aliases so its code
- * and template stay as they were. Running a Pool check stays in App.
+ * the Pool check, and the folded rail's badges. The sidebar, its rows and the search box read it
+ * directly; running and opening checks are PoolCheckService's and CheckActions'.
  */
 @Injectable({ providedIn: 'root' })
 export class ChecksFeedStore {
@@ -105,6 +109,13 @@ export class ChecksFeedStore {
   readonly foldedOf = (checkId: string) => this.feed().byCheck.get(checkId) ?? [];
   /** The Now strip: your running check first, then alerts without a check yet. */
   readonly nowLines = computed(() => nowOrder(this.feed().pending));
+  /** Alert checks running, waiting or retrying (the folded rail's amber badge; never-checked alerts aren't counted). */
+  readonly activeChecks = computed(() => this.nowLines().filter((l) => l.state === 'running' || l.state === 'waiting' || l.state === 'retrying').length);
+  /** Open calls from Pool checks in the last 30 minutes (the folded rail's green badge). */
+  readonly newOpens = computed(() => {
+    const since = this.clock() - 30 * 60_000;
+    return this.journal.checkRows().filter((p) => p.t >= since && isOpenCall(p)).length;
+  });
   readonly nowOpen = signal(false);
   readonly feedFilter = signal<FeedFilter>('all');
   readonly feedFilters: { id: FeedFilter; label: string }[] = [
@@ -203,8 +214,8 @@ export class ChecksFeedStore {
   }
   /** The row's call: one word when Quick and Hold agree, "Open · Wait" when they differ. */
   callText(p: any): { text: string; tone: 'hold' | 'watch' | 'muted' } {
-    const q = p.calls ? this.shortCall(p.calls.quick) : this.shortCall(p.verdict);
-    const h = p.calls ? this.shortCall(p.calls.hold) : q;
+    const q = p.calls ? shortCall(p.calls.quick) : shortCall(p.verdict);
+    const h = p.calls ? shortCall(p.calls.hold) : q;
     const tone = isOpenCall(p) ? 'hold' : q === 'Skip' && h === 'Skip' ? 'muted' : 'watch';
     return { text: q === h ? q : `${q} · ${h}`, tone };
   }
@@ -212,7 +223,7 @@ export class ChecksFeedStore {
     return m === '✓' ? 'right' : m === '✗' ? 'wrong' : 'pending';
   }
 
-  /** Re-checks asked for while a check runs wait their turn instead of being refused (App runs them). */
+  /** Re-checks asked for while a check runs wait their turn instead of being refused (CheckActions runs them). */
   private readonly recheckQueue: { latest: any }[] = [];
   readonly queuedRecheck = signal(0);
   queueRecheck(r: { latest: any }): void {
@@ -263,7 +274,7 @@ export class ChecksFeedStore {
     const byId = new Map(this.journal.checkRows().map((c) => [c.id, c] as const));
     return timelineSummary(items, (id) => {
       const c = byId.get(id);
-      return c ? this.shortCall(c.calls?.hold ?? c.verdict) : undefined;
+      return c ? shortCall(c.calls?.hold ?? c.verdict) : undefined;
     });
   }
   sharedCount(fa: { shared: boolean }[]): number {
@@ -307,10 +318,6 @@ export class ChecksFeedStore {
   /** A Recent checks row's Ting stats: its own, or for a check run by hand the token's earlier ones. */
   rowTing(p: Prediction): { stats: TingStats; earlier: boolean } | undefined {
     return tingFor(p, this.journal.checkRows(), this.ting.status().byAddress);
-  }
-  /** A call as a short badge label: Open, Wait or Skip. */
-  shortCall(c: string): string {
-    return c === 'Go' ? 'Open' : c === 'Caution' ? 'Wait' : c === 'Skip' ? 'Skip' : c;
   }
 
   /** The pool and token whose check log is shown under the Pool check. */
@@ -490,15 +497,4 @@ export class ChecksFeedStore {
     }
     this.replays.set(next);
   }
-}
-
-/** A call's label ("Open", "Wait", "Don't open"), as App's callName and labelOf. */
-function callLabel(c: string): string {
-  return (CALL_LABEL as Record<string, string>)[c] ?? c;
-}
-
-/** Meteora-style pool label: "100 bin · 2% fee" (as App's poolLabel, without the dynamic fee). */
-function poolLabel(binStep: number, base?: number): string {
-  const fee = base ? ` · ${+base.toFixed(2)}% fee` : '';
-  return `${binStep} bin${fee}`;
 }

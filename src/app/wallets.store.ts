@@ -16,8 +16,7 @@ export interface WalletError {
 /**
  * Settings → Wallets: adding, editing and removing tracked wallets, the per-wallet read errors and
  * hover text, and watched wallets (KOLs, market makers). The wallet lists themselves stay in
- * SettingsService. App keeps one-line aliases so its code and template stay as they were; the
- * positions refresh writes `walletErrors`, `walletCounts`, `resolved` and `duplicates` through them.
+ * SettingsService. The Settings and Positions components read it directly; the positions refresh writes `walletErrors`, `walletCounts`, `resolved` and `duplicates` through them.
  */
 @Injectable({ providedIn: 'root' })
 export class WalletsStore {
@@ -93,7 +92,7 @@ export class WalletsStore {
 
   /**
    * Hover text for a wallet row: label, what the address is, and the empty/last-seen note. Privacy mode
-   * and its mask come from the caller (App's privacy signal and walletText for now).
+   * and its mask come from the caller (UiPrefsStore's privacy and walletText).
    */
   walletTip(w: TrackedWallet, privacy: boolean, walletText: (a: string) => string): string {
     const r = this.resolved().get(w.address);

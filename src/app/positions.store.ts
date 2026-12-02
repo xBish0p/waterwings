@@ -15,9 +15,9 @@ import { TpRow } from './tp-row';
 import { stopText } from './position-card/card-clock';
 
 /**
- * Your open positions' state, shared by the App and the position cards: per-card figures (TP rows,
+ * Your open positions' state, shared by the refresh and the position cards: per-card figures (TP rows,
  * live calls, peaks, entry volume), which cards are open, and the card's derived lines (PnL, chips,
- * range). App refreshes and writes it; the cards read it.
+ * range). The refresh and the TP pass write it; the cards read it.
  */
 const SOL = 'So11111111111111111111111111111111111111112';
 

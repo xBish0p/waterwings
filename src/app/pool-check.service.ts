@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal, untracked } from '@angular/core';
 import { assess, momentum } from './advisor';
-import { Assessment, TokenRisk, VolumePace } from './models';
+import { Assessment, TokenRisk } from './models';
 import { CandlesService, meteoraOhlcv } from './candles.service';
 import { RefLevel } from './fib';
 import { MeteoraService } from './meteora.service';
@@ -17,14 +17,15 @@ import { sellImpact } from './cluster';
 import { PRIORITY_OPEN, PRIORITY_REST } from './rate-gate';
 import { RangeSuggestion, stayProb, suggestRange } from './range-suggest';
 import { StService } from './st.service';
-import { Tier, tierOf } from './tier';
+import { tierFor } from './tier';
+import { tokenMint } from './links';
 import { ShapeReport } from './tp-row';
 import { GMGN_OPEN, GMGN_REST } from './gmgn';
 import { GmgnService } from './gmgn.service';
 import { entryDrops, plannedWidth } from './fastdrop';
 import { compactResult } from './check-log';
 import { posModel, predict } from './learn';
-import { CheckPlan, HorizonCall, horizonCalls } from './poolcheck';
+import { CheckPlan, HorizonCall, horizonCalls, shortCall } from './poolcheck';
 import { ChartLevels, EntryPlan, EntryVerdict, MIN_HISTORY_MIN, PoolSummary, chartLevels, entryPlan, fadeMinutes, historyMinutes, plannedHolding } from './poolcheck';
 import type { PoolPickLog } from './poolcheck';
 import { ShapeName, compareShapes, distancesOf, shapeAdvice, weightsByDistance } from './shapes';
@@ -34,7 +35,7 @@ import { KnownLpsService } from './known-lps/known-lps.service';
 import { HoldersService } from './holders.service';
 import { withNormal } from './rhythm';
 import { PeakTp, Shape, SidedPlan, WidthRow, peakTp, shapeWeights, sidedBins, sidedPlan, widthSweep } from './sided';
-import { trendPctPerHour } from './recovery';
+import { trendPerMin } from './recovery';
 import { calmVolatilityPerMin, fitDecay, volatilityPerMin } from './tp';
 import { SolPrice } from './sol-price';
 import { getJson } from './http';
@@ -43,7 +44,6 @@ import { UiPrefsStore } from './ui-prefs.store';
 /** Range widths the Pool check compares (bins), plus your own. */
 const WIDTHS = [10, 20, 35, 50, 70, 100, 150, 200, 300];
 const MAX_WIDTH = 300;
-const SOL_MINT = 'So11111111111111111111111111111111111111112';
 
 /** What the Pool check result view shows. */
 export type CheckResult = {
@@ -81,7 +81,7 @@ export interface QuickView {
 export type CheckOpts = { pick?: PoolPickLog; silent?: boolean; source?: 'ting' | 'smartlp'; ting?: TingStats; smart?: SmartLpSummary; heldTokenNewPool?: boolean; gmgnRetry?: boolean };
 
 /**
- * What the check needs from code that isn't its own yet (App wires these): the SOL price shared with
+ * What the check needs from other services (AppStartup wires these): the SOL price shared with
  * the positions refresh, held tokens, the Ting dedupe (one check per pool or token at a time), the
  * check log under the result, and the token's market price.
  */
@@ -91,15 +91,6 @@ export interface PoolCheckHooks {
   share: TingDedupe['run'];
   showLog(pool: string, mint: string | undefined): void;
   marketPrice(mint: string): Promise<{ usd: number; source: 'Jupiter' | 'GeckoTerminal' } | undefined>;
-}
-
-/** The non-SOL token of a pool, for links. */
-export const tokenMint = (h: { tokenXMint: string; tokenYMint: string }) =>
-  h.tokenYMint === SOL_MINT ? h.tokenXMint : h.tokenXMint === SOL_MINT ? h.tokenYMint : h.tokenXMint;
-
-/** A call as a short badge label: Open, Wait or Skip. */
-export function shortCall(c: string): string {
-  return c === 'Go' ? 'Open' : c === 'Caution' ? 'Wait' : c === 'Skip' ? 'Skip' : c;
 }
 
 /** "holders, Solana Tracker and GMGN" for the fill-in line. */
@@ -112,8 +103,8 @@ export function fillingText(f: { holders?: boolean; st?: boolean; gmgn?: boolean
  * The Pool check: its input (address, size, bins, shape), the run (candles, risk, holders, Known
  * LPs, the SOL-sided plan, widths and shapes, Quick 20 min / Hold calls, then holders, Solana Tracker
  * and GMGN filled in), the token's pools to pick from, the result and its journal line, the quick view
- * for the search box, GMGN retries, and the shape-switch log. App keeps one-line aliases so its code
- * and template stay as they were; Ting / Smart LP checks call `runCheck` through App.
+ * for the search box, GMGN retries, and the shape-switch log. The Pool check tab and the search box
+ * read it directly; Ting / Smart LP checks call `runCheck` from IncomingAlertsService.
  */
 @Injectable({ providedIn: 'root' })
 export class PoolCheckService {
@@ -130,7 +121,7 @@ export class PoolCheckService {
   private readonly holders = inject(HoldersService);
   private readonly uiPrefs = inject(UiPrefsStore);
 
-  /** Until App connects its own: a SOL price of this service's own, nothing held, no dedupe, no log. */
+  /** Until AppStartup connects the real ones: a SOL price of this service's own, nothing held, no dedupe, no log. */
   private hooks: PoolCheckHooks = (() => {
     const sol = new SolPrice((url) => getJson(url));
     return {
@@ -142,15 +133,15 @@ export class PoolCheckService {
     };
   })();
 
-  /** App wires what the check still needs from it (see PoolCheckHooks). */
+  /** AppStartup wires what the check needs from other services (see PoolCheckHooks). */
   connect(hooks: PoolCheckHooks): PoolCheckHooks {
     this.hooks = hooks;
     return hooks;
   }
 
   // ---- Pool check
-  // The form's fields, as signals: the Pool check tab's OnPush form binds them, so it redraws when App
-  // fills the form in (a check opened or re-run from the Pools column). The plain properties below read
+  // The form's fields, as signals: the Pool check tab's OnPush form binds them, so it redraws when
+  // CheckActions fills the form in (a check opened or re-run from the Pools column). The plain properties below read
   // them untracked, as the plain fields they were, so a check run from an effect doesn't come to depend
   // on what's typed in the form.
   readonly formInput = signal('');
@@ -232,14 +223,6 @@ export class PoolCheckService {
     const scored = this.shapeLog().filter((e) => e.result);
     return { scored: scored.length, right: scored.filter((e) => e.result!.suggestedPct > e.result!.currentPct).length, waiting: this.shapeLog().length - scored.length };
   });
-
-  /** A token's tier from its market cap and age (thresholds in Settings). */
-  private tierFor(risks: (Assessment['risks'][number] | undefined)[], now: number): Tier {
-    const t = this.settings.thresholds();
-    const mcap = risks.map((r) => r?.mcapUsd).find((x) => x !== undefined);
-    const created = risks.map((r) => r?.tokenCreatedAt).find((x) => x !== undefined);
-    return tierOf(mcap, created, now, t.establishedMcapUsd, t.establishedAgeDays);
-  }
 
   /** Pool check: a pool address runs straight away; a token address lists its pools to pick from. */
   async poolCheck(): Promise<void> {
@@ -405,7 +388,7 @@ export class PoolCheckService {
     ]);
     // Established tokens are judged on longer windows (1h/6h volume, 3h/12h trend on 5m candles).
     // Their longer candles and the token's long history don't depend on each other: fetched together.
-    const established = this.tierFor(risks, now) === 'established';
+    const established = tierFor(risks, now, this.settings.thresholds()) === 'established';
     const [estPace, long] = await Promise.all([
       established ? this.candles.establishedPace(p.address, now, checkPriority).catch(() => undefined) : Promise.resolve(undefined),
       mints.length ? this.candles.longHistory(mints[0], p.address, checkPriority) : Promise.resolve(undefined),
@@ -724,12 +707,6 @@ export class PoolCheckService {
       break; // one per round, so a backlog doesn't burst GMGN
     }
   }
-}
-
-/** Recent drift (last 30 minutes) as log price change per minute. */
-function trendPerMin(pace: VolumePace): number {
-  const pct = trendPctPerHour(pace.candles, 30);
-  return pct === undefined ? 0 : Math.log(1 + pct / 100) / 60;
 }
 
 /** A logged switch suggestion, with what's needed to replay both shapes on real candles. */

@@ -9,7 +9,8 @@ import { IncomingAlertsService } from '../incoming-alerts.service';
 import { PositionsStore } from '../positions.store';
 import { UiPrefsStore } from '../ui-prefs.store';
 import { PoolRow } from './pool-row';
-import { PoolsHost } from './pools-host';
+import { PoolCheckService } from '../pool-check.service';
+import { CheckActions, CheckRef } from '../check-actions.service';
 import { Prediction } from '../learn';
 
 /**
@@ -26,22 +27,23 @@ import { Prediction } from '../learn';
   host: { class: 'contents' },
 })
 export class PoolsSidebar {
-  protected readonly host = inject(PoolsHost);
   protected readonly ting = inject(TingService);
   private readonly feed = inject(ChecksFeedStore);
   private readonly incoming = inject(IncomingAlertsService);
   private readonly positions = inject(PositionsStore);
   private readonly uiPrefs = inject(UiPrefsStore);
+  private readonly pc = inject(PoolCheckService);
+  private readonly checkActions = inject(CheckActions);
 
   // The page's parts, under the names the template has always used.
   protected readonly railFolded = this.uiPrefs.railFolded;
-  protected readonly activeChecks = this.host.activeChecks;
-  protected readonly userChecks = this.host.userChecks;
-  protected readonly newOpens = this.host.newOpens;
+  protected readonly activeChecks = this.feed.activeChecks;
+  protected readonly userChecks = this.pc.userChecks;
+  protected readonly newOpens = this.feed.newOpens;
   protected readonly recentChecks = this.feed.recentChecks;
   protected readonly missedOpens = this.feed.missedOpens;
   protected readonly pendingSummary = this.feed.pendingSummary;
-  protected readonly checkingName = this.host.checkingName;
+  protected readonly checkingName = this.pc.checkingName;
   protected readonly queuedRecheck = this.feed.queuedRecheck;
   protected readonly feedFilter = this.feed.feedFilter;
   protected readonly feedFilters = this.feed.feedFilters;
@@ -66,7 +68,7 @@ export class PoolsSidebar {
   protected readonly toggleTing = () => this.incoming.toggleTing();
   protected readonly toggleSmartLp = () => this.incoming.toggleSmartLp();
   protected readonly markOpensSeen = (ids: string[]) => this.feed.markOpensSeen(ids);
-  protected readonly openCheck: PoolsHost['openCheck'] = (p) => this.host.openCheck(p);
+  protected readonly openCheck = (p: CheckRef) => this.checkActions.openCheck(p);
   protected readonly age = (ms: number | undefined) => this.positions.age(ms);
   protected readonly shortAge = (ms: number) => this.feed.shortAge(ms);
   protected readonly callText = (p: Prediction) => this.feed.callText(p);

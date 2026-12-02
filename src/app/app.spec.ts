@@ -2,8 +2,28 @@ import { TestBed } from '@angular/core/testing';
 import { App } from './app';
 import { JournalService } from './journal.service';
 import { SNAPSHOT_VERSION } from './check-log';
+import { holdingId } from './cards';
+import { PositionsRefreshService } from './positions-refresh.service';
+import { PositionsStore } from './positions.store';
+import { AlertsStore } from './alerts.store';
+import { ChecksFeedStore } from './checks-feed.store';
+import { CheckActions } from './check-actions.service';
+import { PoolCheckService } from './pool-check.service';
+import { UiPrefsStore } from './ui-prefs.store';
+import { IncomingAlertsService } from './incoming-alerts.service';
+import { MeteoraService } from './meteora.service';
+import { SettingsService } from './settings.service';
+
+/** The browser storage keys these specs touch, put back as they were after each spec. */
+const KEYS = ['lp-close-advisor', 'lp-close-advisor-checks', 'lp-close-advisor-tab', 'lp-close-advisor-rail', 'lp-close-advisor-cards-open', 'lp-close-advisor-seen-opens'];
+function keepStorage(): void {
+  let saved: (string | null)[] = [];
+  beforeEach(() => (saved = KEYS.map((k) => localStorage.getItem(k))));
+  afterEach(() => KEYS.forEach((k, i) => (saved[i] === null ? localStorage.removeItem(k) : localStorage.setItem(k, saved[i]!))));
+}
 
 describe('App shell', () => {
+  keepStorage();
   beforeEach(() => {
     // No network in tests: every request answers with an empty list.
     spyOn(window, 'fetch').and.callFake((async () => new Response('[]', { status: 200 })) as typeof fetch);
@@ -34,9 +54,10 @@ describe('App shell', () => {
  * Smoke spec (docs/srs-component-split.md, WP-0): every top tab rendered with made-up content, checked
  * by landmarks (section labels and headings) and no console errors. Every work package of the split
  * must keep it passing. The journal comes in through faked fetch answers; the positions and the alert
- * are seeded in `seed` below, the one place to change when that state moves into a store.
+ * are seeded into their stores in `seed` below.
  */
 describe('App smoke (every tab with content)', () => {
+  keepStorage();
   // Made-up, address-shaped strings (base58 alphabet), never real addresses.
   const POOL = 'FakePoo1111111111111111111111111111111111111';
   const MINT = 'FakeMint111111111111111111111111111111111111';
@@ -72,18 +93,17 @@ describe('App smoke (every tab with content)', () => {
     for (const k of ['lp-close-advisor-checks', 'lp-close-advisor-tab', 'lp-close-advisor-rail', 'lp-close-advisor-cards-open']) localStorage.removeItem(k);
   });
 
-  /** State that App still owns (moves to PositionsStore / AlertsStore in later work packages). */
-  function seed(app: any): void {
-    app.assessments.set([assessment]);
-    app.pushAlert(app.rowId(assessment), Date.now(), 'close', 'Close: FAKE-SOL', 'Volume faded to a third of the last hour.');
+  /** The positions and the alert, in their stores. */
+  function seed(): void {
+    TestBed.inject(PositionsRefreshService).assessments.set([assessment as any]);
+    TestBed.inject(AlertsStore).pushAlert(holdingId(holding), Date.now(), 'close', 'Close: FAKE-SOL', 'Volume faded to a third of the last hour.');
   }
 
   async function setup() {
     const fixture = TestBed.createComponent(App);
-    const app = fixture.componentInstance as any;
     const journal = TestBed.inject(JournalService);
     for (let i = 0; i < 50 && !journal.predictions().length; i++) await new Promise((r) => setTimeout(r, 10));
-    seed(app);
+    seed();
     const el: HTMLElement = fixture.nativeElement;
     const settle = async () => {
       fixture.detectChanges();
@@ -97,7 +117,7 @@ describe('App smoke (every tab with content)', () => {
     };
     const labelled = (l: string) => el.querySelector(`[aria-label="${l}"]`);
     const headings = () => [...el.querySelectorAll('h2, h3')].filter((h) => !h.closest('[hidden]')).map((h) => h.textContent?.trim() ?? '');
-    return { fixture, app, el, settle, tab, labelled, headings };
+    return { fixture, el, settle, tab, labelled, headings };
   }
 
   it('Positions: the alert and the position card', async () => {
@@ -153,6 +173,7 @@ describe('App smoke (every tab with content)', () => {
 });
 
 describe('Pools card actions (clicks)', () => {
+  keepStorage();
   const POOL = 'P1111111111111111111111111111111111111111';
   const check = (id: string, t: number) => ({ id, kind: 'check', t, key: POOL, pool: POOL, symbol: 'ABC-SOL', mint: undefined, verdict: 'Caution', calls: { quick: 'Caution', hold: 'Caution' }, plan: { depositSol: 1, bins: 60, shape: 'Spot', binStep: 100 } });
 
@@ -163,8 +184,9 @@ describe('Pools card actions (clicks)', () => {
 
   async function setup() {
     const fixture = TestBed.createComponent(App);
-    const app = fixture.componentInstance as any;
-    app.journal.predictions.set([check('c1', Date.now() - 60_000), check('c2', Date.now() - 120_000)]);
+    const journal = TestBed.inject(JournalService);
+    journal.predictions.set([check('c1', Date.now() - 60_000), check('c2', Date.now() - 120_000)] as any);
+    const app = { journal, feed: TestBed.inject(ChecksFeedStore), actions: TestBed.inject(CheckActions), ui: TestBed.inject(UiPrefsStore), pc: TestBed.inject(PoolCheckService) };
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -183,9 +205,9 @@ describe('Pools card actions (clicks)', () => {
 
   it('one row per token: the newest check leads, with a count per source', async () => {
     const { app, el, fixture } = await setup();
-    expect(app.feedRows().length).toBe(1);
-    expect(app.feedRows()[0].latest.id).toBe('c1');
-    expect(app.feedRows()[0].n).toBe(2);
+    expect(app.feed.feedRows().length).toBe(1);
+    expect(app.feed.feedRows()[0].latest.id).toBe('c1');
+    expect(app.feed.feedRows()[0].n).toBe(2);
     // Two checks you ran yourself: one source, counted.
     expect(el.textContent).toContain('↻2');
     fixture.destroy();
@@ -195,9 +217,9 @@ describe('Pools card actions (clicks)', () => {
     const { el, click, app, fixture } = await setup();
     const row = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => (b.title ?? '').includes('Click to open this check'))!;
     await click(row);
-    expect(app.tab()).toBe('check');
-    expect(app.logOpen().has('c1')).toBeTrue();
-    expect(app.revealed()).toBe('log-c1');
+    expect(app.ui.tab()).toBe('check');
+    expect(app.feed.logOpen().has('c1')).toBeTrue();
+    expect(app.actions.revealed()).toBe('log-c1');
     fixture.destroy();
   });
 
@@ -205,9 +227,9 @@ describe('Pools card actions (clicks)', () => {
     const { btn, click, el, app, fixture } = await setup();
     await click(btn('Details for ABC-SOL')[0]);
     await click(textBtn(el, 'Remove'));
-    expect(app.feedRows().map((r: any) => r.latest.id)).toEqual(['c2']);
+    expect(app.feed.feedRows().map((r) => r.latest.id)).toEqual(['c2']);
     await click(textBtn(el, 'Undo'));
-    expect(app.feedRows()[0].n).toBe(2);
+    expect(app.feed.feedRows()[0].n).toBe(2);
     fixture.destroy();
   });
 
@@ -215,28 +237,29 @@ describe('Pools card actions (clicks)', () => {
     const { btn, click, el, app, fixture } = await setup();
     await click(btn('Details for ABC-SOL')[0]);
     await click(textBtn(el, 'Re-check'));
-    expect(app.tab()).toBe('check');
-    expect(app.checkInput).toBe(POOL);
-    expect(app.revealed()).toBe('check-panel');
+    expect(app.ui.tab()).toBe('check');
+    expect(app.pc.checkInput).toBe(POOL);
+    expect(app.actions.revealed()).toBe('check-panel');
     fixture.destroy();
   });
 
   it('an earlier Open is never hidden: on the row and under Missed Opens until opened', async () => {
     const { app, el, fixture } = await setup();
     localStorage.removeItem('lp-close-advisor-seen-opens');
-    app.seenOpens.set(new Set());
-    app.journal.predictions.set([check('c1', Date.now() - 60_000), { ...check('c2', Date.now() - 120_000), verdict: 'Go', calls: { quick: 'Go', hold: 'Caution' } }]);
+    app.feed.seenOpens.set(new Set());
+    app.journal.predictions.set([check('c1', Date.now() - 60_000), { ...check('c2', Date.now() - 120_000), verdict: 'Go', calls: { quick: 'Go', hold: 'Caution' } }] as any);
     fixture.detectChanges();
-    expect(app.feedRows()[0].openP.id).toBe('c2');
-    expect(app.missedOpens().length).toBe(1);
+    expect(app.feed.feedRows()[0].openP!.id).toBe('c2');
+    expect(app.feed.missedOpens().length).toBe(1);
     expect(el.textContent).toContain('Missed Opens');
-    app.openCheck(app.feedRows()[0].latest);
-    expect(app.missedOpens().length).toBe(0);
+    app.actions.openCheck(app.feed.feedRows()[0].latest);
+    expect(app.feed.missedOpens().length).toBe(0);
     fixture.destroy();
   });
 });
 
 describe('Positions layout (clicks)', () => {
+  keepStorage();
   const holding = (n: number) => ({
     wallet: { address: 'W' + n, label: 'W' + n, hawkfi: false },
     poolAddress: 'POOL' + n, tokenX: 'T' + n, tokenY: 'SOL', tokenXMint: 'M' + n, tokenYMint: 'So11111111111111111111111111111111111111112',
@@ -253,8 +276,9 @@ describe('Positions layout (clicks)', () => {
 
   async function setup() {
     const fixture = TestBed.createComponent(App);
-    const app = fixture.componentInstance as any;
-    app.assessments.set([assessment(1), assessment(2)]);
+    const refresh = TestBed.inject(PositionsRefreshService);
+    refresh.assessments.set([assessment(1), assessment(2)] as any);
+    const app = { assessments: refresh.assessments, expanded: TestBed.inject(PositionsStore).expanded, ui: TestBed.inject(UiPrefsStore) };
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -275,7 +299,7 @@ describe('Positions layout (clicks)', () => {
     const toggle = el.querySelector<HTMLButtonElement>('article button[aria-expanded]')!;
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     await click(toggle);
-    expect(app.expanded().has(app.rowId(app.assessments()[0]))).toBeTrue();
+    expect(app.expanded().has(holdingId(app.assessments()[0].holding))).toBeTrue();
     const headings = [...el.querySelectorAll('article h3')].map((h) => h.textContent?.trim());
     expect(headings).toEqual(jasmine.arrayContaining(['Position', 'Pool', 'Signals', 'Why']));
     fixture.destroy();
@@ -284,10 +308,10 @@ describe('Positions layout (clicks)', () => {
   it('folds the Pools column into a rail and back, remembered', async () => {
     const { byLabel, click, app, fixture } = await setup();
     await click(byLabel('Fold the Pools column'));
-    expect(app.railFolded()).toBeTrue();
+    expect(app.ui.railFolded()).toBeTrue();
     expect(localStorage.getItem('lp-close-advisor-rail')).toBe('1');
     await click(byLabel('Open the Pools column'));
-    expect(app.railFolded()).toBeFalse();
+    expect(app.ui.railFolded()).toBeFalse();
     fixture.destroy();
   });
 
@@ -297,7 +321,7 @@ describe('Positions layout (clicks)', () => {
     expect(app.expanded().size).toBe(2);
     expect(localStorage.getItem('lp-close-advisor-cards-open')).toBe('1');
     // A new position opens too.
-    app.assessments.set([assessment(1), assessment(2), assessment(3)]);
+    app.assessments.set([assessment(1), assessment(2), assessment(3)] as any);
     fixture.detectChanges();
     await fixture.whenStable();
     expect(app.expanded().size).toBe(3);
@@ -309,6 +333,7 @@ describe('Positions layout (clicks)', () => {
 });
 
 describe('Alerts about held positions', () => {
+  keepStorage();
   beforeEach(() => {
     spyOn(window, 'fetch').and.callFake((async () => new Response('[]', { status: 200 })) as typeof fetch);
   });
@@ -317,13 +342,22 @@ describe('Alerts about held positions', () => {
   const summary = (address: string) => ({ address, name: 'ABC-SOL', tokenX: 'ABC', tokenY: 'SOL', tokenXMint: 'MINTX', tokenYMint: SOL, binStep: 100 });
   async function setup() {
     const fixture = TestBed.createComponent(App);
-    const app = fixture.componentInstance as any;
+    const incoming = TestBed.inject(IncomingAlertsService);
+    const app = {
+      refresh: TestBed.inject(PositionsRefreshService),
+      pc: TestBed.inject(PoolCheckService),
+      meteora: TestBed.inject(MeteoraService),
+      settings: TestBed.inject(SettingsService),
+      alerts: TestBed.inject(AlertsStore).alerts,
+      tingResults: incoming.tingResults,
+      handleTingAlert: (al: unknown) => incoming.handleTingAlert(al as never),
+    };
     const holding = {
       wallet: { address: 'W1', label: 'W1', hawkfi: false }, poolAddress: 'POOLX', tokenX: 'ABC', tokenY: 'SOL', tokenXMint: 'MINTX', tokenYMint: SOL,
       binStep: 100, balancesUsd: 100, unclaimedFeesUsd: 0, totalDepositUsd: 100, pnlUsd: 0, pnlPct: 0, feePerTvl24h: 0, positions: ['P'], positionsOutOfRange: [], pnlReliable: true,
     };
-    app.assessments.set([{ holding, risks: [], verdict: 'Hold', reasons: [] }]);
-    const run = spyOn(app.pc, 'runCheck').and.returnValue(Promise.resolve({ call: 'Caution', reasons: [] }));
+    app.refresh.assessments.set([{ holding, risks: [], verdict: 'Hold', reasons: [] }] as any);
+    const run = spyOn(app.pc, 'runCheck').and.returnValue(Promise.resolve({ call: 'Caution', reasons: [] }) as any);
     return { fixture, app, run };
   }
   const alert = (id: number, addresses: { address: string; kind: string }[]) => ({ id, t: Date.now(), text: '🔥 ABC (ABC)', urls: [], addresses: addresses.map((a) => ({ ...a, from: 'test' })) });
@@ -332,35 +366,35 @@ describe('Alerts about held positions', () => {
     const { fixture, app, run } = await setup();
     await app.handleTingAlert(alert(7, [{ address: 'POOLX', kind: 'pool' }]));
     expect(run).not.toHaveBeenCalled();
-    expect(app.tingResults().get(7).heldSkip).toBeTrue();
-    expect(app.alerts().some((x: any) => x.key === app.rowId(app.assessments()[0]))).toBeTrue();
+    expect(app.tingResults().get(7)!.heldSkip).toBeTrue();
+    expect(app.alerts().some((x) => x.key === holdingId(app.refresh.assessments()[0].holding))).toBeTrue();
     fixture.destroy();
   });
 
   it('the first alert about another pool of a token you hold is checked, tagged as such', async () => {
     const { fixture, app, run } = await setup();
-    spyOn(app.meteora, 'poolDetail').and.callFake(async (a: string) => (a === 'POOLY' ? { summary: summary('POOLY'), stats: {} } : undefined));
+    spyOn(app.meteora, 'poolDetail').and.callFake(async (a: string) => (a === 'POOLY' ? { summary: summary('POOLY'), stats: {} } : undefined) as any);
     await app.handleTingAlert(alert(8, [{ address: 'POOLY', kind: 'pool' }, { address: 'MINTX', kind: 'token' }]));
     expect(run).toHaveBeenCalledTimes(1);
     expect((run.calls.mostRecent().args as any[])[1].heldTokenNewPool).toBeTrue();
-    expect(app.tingResults().get(8).heldSkip).toBeUndefined();
+    expect(app.tingResults().get(8)!.heldSkip).toBeUndefined();
     fixture.destroy();
   });
 
   it('a token-only alert whose busiest pool is the one you hold is skipped', async () => {
     const { fixture, app, run } = await setup();
     spyOn(app.meteora, 'poolDetail').and.resolveTo(undefined);
-    spyOn(app.meteora, 'poolsForToken').and.resolveTo([{ ...summary('POOLX'), tvl: 1, volume24h: 1 }]);
+    spyOn(app.meteora, 'poolsForToken').and.resolveTo([{ ...summary('POOLX'), tvl: 1, volume24h: 1 }] as any);
     await app.handleTingAlert(alert(9, [{ address: 'MINTX', kind: 'token' }]));
     expect(run).not.toHaveBeenCalled();
-    expect(app.tingResults().get(9).heldSkip).toBeTrue();
+    expect(app.tingResults().get(9)!.heldSkip).toBeTrue();
     fixture.destroy();
   });
 
   it('with the setting off, the pool you hold is checked as before', async () => {
     const { fixture, app, run } = await setup();
     app.settings.thresholds.update((t: any) => ({ ...t, skipHeldAlerts: 0 }));
-    spyOn(app.meteora, 'poolDetail').and.callFake(async (a: string) => (a === 'POOLX' ? { summary: summary('POOLX'), stats: {} } : undefined));
+    spyOn(app.meteora, 'poolDetail').and.callFake(async (a: string) => (a === 'POOLX' ? { summary: summary('POOLX'), stats: {} } : undefined) as any);
     await app.handleTingAlert(alert(10, [{ address: 'POOLX', kind: 'pool' }]));
     expect(run).toHaveBeenCalledTimes(1);
     fixture.destroy();

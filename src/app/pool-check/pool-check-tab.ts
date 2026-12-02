@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { PoolCheckService } from '../pool-check.service';
+import { CheckActions } from '../check-actions.service';
 import { CheckForm } from './check-form';
 import { CheckResult } from './check-result';
 import { CheckLog } from './check-log';
@@ -17,7 +18,7 @@ import { CheckLog } from './check-log';
   host: { class: 'contents' },
 })
 export class PoolCheckTab {
-  /** The element App briefly highlights after opening or re-running a check ('check-panel', 'log-<id>'). */
-  readonly revealed = input('');
+  /** The element briefly highlighted after opening or re-running a check ('check-panel', 'log-<id>'). */
+  protected readonly revealed = inject(CheckActions).revealed;
   protected readonly checkResult = inject(PoolCheckService).checkResult;
 }

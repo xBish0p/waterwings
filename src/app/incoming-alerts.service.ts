@@ -15,7 +15,8 @@ import { AlertsStore } from './alerts.store';
 import { UiPrefsStore } from './ui-prefs.store';
 import { ChecksFeedStore } from './checks-feed.store';
 import { PositionsRefreshService } from './positions-refresh.service';
-import { PoolCheckService, tokenMint } from './pool-check.service';
+import { PoolCheckService } from './pool-check.service';
+import { tokenMint } from './links';
 
 const TING_SEEN_KEY = 'lp-close-advisor-ting-seen';
 const SMART_SEEN_KEY = 'lp-close-advisor-smartlp-seen';
@@ -26,8 +27,8 @@ const TING_RESULTS_KEY = 'lp-close-advisor-ting-results';
  * Ting (@tiiding_bot) and Smart LP alerts coming in: the reader's switches, new and missed alerts
  * turned into background Pool checks (one per pool or token at a time, later alerts share its
  * result), the alert queue and no-pool-yet retries, alerts about pools you hold (on the position
- * card, no check), and what each alert turned into. App keeps one-line aliases so its code and
- * template stay as they were; the Pools sidebar and the position card read it directly.
+ * card, no check), and what each alert turned into. The Pools sidebar and the position card read it
+ * directly.
  */
 @Injectable({ providedIn: 'root' })
 export class IncomingAlertsService {

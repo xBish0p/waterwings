@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { Assessment, Verdict } from '../models';
@@ -28,9 +28,6 @@ export class PositionsTab {
   protected readonly settings = inject(SettingsService);
   private readonly assessments = inject(PositionsRefreshService).assessments;
   private readonly nav = inject(ShellNav);
-
-  /** Expand all / Collapse all: App remembers it and opens new positions to match. */
-  readonly cardsOpen = output<boolean>();
 
   protected readonly filter = signal<Verdict | 'All'>('All');
 

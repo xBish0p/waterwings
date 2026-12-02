@@ -7,7 +7,8 @@ import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { SettingsService, isSolanaAddress } from '../settings.service';
 import { checkPoolLink, gmgnUrl } from '../links';
 import { usdShort } from '../poolcheck';
-import { QuickCheckHost } from './quick-check-host';
+import { ChecksFeedStore } from '../checks-feed.store';
+import { CheckActions, CheckRef } from '../check-actions.service';
 import { PoolCheckService } from '../pool-check.service';
 
 /**
@@ -30,7 +31,8 @@ export class QuickCheck {
   /** The Pool check (the same as the tab's). */
   protected readonly check = inject(PoolCheckService);
   /** The Pools feed: Missed Opens and recent checks. */
-  protected readonly host = inject(QuickCheckHost);
+  protected readonly feed = inject(ChecksFeedStore);
+  private readonly checkActions = inject(CheckActions);
   private readonly settings = inject(SettingsService);
   private readonly input = viewChild<ElementRef<HTMLInputElement>>('search');
 
@@ -41,7 +43,7 @@ export class QuickCheck {
   /** A check started from this box: its result shows here until another one starts. */
   protected readonly started = signal(false);
   protected readonly result = computed(() => (this.started() ? this.check.quickView() : undefined));
-  protected readonly recent = computed(() => this.host.feedRows().slice(0, 5));
+  protected readonly recent = computed(() => this.feed.feedRows().slice(0, 5));
   protected readonly link = computed(() => {
     const r = this.result();
     return r ? checkPoolLink(r.pool, this.settings.wallets()) : undefined;
@@ -121,8 +123,8 @@ export class QuickCheck {
     setTimeout(() => this.input()?.nativeElement.focus(), 0);
   }
 
-  protected openCheck(p: Parameters<QuickCheckHost['openCheck']>[0]): void {
-    this.host.openCheck(p);
+  protected openCheck(p: CheckRef): void {
+    this.checkActions.openCheck(p);
     this.close();
   }
 

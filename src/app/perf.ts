@@ -119,7 +119,7 @@ export class PerfService {
   private click?: { at: number; label: string };
   private seq = 0;
 
-  /** What the page shows, for naming render steps; App sets it to the open tab's name. */
+  /** What the page shows, for naming render steps; AppStartup sets it to the open tab's name. */
   renderLabel: () => string = () => 'app';
   /** Angular's render passes, timed (see `providePerfRenders`); slow ones become `render <label>` steps. */
   readonly renders = new RenderTimer(

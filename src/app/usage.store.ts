@@ -5,13 +5,14 @@ import { RpcBudgetService } from './rpc-budget.service';
 import { GmgnService } from './gmgn.service';
 import { PositionsStore } from './positions.store';
 import { geckoGate } from './gecko';
-import { rpcGate, rpcStats } from './http';
+import { postJson, rpcGate, rpcStats } from './http';
 import { UsageRow, usage } from './usage';
 
 /**
  * API usage and rate limits for Settings and the header: Solana Tracker, backup RPC and GMGN budgets,
  * the per-source call table (refreshed every 10 seconds while Settings is open), the journal server's
- * GeckoTerminal budget, and the "rate limited" note while a shared gate is paused.
+ * GeckoTerminal budget, the "rate limited" note while a shared gate is paused, whether the journal
+ * server answers (the health strip), and the 10-minute usage log to the journal.
  */
 @Injectable({ providedIn: 'root' })
 export class UsageStore {
@@ -87,5 +88,24 @@ export class UsageStore {
     const timer = setInterval(() => isOpen() && !document.hidden && this.refreshUsage(), 10_000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
     effect(() => isOpen() && untracked(() => this.refreshUsage()));
+  }
+
+  /** Whether the journal server answers (undefined until the first check). */
+  readonly journalUp = signal<boolean | undefined>(undefined);
+  async pingJournal(): Promise<void> {
+    try {
+      // A route that answers 404 for an unknown id when the server is up; the dev proxy fails when it's down.
+      const r = await fetch('/api/journal/personal/0000000000000000');
+      this.journalUp.set(r.status === 200 || r.status === 404);
+    } catch {
+      this.journalUp.set(false);
+    }
+  }
+
+  /** The last 10 whole minutes of outside calls go to the journal (counts only; run every 10 minutes). */
+  logRecentUsage(): void {
+    const to = Math.floor(Date.now() / 60_000);
+    const rows = usage.between(to - 10, to).filter((r) => !r.source.startsWith('Journal'));
+    if (rows.length) void postJson(`${location.origin}/api/journal/api-usage`, rows.map((r) => ({ id: `${to}:${r.source}:${r.purpose}`, t: to * 60_000, minutes: 10, hidden: document.hidden || undefined, ...r }))).catch(() => undefined);
   }
 }

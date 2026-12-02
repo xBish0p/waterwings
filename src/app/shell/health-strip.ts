@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { SettingsService } from '../settings.service';
 import { PositionsStore } from '../positions.store';
 import { WalletsStore } from '../wallets.store';
+import { UsageStore } from '../usage.store';
 import { RateGate } from '../rate-gate';
 
 /** One line of the health strip. */
@@ -22,10 +23,10 @@ export class HealthStrip {
   private readonly clock = inject(PositionsStore).clock;
   private readonly walletErrors = inject(WalletsStore).walletErrors;
 
-  /** Whether the journal server answers (undefined until App's first ping). */
-  readonly journalUp = input<boolean | undefined>(undefined);
+  /** Whether the journal server answers (undefined until the first ping; pinged every 30 s by AppStartup). */
+  private readonly journalUp = inject(UsageStore).journalUp;
 
-  /** The same lines as App's `health` computed. */
+  /** The journal server, rate-limit pauses, and wallets that couldn't be read. */
   protected readonly health = computed(() => {
     const now = this.clock();
     const lines: HealthLine[] = [];

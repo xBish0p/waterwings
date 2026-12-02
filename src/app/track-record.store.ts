@@ -12,8 +12,8 @@ const blank = (): CallTally => ({ Go: { right: 0, total: 0 }, Caution: { right: 
 /**
  * The Track record tab: how the Pool check calls did (per horizon, overall, and for checks started by
  * a Ting or Smart LP alert), the shape-suggestion record, what the learning is doing, and the Reset
- * learning / Export journal buttons. Marks come from the checks feed's replays; App keeps one-line
- * aliases so its template stays as it was.
+ * learning / Export journal buttons. Marks come from the checks feed's replays; the Track record tab
+ * reads it directly.
  */
 @Injectable({ providedIn: 'root' })
 export class TrackRecordStore {

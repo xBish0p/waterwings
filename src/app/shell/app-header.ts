@@ -38,7 +38,7 @@ export class AppHeader {
   private readonly refresh = inject(PositionsRefreshService);
   private readonly nav = inject(ShellNav);
 
-  /** "Check pool": App opens its QuickCheck. */
+  /** "Check pool": App opens the search box (QuickCheck). */
   readonly openSearch = output<void>();
 
   protected readonly marketClock = computed(() => marketClock(this.positions.clock(), this.rhythm.rhythm()));

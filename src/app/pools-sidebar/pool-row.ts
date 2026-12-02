@@ -9,10 +9,13 @@ import { Prediction } from '../learn';
 import { TimelineItem } from '../pools-feed';
 import { isOpenCall } from '../check-log';
 import { checkPoolLink, gmgnUrl } from '../links';
-import { usdShort } from '../poolcheck';
+import { shortCall, usdShort } from '../poolcheck';
 import { smartLine } from '../smart-lp';
 import { tingChips } from '../ting-fields';
-import { FeedRow, PoolsHost } from './pools-host';
+import { FeedRow } from '../checks-feed.store';
+import { PoolCheckService } from '../pool-check.service';
+import { CheckActions, CheckRef } from '../check-actions.service';
+import { iconFailed } from '../format';
 
 /**
  * One token in the Pools sidebar: its newest check's call and how it turned out, warnings, age and
@@ -40,7 +43,8 @@ import { FeedRow, PoolsHost } from './pools-host';
 export class PoolRow {
   readonly row = input.required<FeedRow>();
 
-  protected readonly host = inject(PoolsHost);
+  private readonly pc = inject(PoolCheckService);
+  private readonly checkActions = inject(CheckActions);
   private readonly feed = inject(ChecksFeedStore);
   private readonly positions = inject(PositionsStore);
   private readonly settings = inject(SettingsService);
@@ -69,8 +73,8 @@ export class PoolRow {
 
   // The page's parts the template calls by name.
   protected readonly timelineOpen = this.feed.timelineOpen;
-  protected readonly checkingPool = this.host.checkingPool;
-  protected readonly checkBusy = this.host.checkBusy;
+  protected readonly checkingPool = this.pc.checkingPool;
+  protected readonly checkBusy = this.pc.checkBusy;
   protected readonly sourceIcon = this.feed.sourceIcon;
   /** The hover text: each alert or check with its source and time, newest first. */
   protected sourcesTip(s: SourceTally): string {
@@ -82,7 +86,7 @@ export class PoolRow {
   protected readonly shortAge = (ms: number) => this.feed.shortAge(ms);
   protected readonly clockTime = (t: number) => this.feed.clockTime(t);
   protected readonly markWord = (m: string) => this.feed.markWord(m);
-  protected readonly shortCall = (c: string) => this.feed.shortCall(c);
+  protected readonly shortCall = shortCall;
   protected readonly quickMark = (p: Prediction) => this.feed.quickMark(p);
   protected readonly holdMark = (p: Prediction) => this.feed.holdMark(p);
   protected readonly recentTip = (r: FeedRow) => this.feed.recentTip(r);
@@ -92,8 +96,8 @@ export class PoolRow {
   protected readonly timelineOf = (p: { pool: string; mint?: string }) => this.feed.timelineOf(p);
   protected readonly timelineText = (items: TimelineItem[]) => this.feed.timelineText(items);
   protected readonly checkById = (id: string) => this.feed.checkById(id);
-  protected readonly openCheck: PoolsHost['openCheck'] = (p) => this.host.openCheck(p);
-  protected readonly recheckRow: PoolsHost['recheckRow'] = (r) => this.host.recheckRow(r);
+  protected readonly openCheck = (p: CheckRef) => this.checkActions.openCheck(p);
+  protected readonly recheckRow = (r: FeedRow) => this.checkActions.recheckRow(r);
   protected readonly removeRow = (p: { id: string; symbol: string }) => this.feed.removeRow(p);
 
   // Formatting and links (pure).
@@ -101,11 +105,5 @@ export class PoolRow {
   protected readonly gmgnUrl = gmgnUrl;
   protected readonly usdShort = usdShort;
   protected readonly tingChips = tingChips;
-  /** If an icon image can't load, show its text label instead. */
-  protected iconFailed(e: Event): void {
-    const img = e.target as HTMLImageElement;
-    img.hidden = true;
-    const label = img.nextElementSibling as HTMLElement | null;
-    if (label) label.hidden = false;
-  }
+  protected readonly iconFailed = iconFailed;
 }

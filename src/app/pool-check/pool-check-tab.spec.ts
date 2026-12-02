@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { DeferBlockBehavior, DeferBlockState } from '@angular/core/testing';
 import { PoolCheckTab } from './pool-check-tab';
+import { CheckActions } from '../check-actions.service';
 import { POOL, fakeCheck, fakeResult, fakeServices } from './pool-check-fakes.spec';
 
 describe('PoolCheckTab', () => {
@@ -39,8 +40,8 @@ describe('PoolCheckTab', () => {
   });
 
   it('passes the revealed element to the form', async () => {
-    const { fixture, settle, el } = await setup();
-    fixture.componentRef.setInput('revealed', 'check-panel');
+    const { settle, el } = await setup();
+    TestBed.inject(CheckActions).revealed.set('check-panel');
     await settle();
     expect(el.querySelector('#check-panel')!.classList).toContain('ring-hold');
   });

@@ -1,9 +1,9 @@
 <app-check-form [revealed]="revealed()" />
 
 @if (checkResult(); as cr) {
-  <!-- Its code loads after the page (prefetched when idle), then shows at once, as before: no
+  <!-- Its code loads after the page, then shows at once, as before: no
        placeholder card between checks. -->
-  @defer (on immediate; prefetch on idle) {
+  @defer (on immediate) {
     <app-check-result [result]="cr" />
   }
 }

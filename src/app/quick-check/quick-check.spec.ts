@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { QuickCheck } from './quick-check';
-import { QuickCheckHost, QuickView } from './quick-check-host';
-import { PoolCheckService } from '../pool-check.service';
+import { PoolCheckService, QuickView } from '../pool-check.service';
+import { ChecksFeedStore } from '../checks-feed.store';
+import { CheckActions } from '../check-actions.service';
 
 describe('QuickCheck', () => {
   const view = signal<QuickView | undefined>(undefined);
@@ -22,19 +23,19 @@ describe('QuickCheck', () => {
     pickPool: async () => undefined,
     openFullCheck: () => undefined,
   });
-  /** The Pools feed, faked. */
-  const host = (): QuickCheckHost => ({
+  /** The Pools feed and the check opener, faked. */
+  const feed = () => ({
     missedOpens: signal([]),
     feedRows: signal([]),
-    openCheck: () => undefined,
     callText: () => ({ text: 'Wait', tone: 'watch' }),
     shortAge: () => '1h',
   });
+  const actions = () => ({ openCheck: () => undefined });
 
   beforeEach(() => {
     checked = [];
     view.set(undefined);
-    TestBed.configureTestingModule({ providers: [{ provide: QuickCheckHost, useFactory: host }, { provide: PoolCheckService, useFactory: check }] });
+    TestBed.configureTestingModule({ providers: [{ provide: ChecksFeedStore, useFactory: feed }, { provide: CheckActions, useFactory: actions }, { provide: PoolCheckService, useFactory: check }] });
   });
 
   async function setup() {

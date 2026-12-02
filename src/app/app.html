@@ -2,7 +2,7 @@
 <app-header (openSearch)="qc.show()" />
 <app-quick-check #qc />
 <!-- Health: what's down or paused, in words (instead of silent fallbacks). -->
-<app-health-strip [journalUp]="journalUp()" />
+<app-health-strip />
 <!-- Pools beside the positions from 900px wide (300px, 400px from 1280px); « folds it into a rail. -->
 <div class="flex flex-col gap-5 px-6 py-5 min-[900px]:flex-row min-[900px]:items-start">
   <aside class="flex w-full flex-col gap-4 min-[900px]:shrink-0" [class]="railFolded() ? 'min-[900px]:w-14' : 'min-[900px]:w-[300px] xl:w-[400px]'">
@@ -11,10 +11,10 @@
 
   <main class="flex min-w-0 flex-1 flex-col gap-4">
     <div hlmTabsContent="positions" class="flex flex-col gap-4">
-    <app-positions-tab (cardsOpen)="setCardsOpen($event)" />
+    <app-positions-tab />
     </div>
     <div hlmTabsContent="check" class="flex flex-col gap-4">
-    <app-pool-check-tab [revealed]="revealed()" />
+    <app-pool-check-tab />
     </div>
     <div hlmTabsContent="record" class="flex flex-col gap-4">
       @defer (when tab() === 'record') { <app-record-tab /> }

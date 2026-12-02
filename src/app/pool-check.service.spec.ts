@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { CheckResult, PoolCheckService, fillingText, shortCall, tokenMint } from './pool-check.service';
+import { CheckResult, PoolCheckService, fillingText } from './pool-check.service';
 import { MeteoraService } from './meteora.service';
 import { TokenRiskService } from './token-risk.service';
 import { UiPrefsStore } from './ui-prefs.store';
@@ -34,14 +34,11 @@ describe('PoolCheckService', () => {
     else localStorage.setItem(TAB_KEY, savedTab);
   });
 
-  it('helpers: the fill-in line, short call labels and the non-SOL token', () => {
+  it('helpers: the fill-in line', () => {
     expect(fillingText({ holders: true, st: true, gmgn: true })).toBe('holders, Solana Tracker and GMGN');
     expect(fillingText({ st: true, gmgn: true })).toBe('Solana Tracker and GMGN');
     expect(fillingText({ gmgn: true })).toBe('GMGN');
     expect(fillingText({})).toBe('the rest');
-    expect(['Go', 'Caution', 'Skip', 'Hold'].map(shortCall)).toEqual(['Open', 'Wait', 'Skip', 'Hold']);
-    expect(tokenMint({ tokenXMint: MINT, tokenYMint: SOL })).toBe(MINT);
-    expect(tokenMint({ tokenXMint: SOL, tokenYMint: MINT })).toBe(MINT);
   });
 
   it('a typed address that is not a Solana address is refused, nothing runs', async () => {

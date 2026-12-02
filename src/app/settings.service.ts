@@ -1,5 +1,6 @@
 import { Injectable, effect, signal } from '@angular/core';
 import { ApiKeys, DEFAULT_THRESHOLDS, Thresholds, TrackedWallet, WatchedWallet } from './models';
+import { postJson } from './http';
 
 const KEY = 'lp-close-advisor';
 
@@ -104,6 +105,23 @@ export class SettingsService {
       } catch {
         // Storage can be unavailable (private mode); the app still works for this session.
       }
+    });
+  }
+
+  private exportTimer?: ReturnType<typeof setTimeout>;
+  /**
+   * The wallet list and settings (never API keys) go to data/ for the daily backup, a few seconds
+   * after a change. Call from a component's constructor: the effect belongs to it (App's, via AppStartup).
+   */
+  startExport(): void {
+    effect(() => {
+      const payload = {
+        wallets: this.wallets().map((w) => ({ address: w.address, label: w.label, hawkfi: w.hawkfi, learn: w.learn })),
+        watched: this.watched(),
+        thresholds: this.thresholds(),
+      };
+      clearTimeout(this.exportTimer);
+      this.exportTimer = setTimeout(() => void postJson(`${location.origin}/api/journal/settings-export`, payload).catch(() => undefined), 5000);
     });
   }
 

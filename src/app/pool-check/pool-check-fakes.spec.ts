@@ -1,5 +1,6 @@
 // Fakes for the Pool check tab's component specs: the stores and services they read, with only what
 // they read. Made-up, address-shaped strings (base58 alphabet), never real addresses.
+import { CheckActions } from '../check-actions.service';
 import { Provider, signal } from '@angular/core';
 import { CheckResult, PoolCheckService } from '../pool-check.service';
 import { ChecksFeedStore } from '../checks-feed.store';
@@ -126,6 +127,7 @@ export function fakeServices() {
   const providers: Provider[] = [
     { provide: PoolCheckService, useValue: check },
     { provide: ChecksFeedStore, useValue: feed },
+    { provide: CheckActions, useValue: { revealed: signal('') } },
     { provide: PositionsStore, useValue: positions },
     { provide: SettingsService, useValue: { thresholds: signal({ tpWindowMin: 20 }), wallets: signal([]) } },
     { provide: JournalService, useValue: { entryModels: signal({ quick: { n: 3 }, hold: { n: 4 } }) } },

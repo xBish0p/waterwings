@@ -76,15 +76,15 @@
           }
         </div>
       }
-      @if (host.missedOpens().length) {
+      @if (feed.missedOpens().length) {
         <div class="flex flex-col gap-0.5">
           <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Missed Opens</span>
-          @for (m of host.missedOpens().slice(0, 4); track m.p.id) {
+          @for (m of feed.missedOpens().slice(0, 4); track m.p.id) {
             <button type="button" class="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted/50" (click)="openCheck(m.p)">
               <span class="size-2 shrink-0 rounded-full bg-hold" aria-hidden="true"></span>
               <span class="min-w-0 flex-1 truncate">{{ m.p.symbol.replace('-SOL', '') }}</span>
-              <span class="text-xs text-hold">{{ host.callText(m.p).text }}</span>
-              <span class="w-9 text-right text-xs text-muted-foreground">{{ host.shortAge(m.p.t) }}</span>
+              <span class="text-xs text-hold">{{ feed.callText(m.p).text }}</span>
+              <span class="w-9 text-right text-xs text-muted-foreground">{{ feed.shortAge(m.p.t) }}</span>
             </button>
           }
         </div>
@@ -93,11 +93,11 @@
         <div class="flex flex-col gap-0.5">
           <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Recent</span>
           @for (r of recent(); track r.latest.id) {
-            @let ct = host.callText(r.latest);
+            @let ct = feed.callText(r.latest);
             <button type="button" class="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted/50" (click)="openCheck(r.latest)">
               <span class="min-w-0 flex-1 truncate">{{ r.latest.symbol.replace('-SOL', '') }}@if (r.n > 1) { <span class="font-mono text-[11px] text-muted-foreground"> ×{{ r.n }}</span> }</span>
               <span class="text-xs" [class.text-hold]="ct.tone === 'hold'" [class.text-watch]="ct.tone === 'watch'" [class.text-muted-foreground]="ct.tone === 'muted'">{{ ct.text }}</span>
-              <span class="w-9 text-right text-xs text-muted-foreground">{{ host.shortAge(r.latest.t) }}</span>
+              <span class="w-9 text-right text-xs text-muted-foreground">{{ feed.shortAge(r.latest.t) }}</span>
             </button>
           }
         </div>

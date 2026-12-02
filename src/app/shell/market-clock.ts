@@ -9,7 +9,7 @@ export interface MarketClock {
   busyAhead?: { hourUtc: number; inMin: number; level: number };
 }
 
-/** Header market clock: session, and market volume vs normal for the hour (copied from App's `marketClock`). */
+/** Header market clock: session, and market volume vs normal for the hour. */
 export function marketClock(nowMs: number, r: MarketRhythm | undefined): MarketClock {
   const now = new Date(nowMs);
   const level = r?.hours[now.getUTCHours()];

@@ -16,7 +16,8 @@ import { PositionsStore } from './positions.store';
 import { WalletsStore } from './wallets.store';
 import { AlertsStore } from './alerts.store';
 import { assess } from './advisor';
-import { Tier, tierOf } from './tier';
+import { tierFor } from './tier';
+import { tokenMint } from './links';
 import { MIN_HISTORY_MIN, historyMinutes } from './poolcheck';
 import { PRIORITY_HELD } from './rate-gate';
 import { GMGN_HELD } from './gmgn';
@@ -39,7 +40,7 @@ export const HIDDEN_LIVE_MS = 60_000;
 
 const SOL = 'So11111111111111111111111111111111111111112';
 
-/** What the refresh still borrows from App: the position TP pass (it shares the SOL price and shape log with the Pool check). */
+/** What the refresh is handed by AppStartup: the position TP pass (PositionTpService; it shares the SOL price and shape log with the Pool check). */
 export interface RefreshHost {
   positionTps(holdings: Assessment['holding'][], paces: Map<string, VolumePace | undefined>, pools: Map<string, Assessment['pool'] | undefined>): Promise<void>;
   /** Filled by the TP pass, journaled with the predictions. */
@@ -53,7 +54,7 @@ export interface RefreshHost {
  *
  * Order (docs/component-plan.md, Notes): this service injects PositionsStore, so the peaks (and their
  * one-time migrations, which clear the stored runs) load before the runs below. `start()` is called at
- * the top of App's constructor and creates the peak watch and the timers there, as App did.
+ * the top of AppStartup's `start` (from App's constructor) and creates the peak watch and the timers there.
  */
 @Injectable({ providedIn: 'root' })
 export class PositionsRefreshService {
@@ -99,8 +100,8 @@ export class PositionsRefreshService {
 
   /**
    * Starts the peak watch, the refresh and live timers, the refresh on coming back into view, the first
-   * refresh and the re-score on a new model, in that order. Called from App's constructor (its injection
-   * context), so the effects belong to App as before.
+   * refresh and the re-score on a new model, in that order. Called by AppStartup from App's constructor
+   * (its injection context), so the effects belong to App as before.
    */
   start(host: RefreshHost, destroyRef: DestroyRef): void {
     this.host = host;
@@ -137,19 +138,6 @@ export class PositionsRefreshService {
       this.journal.activeModel15();
       untracked(() => this.reassess());
     });
-  }
-
-  /** A token's tier from its market cap and age (thresholds in Settings). */
-  private tierFor(risks: (Assessment['risks'][number] | undefined)[], now: number): Tier {
-    const t = this.settings.thresholds();
-    const mcap = risks.map((r) => r?.mcapUsd).find((x) => x !== undefined);
-    const created = risks.map((r) => r?.tokenCreatedAt).find((x) => x !== undefined);
-    return tierOf(mcap, created, now, t.establishedMcapUsd, t.establishedAgeDays);
-  }
-
-  /** The non-SOL token of a pool. */
-  private tokenMint(h: { tokenXMint: string; tokenYMint: string }): string {
-    return h.tokenYMint === SOL ? h.tokenXMint : h.tokenXMint === SOL ? h.tokenYMint : h.tokenXMint;
   }
 
   /** Refresh of every position (timed by the freeze recorder). */
@@ -294,12 +282,12 @@ export class PositionsRefreshService {
       await Promise.all(
         poolAddrs.map(async (addr) => {
           const h = holdings.find((x) => x.poolAddress === addr)!;
-          const established = this.tierFor([h.tokenXMint, h.tokenYMint].map((m) => risks.get(m)), now) === 'established';
+          const established = tierFor([h.tokenXMint, h.tokenYMint].map((m) => risks.get(m)), now, this.settings.thresholds()) === 'established';
           if (established) {
             const est = await this.candles.establishedPace(addr, now, PRIORITY_HELD).catch(() => undefined);
             if (est) paces.set(addr, est);
           }
-          const mint = this.tokenMint(h);
+          const mint = tokenMint(h);
           if (historyMinutes(paces.get(addr)) < MIN_HISTORY_MIN && mint) {
             const borrowed = await this.candles.tokenMainPace(mint, pools.get(addr)?.tvl, now, established, PRIORITY_HELD).catch(() => undefined);
             if (borrowed && historyMinutes(borrowed) >= MIN_HISTORY_MIN) paces.set(addr, borrowed);
@@ -323,7 +311,7 @@ export class PositionsRefreshService {
     }
   }
 
-  /** The last fetched data, re-assessed on a threshold or model change (App's TP pass and sell-off watch read it too). */
+  /** The last fetched data, re-assessed on a threshold or model change (the TP pass and the sell-off watch read it too). */
   raw?: {
     holdings: Assessment['holding'][];
     pools: Map<string, Assessment['pool']>;
@@ -710,7 +698,7 @@ export class PositionsRefreshService {
    * Close): refresh its Solana Tracker holder data, at most every 10 minutes per token.
    */
   stEvent(a: Assessment): void {
-    const mint = this.tokenMint(a.holding);
+    const mint = tokenMint(a.holding);
     if (mint && this.st.enabled) void this.st.fetch(mint, 'event');
   }
 

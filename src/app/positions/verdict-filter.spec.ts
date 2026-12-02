@@ -5,6 +5,7 @@ import { PositionsStore } from '../positions.store';
 import { PositionsRefreshService } from '../positions-refresh.service';
 import { Assessment, Verdict } from '../models';
 import { holdingId } from '../cards';
+import { CardsStore } from '../cards.store';
 
 const fakeAssessment = (n: number, verdict: Verdict, usd = 100): Assessment =>
   ({ holding: { wallet: { address: 'FakeWallet', label: 'Main', hawkfi: false }, poolAddress: 'FakePool' + n, balancesUsd: usd }, risks: [], verdict, reasons: [] }) as unknown as Assessment;
@@ -12,17 +13,19 @@ const fakeAssessment = (n: number, verdict: Verdict, usd = 100): Assessment =>
 describe('VerdictFilter', () => {
   function make(open: string[]) {
     const list = [fakeAssessment(1, 'Close', 120), fakeAssessment(2, 'Hold', 80), fakeAssessment(3, 'Hold', 50)];
+    const cards = { setCardsOpen: jasmine.createSpy('setCardsOpen') };
     TestBed.configureTestingModule({
       providers: [
         { provide: PositionsStore, useValue: { expanded: signal(new Set(open)) } },
         { provide: PositionsRefreshService, useValue: { assessments: signal(list) } },
+        { provide: CardsStore, useValue: cards },
       ],
     });
     const f = TestBed.createComponent(VerdictFilter);
     f.detectChanges();
     const el = f.nativeElement as HTMLElement;
     const button = (t: string) => [...el.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith(t)) as HTMLButtonElement;
-    return { f, el, list, button };
+    return { f, el, list, button, cards };
   }
 
   it('counts each verdict and totals the open positions', () => {
@@ -46,10 +49,8 @@ describe('VerdictFilter', () => {
     f.destroy();
     TestBed.resetTestingModule();
     const again = make(list.map((a) => holdingId(a.holding)));
-    let open: boolean | undefined;
-    again.f.componentInstance.cardsOpen.subscribe((v) => (open = v));
     again.button('Collapse all').click();
-    expect(open).toBeFalse();
+    expect(again.cards.setCardsOpen).toHaveBeenCalledOnceWith(false);
     again.f.destroy();
   });
 });

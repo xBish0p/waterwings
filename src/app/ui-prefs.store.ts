@@ -111,7 +111,7 @@ export class UiPrefsStore {
     write(BASE_KEY, c);
   }
 
-  /** Switches the top tab and remembers it (App adds its own side effects, e.g. Track record re-scores). */
+  /** Switches the top tab and remembers it (ShellNav adds the tab bar's side effects, e.g. Track record re-scores). */
   setTab(t: string): void {
     this.tab.set(t);
     write(TAB_KEY, t);
@@ -127,7 +127,7 @@ export class UiPrefsStore {
     write(RAIL_KEY, v ? '1' : '0');
   }
 
-  /** Remembers Expand all / Collapse all (App opens or closes the cards themselves). */
+  /** Remembers Expand all / Collapse all (CardsStore opens or closes the cards themselves). */
   setCardsOpenDefault(open: boolean): void {
     this.cardsOpenDefault.set(open);
     write(CARDS_OPEN_KEY, open ? '1' : '0');

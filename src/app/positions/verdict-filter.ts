@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, model, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, model } from '@angular/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Verdict } from '../models';
 import { usd } from '../advisor';
 import { holdingId } from '../cards';
 import { PositionsStore } from '../positions.store';
 import { PositionsRefreshService } from '../positions-refresh.service';
+import { CardsStore } from '../cards.store';
 
 /** The All / Close / Watch / Hold filter with counts, the total in open positions, and Expand / Collapse all. */
 @Component({
@@ -17,10 +18,9 @@ import { PositionsRefreshService } from '../positions-refresh.service';
 export class VerdictFilter {
   private readonly expanded = inject(PositionsStore).expanded;
   protected readonly assessments = inject(PositionsRefreshService).assessments;
+  private readonly cards = inject(CardsStore);
 
   readonly filter = model<Verdict | 'All'>('All');
-  /** Expand all (true) or Collapse all (false). */
-  readonly cardsOpen = output<boolean>();
 
   protected readonly usd = usd;
   protected readonly counts = computed(() => {
@@ -34,7 +34,8 @@ export class VerdictFilter {
     const rows = this.assessments().map((a) => holdingId(a.holding));
     return rows.length > 0 && rows.every((id) => open.has(id));
   });
+  /** Expand all (true) or Collapse all (false), remembered for new positions. */
   protected setCardsOpen(open: boolean): void {
-    this.cardsOpen.emit(open);
+    this.cards.setCardsOpen(open);
   }
 }
