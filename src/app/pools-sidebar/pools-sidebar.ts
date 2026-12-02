@@ -50,9 +50,6 @@ export class PoolsSidebar {
   protected readonly feedFilters = this.feed.feedFilters;
   protected readonly removedRow = this.feed.removedRow;
   protected readonly feedRows = this.feed.feedRows;
-  protected readonly skippedRows = this.feed.skippedRows;
-  protected readonly skipsOpen = this.feed.skipsOpen;
-  protected readonly listRows = this.feed.listRows;
   protected readonly feedAges = this.feed.feedAges;
   protected readonly feedAge = this.feed.feedAge;
   protected readonly olderRows = this.feed.olderRows;
@@ -62,9 +59,8 @@ export class PoolsSidebar {
   protected readonly fadeOn = signal(false);
   private readonly fadeWatch = afterRenderEffect(() => {
     const el = this.checksList()?.nativeElement;
-    // Read on every change of the rows, the filter, the skipped rows and the scroll position.
+    // Read on every change of the rows, the filter, the age window and the scroll position.
     this.feedRows();
-    this.skipsOpen();
     const atEnd = this.checksAtEnd();
     this.fadeOn.set(!!el && el.scrollHeight > el.clientHeight + 4 && !(atEnd && el.scrollTop > 0));
   });

@@ -81,22 +81,23 @@ describe('ChecksFeedStore', () => {
     expect(store.feedRows().map((r) => r.latest.id)).toEqual(['old']);
   });
 
-  it('opened skips sit in time order among the other rows', () => {
+  it('skips sit inline in time order among the other rows', () => {
     const mk = (id: string, ago: number, skip: boolean, n: number) => check(id, Date.now() - ago, { key: `P${n}`, pool: `P${n}`, mint: `M${n}`, ...(skip ? { verdict: 'Skip', calls: { quick: 'Skip', hold: 'Skip' } } : {}) });
     journal.predictions.set([mk('a', 60_000, false, 1), mk('b', 120_000, true, 2), mk('c', 180_000, false, 3)]);
-    expect(store.listRows().map((r) => r.latest.id)).toEqual(['a', 'c']);
-    store.skipsOpen.set(true);
-    expect(store.listRows().map((r) => r.latest.id)).toEqual(['a', 'b', 'c']);
+    expect(store.feedRows().map((r) => r.latest.id)).toEqual(['a', 'b', 'c']);
+    expect(store.feedRows().map((r) => r.skip)).toEqual([false, true, false]);
   });
 
-  it('plain Skip/Skip rows fold under All, and show under a filter', () => {
+  it('plain Skip/Skip rows show inline under All and alone under Skips; a warning makes them not plain', () => {
     journal.predictions.set([check('s1', Date.now() - 60_000, { verdict: 'Skip', calls: { quick: 'Skip', hold: 'Skip' } })]);
-    expect(store.feedRows().length).toBe(0);
-    expect(store.skippedRows().length).toBe(1);
-    // A sell-off warning keeps it in view.
+    expect(store.feedRows().map((r) => r.skip)).toEqual([true]);
+    store.feedFilter.set('skips');
+    expect(store.feedRows().length).toBe(1);
+    store.feedFilter.set('all');
+    // A sell-off warning keeps it in view as a normal row.
     exits = [{ kind: 'cluster', level: 'close' }];
     journal.predictions.set([...journal.predictions()]);
-    expect(store.feedRows().length).toBe(1);
+    expect(store.feedRows().map((r) => r.skip)).toEqual([false]);
     expect(store.checkWarnings(store.feedRows()[0].latest)).toEqual(['Cluster selling']);
   });
 

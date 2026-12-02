@@ -6,7 +6,7 @@ import { PerfService } from './perf';
 import { PositionsStore } from './positions.store';
 import { TingResult } from './ting-queue';
 import { TingStats, tingName } from './ting-fields';
-import { CheckOrigin, FEED_AGES, FeedAge, FeedFilter, SourceTally, feedAgeOf, withSkips, withinAge, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, sourceTally, timeline, timelineSummary } from './pools-feed';
+import { CheckOrigin, FEED_AGES, FeedAge, FeedFilter, SourceTally, feedAgeOf, withinAge, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, sourceTally, timeline, timelineSummary } from './pools-feed';
 import { RecentRow, checkLog, isOpenCall, outcomesOf, recentRows, tingFor } from './check-log';
 import { Outcome, Prediction } from './learn';
 import { CheckPlan, callLabel, shortCall, Mark, Replay, markHold, markVerdict, replayCheck, replayLine, usdShort } from './poolcheck';
@@ -143,7 +143,7 @@ export class ChecksFeedStore {
       return feedAgeOf(undefined);
     }
   }
-  /** Rows for the filter, plus (under All) the plain skips taken out of the list, for the "N skipped" row. */
+  /** Rows for the filter and age window; plain skips sit inline in time order. */
   private readonly feedSplit = computed(() => this.perf.measure('pools list', () => {
     const f = this.feedFilter();
     const held = this.src().held();
@@ -186,13 +186,10 @@ export class ChecksFeedStore {
     const now = this.clock();
     const inAge = groups.filter((g) => withinAge(g.lastAt, now, age, g.anyPinned));
     const older = groups.length - inAge.length;
-    if (f !== 'all') return { rows: inAge, skipped: [] as typeof groups, older };
-    return { rows: inAge.filter((g) => !g.skip), skipped: inAge.filter((g) => g.skip), older };
+    // Skips sit inline, in time order, among the other rows (the Skips filter lists only them).
+    return { rows: inAge, older };
   }));
   readonly feedRows = computed(() => this.feedSplit().rows);
-  readonly skippedRows = computed(() => this.feedSplit().skipped);
-  /** The rows on screen: with the skipped rows opened, they sit in time order among the rest. */
-  readonly listRows = computed(() => (this.skipsOpen() ? withSkips(this.feedRows(), this.skippedRows()) : this.feedRows()));
   /** Tokens left out by the age window (named in the note under the list). */
   readonly olderRows = computed(() => this.feedSplit().older);
 
@@ -266,8 +263,6 @@ export class ChecksFeedStore {
     this.queuedRecheck.set(this.recheckQueue.length);
     return next;
   }
-  /** The "N skipped" row under All, opened to list them. */
-  readonly skipsOpen = signal(false);
   readonly sourceIcon: Record<string, string> = { ting: '🔥', call: '📣', smartlp: '🧠', you: '↻' };
   readonly sourceName: Record<string, string> = { ting: 'Ting volume alert', call: 'LP Army call', smartlp: 'Smart LP alert', you: 'your own check' };
   /** A token's timeline (the list under its row) as sources: each alert's, and what started each check. */

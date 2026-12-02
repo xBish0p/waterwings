@@ -107,7 +107,7 @@ export interface FilterableRow {
   folded: number;
   open: boolean;
   pinned: boolean;
-  /** A plain skip (plainSkip): grouped under All, listed under Skips. */
+  /** A plain skip (plainSkip): inline under All, alone under Skips. */
   skip?: boolean;
 }
 
@@ -155,12 +155,6 @@ export function withinAge(lastAt: number, now: number, age: FeedAge, pinned: boo
 /** A saved age, or the default when it is missing or unknown. */
 export function feedAgeOf(v: unknown): FeedAge {
   return FEED_AGES.some((a) => a.id === v) ? (v as FeedAge) : DEFAULT_FEED_AGE;
-}
-
-/** The list with its skipped rows opened: one list, newest first, so skips sit at their own time. */
-export function withSkips<T extends { lastAt?: number; latest: { t: number } }>(rows: T[], skipped: T[]): T[] {
-  const at = (r: T) => r.lastAt ?? r.latest.t;
-  return [...rows, ...skipped].sort((a, b) => at(b) - at(a));
 }
 
 export function keepRow(r: FilterableRow, f: FeedFilter): boolean {

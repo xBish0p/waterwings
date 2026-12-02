@@ -1,4 +1,4 @@
-import { DEFAULT_FEED_AGE, FeedAlert, FeedResult, feedAgeOf, withSkips, withinAge, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary, sourceTally } from './pools-feed';
+import { DEFAULT_FEED_AGE, FeedAlert, FeedResult, feedAgeOf, withinAge, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary, sourceTally } from './pools-feed';
 
 const MIN = 60_000;
 const T = 1_800_000_000_000;
@@ -189,11 +189,5 @@ describe('Pools list age window', () => {
     expect(feedAgeOf('30d')).toBe('3d');
     expect(feedAgeOf('7d')).toBe('7d');
     expect(feedAgeOf('all')).toBe('all');
-  });
-  it('opened skips sit in time order among the other rows', () => {
-    const r = (id: string, t: number, lastAt?: number) => ({ id, latest: { t }, lastAt });
-    const rows = [r('a', T, T + 50 * MIN), r('c', T - 40 * MIN)];
-    const skipped = [r('b', T - 10 * MIN, T + 20 * MIN), r('d', T - 60 * MIN)];
-    expect(withSkips(rows, skipped).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd']);
   });
 });
