@@ -5,10 +5,10 @@ import { SettingsService } from './settings.service';
 import { PersonalService } from './personal.service';
 import { PeakState, gaveBack } from './giveback';
 import { FastDrop } from './fastdrop';
-import { afterDip, coversPositions, losingAfter, tpAdvice } from './personal';
+import { Bucket, afterDip, coversPositions, hourBucket, losingAfter, poolAgeBucket, tpAdvice } from './personal';
 import { holdingId, manualPnl } from './cards';
 import { vsEntry } from './entry-volume';
-import { feeTier, rugRisk } from './rug-risk';
+import { RugRisk, feeTier, gambleView, rugRisk } from './rug-risk';
 import { poolAge } from './advisor';
 import { withoutFirstSeen } from './alerts';
 import { TpRow } from './tp-row';
@@ -415,4 +415,25 @@ export class PositionsStore {
 
   /** Ticks every 30 seconds so ages on the cards stay current between refreshes. */
   readonly clock = signal(Date.now());
+
+  /** Pool check lines: your record on pools this old, and on opens at this time of day. */
+  personalCheck(a: Assessment, at?: number): { tone: 'close' | 'hold' | 'outline'; text: string; title: string }[] {
+    const { holdings: hs, poolCreated } = this.personal.all();
+    const show = (b: Bucket | undefined) => {
+      if (!b || b.holdings < this.recordMin) return [];
+      const win = Math.round((b.winners / b.holdings) * 100);
+      const tone: 'close' | 'hold' | 'outline' = b.netSol < 0 && win < 50 ? 'close' : b.netSol > 0 && win >= 55 ? 'hold' : 'outline';
+      return [{ tone, text: `You, ${b.label}: ${win}% won · ${b.netSol >= 0 ? '+' : ''}${b.netSol.toFixed(1)} SOL`, title: `Your own closed holdings (${b.holdings}), fees in, before any HawkFi fee. Shown only, not in the call.` }];
+    };
+    // A saved check is judged at the time it was made.
+    const now = at ?? this.clock();
+    const created = a.pool?.createdAt;
+    const ageH = created ? (now - created) / 3_600_000 : undefined;
+    return [...(ageH !== undefined ? show(poolAgeBucket(hs, poolCreated, ageH)) : []), ...show(hourBucket(hs, new Date(now).getUTCHours()))];
+  }
+
+  /** The gamble view (fee tier with rug traits) for a pool: rug risk Elevated/High, or under a day old. */
+  gamble(rug: RugRisk, createdAt: number | undefined): boolean {
+    return gambleView(rug, createdAt ? (Date.now() - createdAt) / 3_600_000 : undefined);
+  }
 }
