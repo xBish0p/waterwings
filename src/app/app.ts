@@ -104,6 +104,7 @@ import { WalletsStore } from './wallets.store';
 import { ChecksFeedStore } from './checks-feed.store';
 import { HIDDEN_LIVE_MS, HIDDEN_REFRESH_MS, PositionsRefreshService } from './positions-refresh.service';
 import { CheckResult, PoolCheckService, fillingText } from './pool-check.service';
+import { TrackRecordStore } from './track-record.store';
 
 @Component({
   selector: 'app-root',
@@ -194,12 +195,11 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   protected readonly rhythm = inject(RhythmService);
   private readonly holders = inject(HoldersService);
   private readonly solPrice = new SolPrice((url) => getJson(url));
-  protected readonly minExamples = MIN_EXAMPLES;
-  protected readonly topWeights = computed(() => {
-    const m = this.journal.state().model;
-    return m ? weightRanking(m).slice(0, 5) : [];
-  });
-  protected readonly confirmReset = signal(false);
+  /** The Track record tab (track-record.store.ts). */
+  private readonly trackRecord = inject(TrackRecordStore);
+  protected readonly minExamples = this.trackRecord.minExamples;
+  protected readonly topWeights = this.trackRecord.topWeights;
+  protected readonly confirmReset = this.trackRecord.confirmReset;
 
   // ---- Pool check
   /** The Pool check (pool-check.service.ts); the names below keep App's code and template as they were. */
@@ -271,7 +271,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   protected readonly labelOf = (v: string) => (CALL_LABEL as Record<string, string>)[v] ?? v;
   protected readonly usdShort = usdShort;
   protected readonly mcapOf = (a: Assessment) => a.risks.map((r) => r.mcapUsd).find((m) => m !== undefined);
-  protected readonly pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
+  protected readonly pct = this.trackRecord.pct;
 
   protected readonly short = short;
   protected readonly usd = usd;
@@ -1250,21 +1250,9 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     await this.poolCheck();
   }
 
-  protected readonly tingAccuracy = computed(() => this.sourceAccuracy('ting'));
+  protected readonly tingAccuracy = this.trackRecord.tingAccuracy;
   /** Smart LP checks on their own, to compare with the volume-based Ting alerts. */
-  protected readonly smartAccuracy = computed(() => this.sourceAccuracy('smartlp'));
-
-  private sourceAccuracy(source: 'ting' | 'smartlp'): Record<string, { right: number; total: number }> {
-    const out: Record<string, { right: number; total: number }> = { Go: { right: 0, total: 0 }, Caution: { right: 0, total: 0 }, Skip: { right: 0, total: 0 } };
-    for (const p of this.journal.checkRows()) {
-      if (p.plan?.source !== source) continue;
-      const m = this.bestMark(p);
-      if (m === '~' || !out[p.verdict]) continue;
-      out[p.verdict].total++;
-      if (m === '✓') out[p.verdict].right++;
-    }
-    return out;
-  }
+  protected readonly smartAccuracy = this.trackRecord.smartAccuracy;
 
   // ---- Recent pool checks
 
@@ -1273,21 +1261,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   readonly holdMark = this.checksFeed.holdMark;
 
   /** Hit rate per horizon and call, over checks that have both calls and have reached that horizon. */
-  protected readonly horizonAccuracy = computed(() => {
-    const blank = () => ({ Go: { right: 0, total: 0 }, Caution: { right: 0, total: 0 }, Skip: { right: 0, total: 0 } }) as Record<string, { right: number; total: number }>;
-    const out = { quick: blank(), hold: blank(), checks: 0 };
-    for (const p of this.journal.checkRows() as any[]) {
-      if (!p.calls) continue;
-      out.checks++;
-      for (const [k, m] of [['quick', this.quickMark(p)], ['hold', this.holdMark(p)]] as const) {
-        const call = p.calls[k];
-        if (m === '~' || !out[k][call]) continue;
-        out[k][call].total++;
-        if (m === '✓') out[k][call].right++;
-      }
-    }
-    return out;
-  });
+  protected readonly horizonAccuracy = this.trackRecord.horizonAccuracy;
 
   private readonly bestMark = this.checksFeed.bestMark.bind(this.checksFeed);
   readonly recentChecks = this.checksFeed.recentChecks;
@@ -1315,16 +1289,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   protected readonly logMarks = this.checksFeed.logMarks.bind(this.checksFeed);
 
 
-  protected readonly checkAccuracy = computed(() => {
-    const out: Record<string, { right: number; total: number }> = { Go: { right: 0, total: 0 }, Caution: { right: 0, total: 0 }, Skip: { right: 0, total: 0 } };
-    for (const p of this.journal.checkRows()) {
-      const m = this.bestMark(p);
-      if (m === '~' || !out[p.verdict]) continue;
-      out[p.verdict].total++;
-      if (m === '✓') out[p.verdict].right++;
-    }
-    return out;
-  });
+  protected readonly checkAccuracy = this.trackRecord.checkAccuracy;
 
   /**
    * Opens a check from the Pools card: the Pool check tab with that check's saved result open in
@@ -1386,23 +1351,8 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   private readonly refreshReplays = this.checksFeed.refreshReplays.bind(this.checksFeed);
 
 
-  async resetLearning(): Promise<void> {
-    if (!this.confirmReset()) {
-      this.confirmReset.set(true);
-      return;
-    }
-    this.confirmReset.set(false);
-    await this.journal.resetLearning(Date.now());
-  }
-
-  exportJournal(): void {
-    const url = URL.createObjectURL(new Blob([this.journal.exportJson()], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `lp-advisor-journal-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+  readonly resetLearning = this.trackRecord.resetLearning.bind(this.trackRecord);
+  readonly exportJournal = this.trackRecord.exportJournal.bind(this.trackRecord);
 
   toggle(id: string): void {
     // Opening a card with a Close alarm acknowledges it.
