@@ -1,52 +1,8 @@
 <hlm-tabs [tab]="tab()" (tabActivated)="setTab($event)" class="min-h-screen gap-0">
-<header class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b bg-card px-6 py-3">
-  <strong class="text-base">LP Close Advisor</strong>
-  <hlm-tabs-list aria-label="Sections">
-    <button hlmTabsTrigger="positions" type="button">Positions</button>
-    <button hlmTabsTrigger="check" type="button">Pool check</button>
-    <button hlmTabsTrigger="record" type="button">Track record</button>
-    <button hlmTabsTrigger="settings" type="button">Settings</button>
-  </hlm-tabs-list>
-  <span class="flex-1"></span>
-  <!-- Pool search from anywhere (quick-check/): this button, "/" or Ctrl+K; on a phone a floating button. -->
-  <button hlmBtn variant="outline" size="sm" type="button" class="hidden gap-2 sm:inline-flex" (click)="qc.show()" title="Check a pool or token from anywhere (/ or Ctrl+K)">
-    <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg>
-    Check pool <span class="rounded border px-1 font-mono text-[11px] text-muted-foreground">/</span>
-  </button>
-  @let mc = marketClock();
-  <span class="text-sm text-muted-foreground" [title]="rhythm.rhythm() ? 'Hour-of-day volume of ' + rhythm.rhythm()!.pools + ' big meme pools, last ' + rhythm.rhythm()!.days + ' days (GeckoTerminal)' : rhythm.error() || 'Loading the market volume curve'">
-    <span class="hidden min-[1100px]:inline">{{ mc.session }}</span>@if (mc.usual) { <span class="hidden xl:inline">&nbsp;· {{ mc.usual }}</span> }@if (mc.nowVsNormal !== undefined) { <span class="hidden min-[1100px]:inline">&nbsp;·</span> market <span class="font-mono text-foreground" [class.text-hold]="mc.nowVsNormal > 1.2" [class.text-close]="mc.nowVsNormal < 0.8">{{ mc.nowVsNormal | number: '1.1-1' }}×</span> normal }
-  </span>
-  @if (changes.list().length; as n) {
-    <button hlmBtn variant="outline" size="sm" type="button" class="gap-1.5" (click)="openChanges()" [title]="n + ' change' + (n === 1 ? '' : 's') + ' from Claude waiting for you (Settings)'"><span class="size-2 rounded-full bg-watch" aria-hidden="true"></span>{{ n }} waiting</button>
-  }
-  <!-- A rate limit shows as a dot; the note is on hover. -->
-  @if (limitNote(); as ln) { <span class="size-2.5 shrink-0 rounded-full bg-watch" role="img" [attr.aria-label]="ln" [title]="ln + '. The app pauses every call to that service together, then carries on; cards keep their last good data meanwhile.'"></span> }
-  @if (!alertsOn()) {
-    <button hlmBtn variant="outline" size="icon" type="button" (click)="enableAlerts()" title="Turn on alerts" aria-label="Turn on alerts">
-      <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10 21a2 2 0 0 0 4 0"></path><path d="M3 3l18 18"></path></svg>
-    </button>
-  }
-  <button hlmBtn variant="outline" size="icon" type="button" (click)="togglePrivacy()" [title]="(privacy() ? 'Show addresses' : 'Hide addresses') + ' (Ctrl+Shift+H)'" [attr.aria-label]="privacy() ? 'Show addresses' : 'Hide addresses'" [attr.aria-pressed]="privacy()">
-    @if (privacy()) {
-      <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l18 18"></path><path d="M10.6 6.1A10 10 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.6"></path><path d="M6.6 6.6C4.3 8.2 3 12 3 12s4 6 9 6a9 9 0 0 0 4.2-1"></path></svg>
-    } @else {
-      <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-    }
-  </button>
-  <!-- One button: check now, with the time of the last check. -->
-  <button hlmBtn type="button" class="whitespace-nowrap" (click)="analyze()" [disabled]="loading() || !settings.wallets().length" [title]="lastRun() ? 'Last checked ' + lastRun()!.toLocaleTimeString() : 'Check your positions now'">{{ loading() ? 'Checking…' : 'Check now' }}@if (!loading() && lastRun(); as t) { <span class="font-mono text-xs opacity-80">· {{ clockTime(t.getTime()) }}</span> }</button>
-</header>
+<app-header (openSearch)="qc.show()" />
 <app-quick-check #qc />
 <!-- Health: what's down or paused, in words (instead of silent fallbacks). -->
-@if (health().length) {
-  <div class="flex flex-col gap-1 px-4 pt-2" role="status">
-    @for (hl of health(); track hl.text) {
-      <p class="rounded-md border px-3 py-1.5 text-xs" [class.border-close]="hl.tone === 'close'" [class.bg-close-bg]="hl.tone === 'close'" [class.text-close]="hl.tone === 'close'" [class.border-watch]="hl.tone === 'watch'" [class.bg-watch-bg]="hl.tone === 'watch'" [class.text-watch]="hl.tone === 'watch'">{{ hl.text }}</p>
-    }
-  </div>
-}
-
+<app-health-strip [journalUp]="journalUp()" />
 <!-- Pools beside the positions from 900px wide (300px, 400px from 1280px); « folds it into a rail. -->
 <div class="flex flex-col gap-5 px-6 py-5 min-[900px]:flex-row min-[900px]:items-start">
   <aside class="flex w-full flex-col gap-4 min-[900px]:shrink-0" [class]="railFolded() ? 'min-[900px]:w-14' : 'min-[900px]:w-[300px] xl:w-[400px]'">
@@ -55,103 +11,7 @@
 
   <main class="flex min-w-0 flex-1 flex-col gap-4">
     <div hlmTabsContent="positions" class="flex flex-col gap-4">
-    @if (settings.wallets().length) {
-      <p class="-mb-2 flex items-center gap-2 text-xs text-muted-foreground">
-        {{ settings.wallets().length }} {{ settings.wallets().length === 1 ? 'wallet' : 'wallets' }} tracked@if (hawkfiCount(); as n) { · {{ n }} HawkFi }
-        <button hlmBtn variant="link" size="xs" type="button" class="h-auto p-0 text-xs" (click)="manageWallets()">manage</button>
-      </p>
-    } @else {
-      <section hlmCard class="gap-3 py-5">
-        <div class="flex flex-wrap items-center gap-3 px-5">
-          <p class="flex-1 text-sm">Add a wallet to see its positions here. HawkFi wallets work too.</p>
-          <button hlmBtn type="button" (click)="manageWallets(true)">Add wallets in Settings</button>
-        </div>
-      </section>
-    }
-    @if (alerts().length) {
-      <section hlmCard aria-label="Alerts" class="gap-2 py-3">
-        <div class="flex items-center gap-2 px-4">
-          <button type="button" class="flex items-center gap-1.5" (click)="alertsCollapsed.set(!alertsCollapsed())" [attr.aria-expanded]="!alertsCollapsed()">
-            <svg aria-hidden="true" class="size-3.5 text-muted-foreground transition-transform" [class.-rotate-90]="alertsCollapsed()" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg>
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Alerts · {{ alerts().length }}@if (alerts().length > 3 && !alertsCollapsed()) { <span class="normal-case tracking-normal"> · scroll for {{ alerts().length - 3 }} more</span> }</h2>
-          </button>
-          <span class="flex-1"></span>
-          <button hlmBtn variant="link" size="sm" type="button" (click)="dismissAlerts()">Clear all</button>
-        </div>
-        @if (!alertsCollapsed()) {
-          <!-- Three rows, then the list scrolls inside the box; a fade shows there is more below. -->
-          <div class="relative">
-          <ul #alertList class="flex max-h-[7.75rem] flex-col gap-1.5 overflow-y-auto overscroll-contain px-4" (scroll)="onAlertsScroll(alertList)">
-            @for (al of sortedAlerts(); track al.id) {
-              @let tone = alertTone(al.kind);
-              <!-- Close and Opportunity rows are filled; warnings (fading, watch, close soon) only get a tinted edge. -->
-              <li class="flex shrink-0 items-center gap-3 rounded-md border-l-2 px-3 py-2 text-sm" [class.bg-close-bg]="tone === 'close'" [class.border-l-close]="tone === 'close'" [class.border-l-watch]="tone === 'watch'" [class.bg-muted]="tone === 'watch'" [class.bg-hold-bg]="tone === 'hold'" [class.border-l-hold]="tone === 'hold'" [title]="al.title + (al.body ? ' · ' + al.body : '')">
-                <span class="font-semibold" [class.text-close]="tone === 'close'" [class.text-watch]="tone === 'watch'" [class.text-hold]="tone === 'hold'">{{ alertLabel(al.kind, al.source) }}</span>
-                <span class="min-w-0 flex-1 truncate"><b>{{ al.title }}</b>@if (al.body) { · {{ al.body }} }</span>
-                @if (al.count > 1) {
-                  <button hlmBadge variant="outline" type="button" class="cursor-pointer" (click)="toggleAlertHistory(al.id)" [attr.aria-expanded]="alertsOpen().has(al.id)" [title]="alertsOpen().has(al.id) ? 'Hide the earlier alerts' : (al.count > 2 ? 'Show the ' + (al.count - 1) + ' earlier alerts' : 'Show the earlier alert')">×{{ al.count }}</button>
-                }
-                @if (al.kind === 'close' && alarmFor(al.key)) { <button hlmBtn variant="destructive" size="xs" type="button" (click)="acknowledge(al.key)" title="Stop the Close alarm for this position">Acknowledge</button> }
-                <span class="whitespace-nowrap text-xs text-muted-foreground">{{ age(al.t) }}</span>
-                <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="dismissAlert(al.id)" aria-label="Dismiss">×</button>
-              </li>
-              @if (alertsOpen().has(al.id)) {
-                @for (e of al.earlier; track $index) {
-                  @let et = alertTone(e.kind);
-                  <li class="ml-6 flex shrink-0 items-center gap-3 rounded-md border px-3 py-1.5 text-xs" [title]="e.title + (e.body ? ' · ' + e.body : '')">
-                    <span class="font-semibold" [class.text-close]="et === 'close'" [class.text-watch]="et === 'watch'" [class.text-hold]="et === 'hold'">{{ alertLabel(e.kind, e.source) }}</span>
-                    <span class="min-w-0 flex-1 truncate"><b>{{ e.title }}</b>@if (e.body) { · {{ e.body }} }</span>
-                    <span class="whitespace-nowrap text-muted-foreground">{{ age(e.t) }}</span>
-                  </li>
-                }
-              }
-            }
-          </ul>
-          @if (alerts().length > 3 && !alertsAtEnd()) {
-            <div aria-hidden="true" class="pointer-events-none absolute inset-x-4 bottom-0 h-8 bg-gradient-to-t from-card to-transparent"></div>
-          }
-          </div>
-        }
-      </section>
-    }
-    <div class="flex flex-wrap items-center gap-2">
-      @for (v of ['All', 'Close', 'Watch', 'Hold']; track v) {
-        <button hlmBtn size="sm" [variant]="filter() === v ? 'secondary' : 'ghost'" type="button" [attr.aria-pressed]="filter() === v" (click)="filter.set($any(v))">
-          {{ v }} <span class="font-mono tabular-nums" [class.text-muted-foreground]="v === 'All'" [class.text-close]="v === 'Close'" [class.text-watch]="v === 'Watch'" [class.text-hold]="v === 'Hold'">{{ v === 'All' ? assessments().length : $any(counts())[v] }}</span>
-        </button>
-      }
-      <span class="ml-auto font-mono text-sm text-muted-foreground">{{ usd(totalValue()) }} in open positions</span>
-      <!-- Open or close every card; the choice is remembered and new positions follow it. -->
-      @if (assessments().length) {
-        <button hlmBtn variant="outline" size="xs" type="button" (click)="setCardsOpen(!allCardsOpen())" [attr.aria-pressed]="allCardsOpen()">{{ allCardsOpen() ? 'Collapse all' : 'Expand all' }}</button>
-      }
-    </div>
-
-    @for (e of walletErrors(); track e.wallet.address) {
-      <p class="text-sm text-close">{{ e.wallet.label || walletText(e.wallet.address) }}: {{ e.message }}</p>
-    }
-
-    @if (!assessments().length) {
-      <div hlmCard class="items-center py-10 text-center text-sm text-muted-foreground">
-        @if (loading()) {
-          <p>Fetching positions, pool stats, candles and token risk…</p>
-        } @else if (lastRun()) {
-          <p>No open positions in your wallets right now.</p>
-        } @else {
-          <p>Add wallets in <button hlmBtn variant="link" type="button" class="h-auto p-0" (click)="manageWallets(!settings.wallets().length)">Settings</button>, then press <b>Check positions</b>. Every open DLMM position gets a Close, Watch or Hold verdict with its reasons.</p>
-        }
-      </div>
-    }
-
-    <!-- Cards: one column on narrow screens, two from ~700px of content width, three from ~1150px. -->
-    <div class="@container">
-    <div class="grid grid-cols-1 gap-3 @[700px]:grid-cols-2 @[1150px]:grid-cols-3">
-      @for (a of visible(); track rowId(a)) {
-        <app-position-card [assessment]="a" />
-      }
-    </div>
-    </div>
-
+    <app-positions-tab (cardsOpen)="setCardsOpen($event)" />
     </div>
     <div hlmTabsContent="check" class="flex flex-col gap-4">
     <app-pool-check-tab [revealed]="revealed()" />

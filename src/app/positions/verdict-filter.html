@@ -1,0 +1,12 @@
+<div class="flex flex-wrap items-center gap-2">
+  @for (v of ['All', 'Close', 'Watch', 'Hold']; track v) {
+    <button hlmBtn size="sm" [variant]="filter() === v ? 'secondary' : 'ghost'" type="button" [attr.aria-pressed]="filter() === v" (click)="filter.set($any(v))">
+      {{ v }} <span class="font-mono tabular-nums" [class.text-muted-foreground]="v === 'All'" [class.text-close]="v === 'Close'" [class.text-watch]="v === 'Watch'" [class.text-hold]="v === 'Hold'">{{ v === 'All' ? assessments().length : $any(counts())[v] }}</span>
+    </button>
+  }
+  <span class="ml-auto font-mono text-sm text-muted-foreground">{{ usd(totalValue()) }} in open positions</span>
+  <!-- Open or close every card; the choice is remembered and new positions follow it. -->
+  @if (assessments().length) {
+    <button hlmBtn variant="outline" size="xs" type="button" (click)="setCardsOpen(!allCardsOpen())" [attr.aria-pressed]="allCardsOpen()">{{ allCardsOpen() ? 'Collapse all' : 'Expand all' }}</button>
+  }
+</div>

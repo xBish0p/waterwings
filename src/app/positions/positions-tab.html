@@ -1,0 +1,26 @@
+@if (settings.wallets().length) {
+  <p class="-mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+    {{ settings.wallets().length }} {{ settings.wallets().length === 1 ? 'wallet' : 'wallets' }} tracked@if (hawkfiCount(); as n) { · {{ n }} HawkFi }
+    <button hlmBtn variant="link" size="xs" type="button" class="h-auto p-0 text-xs" (click)="manageWallets()">manage</button>
+  </p>
+} @else {
+  <section hlmCard class="gap-3 py-5">
+    <div class="flex flex-wrap items-center gap-3 px-5">
+      <p class="flex-1 text-sm">Add a wallet to see its positions here. HawkFi wallets work too.</p>
+      <button hlmBtn type="button" (click)="manageWallets(true)">Add wallets in Settings</button>
+    </div>
+  </section>
+}
+<app-alerts-box />
+<app-verdict-filter [(filter)]="filter" (cardsOpen)="cardsOpen.emit($event)" />
+<app-wallet-errors />
+<app-positions-empty />
+
+<!-- Cards: one column on narrow screens, two from ~700px of content width, three from ~1150px. -->
+<div class="@container">
+<div class="grid grid-cols-1 gap-3 @[700px]:grid-cols-2 @[1150px]:grid-cols-3">
+  @for (a of visible(); track rowId(a)) {
+    <app-position-card [assessment]="a" />
+  }
+</div>
+</div>

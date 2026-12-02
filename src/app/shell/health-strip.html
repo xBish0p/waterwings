@@ -1,0 +1,8 @@
+@if (health().length) {
+  <div class="flex flex-col gap-1 px-4 pt-2" role="status">
+    @for (hl of health(); track hl.text) {
+      <p class="rounded-md border px-3 py-1.5 text-xs" [class.border-close]="hl.tone === 'close'" [class.bg-close-bg]="hl.tone === 'close'" [class.text-close]="hl.tone === 'close'" [class.border-watch]="hl.tone === 'watch'" [class.bg-watch-bg]="hl.tone === 'watch'" [class.text-watch]="hl.tone === 'watch'">{{ hl.text }}</p>
+    }
+  </div>
+}
+

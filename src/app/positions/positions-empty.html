@@ -1,0 +1,11 @@
+@if (!assessments().length) {
+  <div hlmCard class="items-center py-10 text-center text-sm text-muted-foreground">
+    @if (loading()) {
+      <p>Fetching positions, pool stats, candles and token risk…</p>
+    } @else if (lastRun()) {
+      <p>No open positions in your wallets right now.</p>
+    } @else {
+      <p>Add wallets in <button hlmBtn variant="link" type="button" class="h-auto p-0" (click)="manageWallets(!settings.wallets().length)">Settings</button>, then press <b>Check positions</b>. Every open DLMM position gets a Close, Watch or Hold verdict with its reasons.</p>
+    }
+  </div>
+}

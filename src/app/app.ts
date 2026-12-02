@@ -110,10 +110,13 @@ import { RecordTab } from './record/record-tab';
 import { SettingsTab } from './settings/settings-tab';
 import { whenEl } from './when-el';
 import { PoolCheckTab } from './pool-check/pool-check-tab';
+import { AppHeader } from './shell/app-header';
+import { HealthStrip } from './shell/health-strip';
+import { PositionsTab } from './positions/positions-tab';
 
 @Component({
   selector: 'app-root',
-  imports: [PositionCard, PoolsSidebar, QuickCheck, KnownLpsLine, KnownLpsSettings, ChangesPanel, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports, RecordTab, SettingsTab, PoolCheckTab],
+  imports: [PositionCard, PoolsSidebar, QuickCheck, KnownLpsLine, KnownLpsSettings, ChangesPanel, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports, RecordTab, SettingsTab, PoolCheckTab, AppHeader, HealthStrip, PositionsTab],
   // The position cards and the Pools sidebar reach the page through CardHost and PoolsHost.
   providers: [
     { provide: CardHost, useExisting: forwardRef(() => App) },

@@ -1,0 +1,3 @@
+@for (e of walletErrors(); track e.wallet.address) {
+  <p class="text-sm text-close">{{ e.wallet.label || walletText(e.wallet.address) }}: {{ e.message }}</p>
+}
