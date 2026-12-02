@@ -1,10 +1,10 @@
 <app-check-form [revealed]="revealed()" />
 
 @if (checkResult(); as cr) {
-  @defer (on viewport) {
+  <!-- Its code loads after the page (prefetched when idle), then shows at once, as before: no
+       placeholder card between checks. -->
+  @defer (on immediate; prefetch on idle) {
     <app-check-result [result]="cr" />
-  } @placeholder {
-    <section hlmCard class="gap-4 py-5" aria-busy="true"><hlm-skeleton class="mx-5 h-40" /></section>
   }
 }
 

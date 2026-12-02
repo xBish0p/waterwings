@@ -18,7 +18,7 @@ describe('PoolCheckTab', () => {
     return { ...f, fixture, el, settle };
   }
 
-  it('the form; the live result (deferred until in view) and the log under it', async () => {
+  it('the form; the live result (its code loaded lazily, no placeholder card) and the log under it', async () => {
     const { state, el, settle, fixture } = await setup();
     expect(el.querySelector('#check-input')).not.toBeNull();
     expect(el.querySelector('app-check-result')).toBeNull();
@@ -26,8 +26,8 @@ describe('PoolCheckTab', () => {
     state.logFor.set({ pool: POOL });
     state.checkLogRows.set([fakeCheck('c1', Date.now(), true)]);
     await settle();
-    // Before it loads: a placeholder card.
-    expect(el.querySelector('section[aria-busy="true"]')).not.toBeNull();
+    // No placeholder card while it loads (as before the split: nothing shows until the result).
+    expect(el.querySelector('section[aria-busy="true"]')).toBeNull();
     const [live] = await fixture.getDeferBlocks();
     await live.render(DeferBlockState.Complete);
     expect(el.querySelector('app-check-result h2')!.textContent).toBe('FAKE-SOL');

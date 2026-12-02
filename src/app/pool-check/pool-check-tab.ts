@@ -1,6 +1,4 @@
 import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
-import { HlmCardImports } from '@spartan-ng/helm/card';
-import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { PoolCheckService } from '../pool-check.service';
 import { CheckForm } from './check-form';
 import { CheckResult } from './check-result';
@@ -14,7 +12,7 @@ import { CheckLog } from './check-log';
   selector: 'app-pool-check-tab',
   templateUrl: './pool-check-tab.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [HlmCardImports, HlmSkeletonImports, CheckForm, CheckResult, CheckLog],
+  imports: [CheckForm, CheckResult, CheckLog],
   // Its sections are the tab panel's own children (the panel spaces them).
   host: { class: 'contents' },
 })
