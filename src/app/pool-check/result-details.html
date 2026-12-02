@@ -19,7 +19,7 @@
     }
     @if (cr.calls; as cc) {
       <dt class="text-muted-foreground">Score</dt>
-      <dd>{{ cc.quick.score ?? '–' }} hand-set · entry model Quick {{ cc.quick.entryScore ?? '–' }} / Hold {{ cc.hold.entryScore ?? '–' }}
+      <dd>{{ cc.quick.score ?? '–' }} {{ cc.quick.scoreFrom === 'hand' ? 'hand-set' : 'hand-set and entry model blended' }} · entry model Quick {{ cc.quick.entryScore ?? '–' }} / Hold {{ cc.hold.entryScore ?? '–' }}
         @if (cc.quick.scoreFrom === 'hand' && cc.hold.scoreFrom === 'hand') { <span class="text-muted-foreground">(entry model shown only: learning, {{ journal.entryModels().quick.n }} / {{ journal.entryModels().hold.n }} scored)</span> } @else { <span class="text-muted-foreground">(averaged in where it has proved better)</span> }
       </dd>
     } @else if (cr.a.outlook; as o) {

@@ -24,6 +24,8 @@ export class CheckCardService {
       quick,
       hold: cr.calls?.hold,
       fallback: cr.v.call,
+      fallbackReasons: cr.v.reasons,
+      solUsd: cr.solUsd,
       smart: cr.smart,
       lps: this.lps.byPool().get(cr.a.holding.poolAddress),
       saved,

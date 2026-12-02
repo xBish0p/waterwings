@@ -5,7 +5,7 @@
   <!-- The token's logo, or its initials when there is none or it fails to load. -->
   <span class="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-sm font-semibold text-muted-foreground" aria-hidden="true">
     {{ initials() }}
-    @if (lg) { <img class="absolute inset-0 size-full object-cover" [src]="lg" alt="" width="40" height="40" referrerpolicy="no-referrer" (error)="logoFailed($event)" /> }
+    @if (lg) { <img class="absolute inset-0 size-full object-cover" [src]="lg" alt="" width="40" height="40" referrerpolicy="no-referrer" (error)="logoFailed(lg)" /> }
   </span>
   <div class="flex min-w-0 flex-1 flex-col">
     <span class="flex flex-wrap items-baseline gap-x-2">

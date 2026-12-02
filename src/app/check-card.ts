@@ -7,6 +7,11 @@ import { LpSummary, lpLine } from './known-lps/known-lps';
  * The Pool check card (design E): one 10-30 minute call with a confidence level, a summary
  * sentence, a for/against bar and the same five checks in the same order on every card. The call
  * itself is today's Quick call, unchanged; everything here explains it.
+ *
+ * The call comes from rules (any Close-level reason is Don't open, any Watch-level one is Wait), so
+ * each reason that decided it is put in its row first: that row is marked as deciding the call,
+ * points against it, is named in the summary and gives the "would change if" conditions. The point
+ * totals then only set how strongly the other rows lean.
  */
 
 export type CheckArea = 'Volume' | 'Price' | 'Holders' | 'Other LPs' | 'Fee edge';
@@ -26,6 +31,8 @@ export interface CheckRow {
   detail: string[];
   /** Shown, never counted in the bar or the confidence (Other LPs until it has been backtested). */
   displayOnly?: boolean;
+  /** One of its reasons made the call Wait or Don't open. */
+  decides?: boolean;
   /** Part of the summary sentence ("volume is leaving fast"). */
   clause?: string;
   /** What would flip it ("price makes a higher low on the 1-minute chart"). */
@@ -50,8 +57,8 @@ export interface CheckCard {
   /** Shares of the bar, % (they add up to 100), or undefined when no check counts yet. */
   bar?: { forPct: number; againstPct: number };
   confidence: Confidence;
-  /** "Would change to Open if" and its conditions; none on Open. */
-  flip?: { to: string; items: string[] };
+  /** "Would change to Open if" and its conditions; none on Open. A note instead when nothing quick would change it. */
+  flip?: { to: string; items: string[]; note?: string };
   /** The 1-4h strip: its call, the simulation figure and a caveat when they disagree. */
   long?: { call: EntryCall; word: string; text: string; caveat?: string };
 }
@@ -68,6 +75,8 @@ export interface CardInputs {
   quick?: HorizonCall;
   hold?: HorizonCall;
   fallback: EntryCall;
+  /** An older result's reasons (its single call), used when there is no Quick call. */
+  fallbackReasons?: string[];
   smart?: SmartLpSummary;
   lps?: LpSummary;
   /** A saved copy (check log): the live LP reading isn't about then, so it's left out. */
@@ -77,22 +86,79 @@ export interface CardInputs {
   tpWindowMin: number;
   /** Hold gate: chance of profit needed (0-1). */
   holdMinPProfit: number;
+  /** SOL price, USD, for the fee line in SOL. */
+  solUsd?: number;
 }
 
-/** Fewer scored past calls than this: shown, but not enough to move the confidence. */
+/** Fewer scored past calls than this: shown, but not enough for High (or for Low on its own). */
 export const MIN_PAST = 30;
 
 const usdMin = (n: number) => (n >= 1000 ? `$${(n / 1000).toFixed(1)}k/min` : `$${Math.round(n)}/min`);
 const signed = (n: number, d = 1) => `${n >= 0 ? '+' : ''}${n.toFixed(d)}%`;
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Point totals to weight dots: under 6 = 1, 6-12 = 2, over 12 = 3. */
 export const weightOf = (points: number) => (points > 12 ? 3 : points >= 6 ? 2 : 1);
+
+/** A token-risk reason in a few words, with what would clear it (none for what doesn't change in minutes). */
+export function riskWords(text: string): { short: string; clause: string; flip?: string } {
+  const t = text.replace(/^[^:]+:\s*/, '');
+  const pct = (re: RegExp) => t.match(re)?.[1];
+  if (/RugCheck risk score/i.test(t)) return { short: 'High RugCheck score', clause: 'RugCheck rates the token high risk' };
+  if (/Coordinated selling|is selling|are selling|sold/i.test(t)) return { short: 'Holder group selling', clause: 'a group of top holders is selling', flip: 'the holder group stops selling' };
+  if (/snipers hold/i.test(t)) return { short: `Snipers hold ${pct(/([\d.]+)%/) ?? ''}%`, clause: 'snipers still hold a lot', flip: 'the snipers sell down' };
+  if (/bundlers hold/i.test(t)) return { short: 'Bundlers hold a lot', clause: 'bundlers hold a lot of supply', flip: 'the bundlers sell down' };
+  if (/insiders hold/i.test(t)) return { short: 'Insiders hold a lot', clause: 'insiders hold a lot of supply', flip: 'the insiders sell down' };
+  if (/top holders hold/i.test(t)) return { short: 'Top holders hold a lot', clause: 'a few wallets hold much of the supply' };
+  if (/developer holds/i.test(t)) return { short: 'Dev holds a lot', clause: 'the developer holds a lot' };
+  if (/holder cluster/i.test(t)) return { short: 'Large holder cluster', clause: 'one operator seems to hold a lot', flip: 'the holder cluster shrinks' };
+  if (/mint authority/i.test(t)) return { short: 'Mint authority on', clause: 'the token can still be minted' };
+  if (/freeze authority/i.test(t)) return { short: 'Freeze authority on', clause: 'the token can still be frozen' };
+  if (/fresh wallets/i.test(t)) return { short: 'Many fresh wallets', clause: 'many holders are fresh wallets' };
+  if (/rat \(insider\) traders/i.test(t)) return { short: 'Insider trading', clause: 'insider traders make up much of the volume' };
+  if (/bundler bots/i.test(t)) return { short: 'Bundler bots trading', clause: 'bundler bots make up much of the volume' };
+  if (/rug ratio/i.test(t)) return { short: 'High GMGN rug ratio', clause: 'GMGN rates the rug risk high' };
+  if (/organic score/i.test(t)) return { short: 'Low organic score', clause: 'much of the volume may be bots' };
+  if (/suspicious/i.test(t)) return { short: 'Marked suspicious', clause: 'Jupiter marks the token as suspicious' };
+  return { short: 'Risk flag', clause: 'the token has a risk flag' };
+}
+
+/** Which row a reason that decided the call belongs to. */
+type Decider = { area: CheckArea; text: string; level: 'Skip' | 'Caution' };
+
+function deciders(a: Assessment, call: EntryCall, reasons: string[]): Decider[] {
+  if (call === 'Go') return [];
+  const byText = new Map(a.reasons.map((r) => [r.text, r] as const));
+  const out: Decider[] = [];
+  for (const text of reasons) {
+    if (text.startsWith('+')) continue;
+    const r = byText.get(text);
+    // A Don't open lists its Wait-level reasons too; only the Don't open ones decided it.
+    const level: Decider['level'] = r?.level === 'Close' || /^Serious token risk|Recovery outlook is Unlikely/.test(text) ? 'Skip' : 'Caution';
+    if (call === 'Skip' && level !== 'Skip') continue;
+    let area: CheckArea | undefined;
+    if (r?.criterion === 'Volume' || /No recent candle data|Volume is fading fast: half-life/.test(text)) area = 'Volume';
+    else if (r?.criterion === 'Pool health' || /Best reasonable gain in/.test(text)) area = 'Fee edge';
+    else if (/minutes of price history/.test(text)) area = 'Price';
+    else if (r?.criterion === 'Token risk') area = /price down \d+% in 24h/.test(text) ? 'Price' : 'Holders';
+    else if (/^Serious token risk/.test(text)) area = 'Holders';
+    else if (/Recovery outlook is (Unlikely|Uncertain)/.test(text)) area = outlookArea(a);
+    if (area) out.push({ area, text, level });
+  }
+  return out;
+}
+
+/** The outlook's label is a sum of price and holder signals: it counts against whichever is weaker. */
+function outlookArea(a: Assessment): CheckArea {
+  const sum = (re: RegExp) => (a.outlook?.signals ?? []).filter((s) => re.test(s.name)).reduce((t, s) => t + s.points, 0);
+  return sum(PRICE) <= sum(HOLDERS) ? 'Price' : 'Holders';
+}
 
 /** Splits a reason list by level. */
 function byLevel(rs: Reason[]) {
   return { close: rs.filter((r) => r.level === 'Close'), watch: rs.filter((r) => r.level === 'Watch'), hold: rs.filter((r) => r.level === 'Hold') };
 }
 
-function volumeRow(a: Assessment): CheckRow {
+function volumeRow(a: Assessment, dec: Decider[]): CheckRow {
   const rs = a.reasons.filter((r) => r.criterion === 'Volume');
   const { close, watch, hold } = byLevel(rs);
   const detail: string[] = [];
@@ -102,49 +168,37 @@ function volumeRow(a: Assessment): CheckRow {
   const half = a.tp?.halfLifeMin;
   const fadingFast = half !== undefined && half < 45;
   if (fadingFast) detail.push(`Volume half-life ${Math.round(half!)} minutes.`);
+  const decides = dec.length > 0 || undefined;
   if (!rs.length && !tv) {
-    return { area: 'Volume', pull: 'none', weight: 0, phrase: a.pace ? 'No volume read yet' : 'No candle data', detail: detail.length ? detail : ['No recent candles for this pool.'] };
+    if (!a.pace && dec.length) return decided({ area: 'Volume', pull: 'mixed', weight: 1, phrase: 'No candle data', detail: ['No recent candles for this pool.'], clause: 'there is no candle data yet', flip: 'candle data comes in for the pool' }, dec);
+    return { area: 'Volume', pull: 'none', weight: 0, phrase: a.pace ? 'No volume read yet' : 'No candle data', detail: detail.length ? detail : ['No volume read yet.'] };
   }
   const has = (re: RegExp, list: Reason[]) => list.some((r) => re.test(r.text));
   const positive = hold.filter((r) => /Busy token|spiking|still busy|normal for this pool/.test(r.text));
-  const against = close.length + watch.length + (fadingFast ? 1 : 0);
-  const phrase = close.length
-    ? 'Leaving fast'
-    : has(/leaving/, watch)
-      ? 'Leaving, not confirmed yet'
-      : has(/No recent volume/, watch)
-        ? 'No recent volume'
-        : has(/fading/, watch) || fadingFast
-          ? positive.length
-            ? 'Busy, but fading'
-            : 'Fading'
-          : has(/spiking/, positive)
-            ? 'Spiking'
-            : has(/Busy token|still busy/, positive)
-              ? 'Busy'
-              : has(/normal/, positive)
-                ? 'Normal for this pool'
-                : has(/quiet/, hold)
-                  ? 'Quiet'
-                  : 'Steady';
-  if (against && positive.length) {
-    return { area: 'Volume', pull: 'mixed', weight: 2, phrase, detail, clause: 'volume is busy but fading', flip: 'volume stops falling for 15 minutes' };
+  const busy = positive.length > 0;
+  // Any Close or Watch volume reason (or fast fading) decides against opening, whatever else is busy.
+  if (close.length) {
+    return { area: 'Volume', pull: 'against', weight: 3, phrase: busy ? 'Busy, but leaving fast' : 'Leaving fast', detail, decides, clause: 'volume is leaving fast', flip: 'volume stops falling for 15 minutes' };
   }
-  if (close.length) return { area: 'Volume', pull: 'against', weight: 3, phrase, detail, clause: 'volume is leaving fast', flip: 'volume stops falling for 15 minutes' };
-  if (against) return { area: 'Volume', pull: 'against', weight: 2, phrase, detail, clause: phrase === 'No recent volume' ? 'there is no recent volume' : 'volume is fading', flip: 'volume holds steady for 10 minutes' };
-  if (positive.length) {
+  if (watch.length || fadingFast) {
+    const phrase = has(/leaving/, watch) ? 'Leaving, not confirmed yet' : has(/No recent volume/, watch) ? 'No recent volume' : busy ? 'Busy, but fading' : 'Fading';
+    const clause = phrase === 'No recent volume' ? 'there is no recent volume' : busy ? 'volume is busy but fading' : 'volume is fading';
+    return { area: 'Volume', pull: 'against', weight: 2, phrase, detail, decides, clause, flip: phrase === 'No recent volume' ? 'volume comes back to the pool' : 'volume holds steady for 10 minutes' };
+  }
+  if (busy) {
     const strong = has(/spiking/, positive) || has(/Busy token/, positive);
+    const phrase = has(/spiking/, positive) ? 'Spiking' : has(/Busy token|still busy/, positive) ? 'Busy' : 'Normal for this pool';
     return { area: 'Volume', pull: 'for', weight: strong ? 3 : 1, phrase, detail, clause: strong ? 'volume is strong' : 'volume is steady' };
   }
-  return { area: 'Volume', pull: 'mixed', weight: 1, phrase, detail, clause: 'volume is quiet', flip: 'volume picks up' };
+  return { area: 'Volume', pull: 'mixed', weight: 1, phrase: has(/quiet/, hold) ? 'Quiet' : 'Steady', detail, clause: 'volume is quiet', flip: 'volume picks up' };
 }
 
 const PRICE = /^(Price trend|Lows|Last |Off the 6h high|Fib|From ATH|From pool high)/;
 const HOLDERS = /^(Buy\/sell|Net buyers|Holders|Accumulation|Smart money|Trending|Token risk)/;
 
 /** Sums a group's points; both signs and a small total = both ways. */
-function pullOf(signals: RecoverySignal[], extraPlus = 0, extraMinus = 0): { pull: Pull; weight: number; sum: number } {
-  const plus = signals.filter((s) => s.points > 0).reduce((t, s) => t + s.points, 0) + extraPlus;
+function pullOf(signals: RecoverySignal[], extraMinus = 0): { pull: Pull; weight: number; sum: number } {
+  const plus = signals.filter((s) => s.points > 0).reduce((t, s) => t + s.points, 0);
   const minus = -signals.filter((s) => s.points < 0).reduce((t, s) => t + s.points, 0) + extraMinus;
   const sum = plus - minus;
   if (!plus && !minus) return { pull: 'mixed', weight: 1, sum };
@@ -152,30 +206,55 @@ function pullOf(signals: RecoverySignal[], extraPlus = 0, extraMinus = 0): { pul
   return { pull: sum > 0 ? 'for' : 'against', weight: weightOf(Math.abs(sum)), sum };
 }
 
-function priceRow(a: Assessment): CheckRow {
+/** A row a deciding reason sits in: against, at least as heavy as the reason's level. */
+function decided(row: CheckRow, dec: Decider[]): CheckRow {
+  if (!dec.length) return row;
+  const min = dec.some((d) => d.level === 'Skip') ? 3 : 2;
+  return { ...row, pull: 'against', weight: Math.max(row.weight, min), decides: true };
+}
+
+function priceRow(a: Assessment, dec: Decider[]): CheckRow {
   const o = a.outlook;
   const sig = (o?.signals ?? []).filter((s) => PRICE.test(s.name));
   const hist = historyMinutes(a.pace);
   const detail = sig.map((s) => `${s.name}: ${s.value}`);
   if (o) detail.push(`Recovery outlook ${o.label} (${o.score}/100${o.scoreFrom === 'hand' || !o.scoreFrom ? ', hand-set' : ''}).`);
-  if (a.pace && hist < MIN_HISTORY_MIN) detail.push(`Only ${Math.round(hist)} minutes of price history.`);
-  if (!sig.length) return { area: 'Price', pull: 'none', weight: 0, phrase: a.pace ? 'Too little history' : 'No candle data', detail: detail.length ? detail : ['No price history yet.'] };
+  const young = !!a.pace && hist < MIN_HISTORY_MIN;
+  if (young) detail.push(`Only ${Math.round(hist)} minutes of price history: too new to judge (needs ${MIN_HISTORY_MIN}).`);
+  const drop = dec.find((d) => /price down \d+% in 24h/.test(d.text));
+  if (drop) detail.push(drop.text);
+  const outlookDec = dec.find((d) => /Recovery outlook/.test(d.text));
+  if (outlookDec) detail.push(`${outlookDec.text} Its weaker side is price.`);
+  if (young && !sig.length) {
+    return decided({ area: 'Price', pull: 'mixed', weight: 1, phrase: `Too new to judge (${Math.round(hist)} min)`, detail, clause: 'the pool is too new to judge', flip: `the pool has ${MIN_HISTORY_MIN} minutes of price history` }, dec);
+  }
+  if (!sig.length && !dec.length) return { area: 'Price', pull: 'none', weight: 0, phrase: a.pace ? 'No price read yet' : 'No candle data', detail: detail.length ? detail : ['No price history yet.'] };
   const p = pullOf(sig);
   const lows = sig.find((s) => s.name === 'Lows');
   const trend = sig.find((s) => s.name.startsWith('Price trend'));
-  const lowWord = lows ? (lows.points > 0 ? 'Higher lows' : 'Lower lows') : '';
+  const higher = !!lows && lows.points > 0;
+  const lowWord = lows ? (higher ? 'Higher lows' : 'Lower lows') : '';
   const trendWord = trend ? (trend.points > 0 ? 'trending up' : trend.points < 0 ? 'falling' : 'flat') : '';
-  const phrase = [lowWord, trendWord].filter(Boolean).join(', ') || (p.pull === 'for' ? 'Holding up' : p.pull === 'against' ? 'Weak' : 'No clear direction');
-  const phraseCap = phrase.charAt(0).toUpperCase() + phrase.slice(1);
-  const clause =
-    p.pull === 'for' ? (lows && lows.points > 0 ? 'price is making higher lows' : 'price is holding up') : p.pull === 'against' ? (lows && lows.points < 0 ? 'price keeps making lower lows' : 'price is falling') : "price hasn't picked a direction";
-  return { area: 'Price', pull: p.pull, weight: p.weight, phrase: phraseCap, detail, clause, flip: p.pull === 'for' ? undefined : 'price makes a higher low on the 1-minute chart' };
+  let phrase = cap([lowWord, trendWord].filter(Boolean).join(', ') || (p.pull === 'for' ? 'Holding up' : p.pull === 'against' ? 'Weak' : 'No clear direction'));
+  if (drop) phrase = 'Down hard in 24h';
+  else if (young) phrase = `${phrase} · only ${Math.round(hist)} min of history`;
+  const clause = drop
+    ? 'price is down hard over 24 hours'
+    : young
+      ? 'the pool is too new to judge'
+      : p.pull === 'for'
+        ? higher ? 'price is making higher lows' : 'price is holding up'
+        : p.pull === 'against' || outlookDec
+          ? lows && !higher ? 'price keeps making lower lows' : 'price is falling'
+          : "price hasn't picked a direction";
+  const flip = young ? `the pool has ${MIN_HISTORY_MIN} minutes of price history` : !higher ? 'price makes a higher low on the 1-minute chart' : 'the 1-hour price trend turns flat or up';
+  return decided({ area: 'Price', pull: p.pull, weight: p.weight, phrase, detail, clause, flip: p.pull === 'for' && !dec.length ? undefined : flip }, dec);
 }
 
-function holdersRow(a: Assessment): CheckRow {
+function holdersRow(a: Assessment, dec: Decider[]): CheckRow {
   const o = a.outlook;
   const sig = (o?.signals ?? []).filter((s) => HOLDERS.test(s.name));
-  const risk = a.reasons.filter((r) => r.criterion === 'Token risk');
+  const risk = a.reasons.filter((r) => r.criterion === 'Token risk' && !/price down \d+% in 24h/.test(r.text));
   const { close, watch, hold } = byLevel(risk);
   const detail = [...sig.map((s) => `${s.name}: ${s.value}`), ...close.map((r) => r.text), ...watch.map((r) => r.text), ...hold.map((r) => r.text)];
   for (const r of a.risks) {
@@ -188,30 +267,29 @@ function holdersRow(a: Assessment): CheckRow {
     ].filter(Boolean);
     if (parts.length) detail.push(`${r.symbol ?? 'Token'}: ${parts.join(' · ')}`);
   }
-  // A Close-level token risk counts like a strong signal; a Watch like a moderate one. Serious risk is
-  // already in the outlook's signals (Token risk −25), so its own Close reason isn't counted twice.
+  const outlookDec = dec.find((d) => /Recovery outlook/.test(d.text));
+  if (outlookDec) detail.push(`${outlookDec.text} Its weaker side is holders.`);
   const serious = !!o?.seriousRisk;
-  const closeCount = serious ? Math.max(0, close.length - 1) : close.length;
-  if (!sig.length && !risk.length) return { area: 'Holders', pull: 'none', weight: 0, phrase: 'No holder data yet', detail: detail.length ? detail : ['Holder data not in yet.'] };
-  const p = pullOf(sig, 0, closeCount * 15 + watch.length * 6);
+  if (!sig.length && !risk.length && !dec.length) return { area: 'Holders', pull: 'none', weight: 0, phrase: 'No holder data yet', detail: detail.length ? detail : ['Holder data not in yet.'] };
+  // Serious risk is already in the outlook's signals (Token risk −25); the other flags add their own weight.
+  const p = pullOf(sig, close.length * 15 + watch.length * 6);
+  // The flags that decided the call, in words (the first two).
+  const deciding = [...close, ...watch].filter((r) => dec.some((d) => d.text === r.text));
+  const flags = (deciding.length ? deciding : [...close, ...watch]).map((r) => riskWords(r.text));
   const flow = o?.accumulation ? 'Accumulation' : o?.netSellers ? 'Sellers outweigh buyers' : o?.holdersShrinking ? 'Holders shrinking' : o?.recovering ? 'Buyers coming back' : sig.some((s) => s.name === 'Net buyers 1h' && s.points > 0) ? 'Net buyers' : '';
-  const warns = serious ? 'Serious token risk' : close.length ? 'Selling by top holders' : watch.length ? `${watch.length} holder warning${watch.length === 1 ? '' : 's'}` : '';
-  const phrase = [flow, warns].filter(Boolean).join(' · ') || (p.pull === 'for' ? 'Looking clean' : 'Nothing notable');
+  const warn = serious ? 'Serious token risk' : flags.length ? flags.slice(0, 2).map((f) => f.short).join(' · ') : '';
+  const phrase = [warn, flow].filter(Boolean).join(' · ') || (p.pull === 'for' ? 'Looking clean' : 'Nothing notable');
   const clause = serious
     ? 'the token has a serious risk flag'
-    : p.pull === 'for'
-      ? o?.accumulation
-        ? 'buyers are absorbing the selling'
-        : 'holders look healthy'
-      : p.pull === 'against'
-        ? close.length
-          ? 'top holders are selling'
-          : o?.netSellers
-            ? 'sellers outweigh buyers'
-            : 'the holder picture is risky'
-        : 'holders are mixed';
-  const flip = serious ? undefined : close.length ? 'the top-holder selling stops' : o?.netSellers ? 'buyers outweigh sellers for the hour' : p.pull === 'for' ? undefined : 'holders start growing';
-  return { area: 'Holders', pull: p.pull, weight: p.weight, phrase, detail, clause, flip };
+    : flags.length
+      ? flags[0].clause
+      : p.pull === 'for'
+        ? o?.accumulation ? 'buyers are absorbing the selling' : 'holders look healthy'
+        : p.pull === 'against' || outlookDec
+          ? o?.netSellers ? 'sellers outweigh buyers' : 'holders are thinning'
+          : 'holders are mixed';
+  const flip = serious ? undefined : flags.length ? (flags.find((f) => f.flip)?.flip ?? `the ${flags[0].short.toLowerCase()} warning clears`) : o?.netSellers ? 'buyers outweigh sellers for the hour' : p.pull === 'for' && !dec.length ? undefined : 'holders start growing';
+  return decided({ area: 'Holders', pull: p.pull, weight: p.weight, phrase, detail, clause, flip }, dec);
 }
 
 function lpsRow(smart: SmartLpSummary | undefined, lps: LpSummary | undefined, saved: boolean): CheckRow {
@@ -233,25 +311,35 @@ function lpsRow(smart: SmartLpSummary | undefined, lps: LpSummary | undefined, s
   return { area: 'Other LPs', pull: 'mixed', weight: 0, phrase: 'No proven LPs here', detail, displayOnly: true };
 }
 
-function feeRow(a: Assessment, quick: HorizonCall | undefined, tpWindowMin: number): CheckRow {
+function feeRow(a: Assessment, quick: HorizonCall | undefined, tpWindowMin: number, solUsd: number | undefined, dec: Decider[]): CheckRow {
   const g = quick?.gainPct;
   const detail: string[] = [];
   if (g !== undefined) detail.push(`Best reasonable gain in ${tpWindowMin} min: ${signed(g)} (needs +${QUICK_MIN_TP_PCT}% to open)`);
   if (a.pool?.baseFeePct !== undefined) detail.push(`Base fee ${a.pool.baseFeePct}%${a.pool.tvl !== undefined ? ` · TVL $${Math.round(a.pool.tvl).toLocaleString('en-US')}` : ''}`);
-  if (a.tp) detail.push(`Fees about $${Math.round(a.tp.feesPerMinUsd * 60).toLocaleString('en-US')}/h for this size now (estimate)`);
+  if (a.tp && solUsd) detail.push(`Fees about ${((a.tp.feesPerMinUsd * 60) / solUsd).toFixed(3)} SOL/h for this size now (estimate, before price moves)`);
   const health = a.reasons.filter((r) => r.criterion === 'Pool health' && r.level !== 'Hold');
   detail.push(...health.map((r) => r.text));
-  if (health.length) return { area: 'Fee edge', pull: 'against', weight: 3, phrase: 'Pool flagged', detail, clause: 'the pool itself is flagged' };
+  const decides = dec.length > 0 || undefined;
+  if (health.length) return { area: 'Fee edge', pull: 'against', weight: 3, phrase: 'Pool flagged', detail, decides, clause: 'the pool itself is flagged' };
   if (g === undefined) return { area: 'Fee edge', pull: 'none', weight: 0, phrase: 'No fee projection', detail: detail.length ? detail : ['Needs price history to project fees.'] };
   const lbl = `${signed(g)} in ${tpWindowMin} min`;
   if (g >= QUICK_MIN_TP_PCT) return { area: 'Fee edge', pull: 'for', weight: g >= 5 ? 3 : 2, phrase: `${lbl} expected`, detail, clause: `fees should earn about ${signed(g, 0)} in ${tpWindowMin} minutes` };
-  if (g >= QUICK_MIN_TP_PCT / 2) return { area: 'Fee edge', pull: 'mixed', weight: 1, phrase: `Only ${lbl}`, detail, clause: `fees only promise ${signed(g)} in ${tpWindowMin} minutes`, flip: `the ${tpWindowMin}-minute take profit reaches +${QUICK_MIN_TP_PCT}%` };
-  return { area: 'Fee edge', pull: 'against', weight: 2, phrase: `Only ${lbl}`, detail, clause: `fees only promise ${signed(g)} in ${tpWindowMin} minutes`, flip: `the ${tpWindowMin}-minute take profit reaches +${QUICK_MIN_TP_PCT}%` };
+  // Under the +2% Quick minimum an Open becomes a Wait, so it always counts against.
+  return { area: 'Fee edge', pull: 'against', weight: g >= QUICK_MIN_TP_PCT / 2 ? 1 : 2, phrase: `Only ${lbl}`, detail, decides, clause: `fees only promise ${signed(g)} in ${tpWindowMin} minutes`, flip: `the ${tpWindowMin}-minute take profit reaches +${QUICK_MIN_TP_PCT}%` };
 }
 
-/** The five rows, always in CHECK_ORDER. */
-export function checkRows(i: Pick<CardInputs, 'a' | 'quick' | 'smart' | 'lps' | 'tpWindowMin' | 'saved'>): CheckRow[] {
-  return [volumeRow(i.a), priceRow(i.a), holdersRow(i.a), lpsRow(i.smart, i.saved ? undefined : i.lps, !!i.saved), feeRow(i.a, i.quick, i.tpWindowMin)];
+/** The five rows, always in CHECK_ORDER, with the reasons that decided the call placed in theirs. */
+export function checkRows(i: Pick<CardInputs, 'a' | 'quick' | 'fallback' | 'fallbackReasons' | 'smart' | 'lps' | 'tpWindowMin' | 'saved' | 'solUsd'>): CheckRow[] {
+  const call = i.quick?.call ?? i.fallback;
+  const dec = deciders(i.a, call, i.quick?.reasons ?? i.fallbackReasons ?? []);
+  const of = (area: CheckArea) => dec.filter((d) => d.area === area);
+  return [
+    volumeRow(i.a, of('Volume')),
+    priceRow(i.a, of('Price')),
+    holdersRow(i.a, of('Holders')),
+    lpsRow(i.smart, i.saved ? undefined : i.lps, !!i.saved),
+    feeRow(i.a, i.quick, i.tpWindowMin, i.solUsd, of('Fee edge')),
+  ];
 }
 
 /** For vs against from the rows that count; both ways splits half and half. */
@@ -273,14 +361,20 @@ export function balance(rows: CheckRow[]): CheckCard['bar'] {
   return { forPct, againstPct: 100 - forPct };
 }
 
-/** Which way a call leans: Open is for opening; Wait and Don't open are against (for now). */
-const agrees = (call: EntryCall, r: CheckRow) => (call === 'Go' ? r.pull === 'for' : r.pull === 'against' || (call === 'Caution' && r.pull === 'mixed'));
+/**
+ * Whether a row agrees with the call. Open: it pulls for. Don't open: it pulls against. Wait: it
+ * leans against but not strongly (both ways, or against at weight 1-2); a heavy against row points
+ * to Don't open instead, and a for row to Open.
+ */
+const agrees = (call: EntryCall, r: CheckRow) =>
+  call === 'Go' ? r.pull === 'for' : call === 'Skip' ? r.pull === 'against' : r.pull === 'mixed' || (r.pull === 'against' && r.weight < 3);
 
 /**
- * High = nearly every counted check agrees with the call (all but one at most, at least 3) and past
- * calls like it were right 65%+ of the time; Low = the checks are split, or past calls were right
- * under 55%; Medium otherwise. Fewer than MIN_PAST scored past calls: shown, but they can't make it
- * High or Low by themselves.
+ * High = nearly every counted check agrees with the call (all but one at most, and at least 3) and
+ * past calls like it were right 65%+ of the time over MIN_PAST or more scored; Low = the checks are
+ * split, or past calls were right under 55% over MIN_PAST or more, or under two checks have data;
+ * Medium otherwise. With fewer than MIN_PAST scored past calls it can't be High, so until the
+ * journal has enough it shows at most Medium; the basis line says so.
  */
 export function confidence(call: EntryCall, rows: CheckRow[], past: PastRecord | undefined): Confidence {
   const counted = rows.filter((r) => !r.displayOnly && r.pull !== 'none');
@@ -304,28 +398,36 @@ export function confidence(call: EntryCall, rows: CheckRow[], past: PastRecord |
     : split
       ? `Checks are split: ${fr} for, ${ag} against${mx ? `, ${mx} both ways` : ''}.`
       : `${agree} of ${counted.length} counted checks point the same way as the call.`;
-  const outcome = call === 'Go' ? 'up' : call === 'Skip' ? 'down' : 'right';
+  const pc = rate !== undefined ? Math.round(rate * 100) : 0;
+  const n = past ? `${past.total} check${past.total === 1 ? '' : 's'}` : '';
   const pastText = !past || !past.total
     ? `No past ${word} calls scored yet.`
-    : call === 'Caution'
-      ? `Past Wait calls were right at 20 min ${Math.round(rate! * 100)}% of the time (${past.total} check${past.total === 1 ? '' : 's'}).`
-      : `Past ${word} calls were ${outcome} at 20 min ${Math.round(rate! * 100)}% of the time (${past.total} check${past.total === 1 ? '' : 's'}).`;
-  const few = past && past.total && !enough ? ` Based on only ${past.total}, so it doesn't count yet.` : '';
+    : call === 'Go'
+      ? `Past Open calls made money by 20 min ${pc}% of the time (${n}).`
+      : call === 'Skip'
+        ? `Past Don't open calls would have lost by 20 min ${pc}% of the time (${n}).`
+        : `Past Wait calls missed no clear gain by 20 min ${pc}% of the time (${n}).`;
+  const few = past && past.total && !enough ? ` Based on only ${past.total}: it takes ${MIN_PAST} before the confidence can be High.` : '';
   return { level, steps, basis: `${checks} ${pastText}${few}` };
 }
 
-/** One plain sentence from the strongest rows that side with the call. */
+/** One plain sentence: what decided the call first, then what speaks the other way. */
 export function summary(call: EntryCall, rows: CheckRow[], seriousRisk: boolean): string {
   const counted = rows.filter((r) => !r.displayOnly && r.pull !== 'none' && r.clause);
-  const side = counted.filter((r) => agrees(call, r)).sort((x, y) => y.weight - x.weight);
-  const other = counted.filter((r) => !agrees(call, r) && r.pull !== 'mixed').sort((x, y) => y.weight - x.weight);
-  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const heavy = (xs: CheckRow[]) => [...xs].sort((x, y) => y.weight - x.weight);
   const join = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : (xs[0] ?? ''));
   if (seriousRisk && call === 'Skip') return 'The token has a serious risk flag: a hard stop, whatever the other checks say.';
-  if (!side.length) return call === 'Go' ? 'No warning signs found.' : 'Not enough data yet to say more.';
-  const main = cap(join(side.slice(0, 2).map((r) => r.clause!)));
-  if (call === 'Caution' && other.length) return `${cap(other[0].clause!)}, but ${join(side.slice(0, 2).map((r) => r.clause!))}.`;
-  return `${main}.`;
+  if (call === 'Go') {
+    const forRows = heavy(counted.filter((r) => r.pull === 'for'));
+    const against = heavy(counted.filter((r) => r.pull === 'against'));
+    if (!forRows.length) return against.length ? `Nothing blocks an Open, though ${against[0].clause}.` : 'No warning signs found.';
+    return `${cap(join(forRows.slice(0, 2).map((r) => r.clause!)))}${against.length ? `, though ${against[0].clause}` : ''}.`;
+  }
+  const deciding = heavy(counted.filter((r) => r.decides));
+  const lead = deciding.length ? deciding : heavy(counted.filter((r) => r.pull === 'against'));
+  if (!lead.length) return 'Not enough data yet to say more.';
+  const good = heavy(counted.filter((r) => r.pull === 'for'));
+  return `${cap(join(lead.slice(0, 2).map((r) => r.clause!)))}${good.length ? `, though ${good[0].clause}` : ''}.`;
 }
 
 /** The longer-hold strip: the 1-4h call and the simulation, with a caveat when they disagree. */
@@ -334,7 +436,9 @@ export function longHold(a: Assessment, hold: HorizonCall | undefined, holdMinPP
   const p = hold.pProfit;
   const text = p !== undefined ? `${Math.round(p * 100)}% chance of profit over ${hold.holdMin && hold.holdMin < 240 ? `~${Math.round(hold.holdMin)} min` : '4h'} (simulation)${hold.gainPct !== undefined ? `, avg ${signed(hold.gainPct)}` : ''}.` : 'No simulation for this pool.';
   let caveat: string | undefined;
-  if (call === 'Go' && hold.call !== 'Go') caveat = 'Stay past 30 minutes only while volume holds.';
+  if (call === 'Go' && hold.call === 'Caution') caveat = 'Stay past 30 minutes only while volume holds.';
+  else if (call === 'Go' && hold.call === 'Skip') caveat = "The longer view says Don't open: plan to be out within 30 minutes.";
+  else if (call && call !== 'Go' && hold.call === 'Go') caveat = 'The longer hold looks fine, but the checks above say not now.';
   else if (p !== undefined && p >= holdMinPProfit && hold.call !== 'Go') {
     caveat = a.outlook?.downtrend ? "Likely too high: the simulation can't see the downtrend." : "Likely too high: the simulation can't see the warning signs above.";
   }
@@ -346,11 +450,19 @@ export function checkCard(i: CardInputs): CheckCard {
   const call = i.quick?.call ?? i.fallback;
   const rows = checkRows(i);
   const serious = !!i.a.outlook?.seriousRisk;
-  const flips = rows
-    .filter((r) => !r.displayOnly && r.flip && (r.pull === 'against' || r.pull === 'mixed'))
-    .sort((x, y) => y.weight - x.weight)
-    .slice(0, 3)
-    .map((r) => r.flip!);
+  const heavy = (xs: CheckRow[]) => [...xs].sort((x, y) => y.weight - x.weight);
+  // Conditions: the rows that decided the call first, then the other rows against.
+  const flipRows = [...heavy(rows.filter((r) => r.decides)), ...heavy(rows.filter((r) => !r.decides && !r.displayOnly && (r.pull === 'against' || r.pull === 'mixed')))];
+  const items = [...new Set(flipRows.map((r) => r.flip).filter((f): f is string => !!f))].slice(0, 3);
+  let flip: CheckCard['flip'];
+  if (call !== 'Go') {
+    const to = call === 'Skip' ? 'Wait' : 'Open';
+    flip = serious
+      ? { to, items: [], note: 'Nothing quick would change this: the serious token risk is a hard stop.' }
+      : items.length
+        ? { to, items }
+        : { to, items: [], note: "Nothing on this card would change it soon: the flags that decided it don't clear in minutes." };
+  }
   return {
     call,
     word: CALL_LABEL[call],
@@ -358,7 +470,7 @@ export function checkCard(i: CardInputs): CheckCard {
     rows,
     bar: balance(rows),
     confidence: confidence(call, rows, i.past),
-    flip: call === 'Go' || serious || !flips.length ? undefined : { to: call === 'Skip' ? 'Wait' : 'Open', items: flips },
+    flip,
     long: longHold(i.a, i.hold, i.holdMinPProfit, call),
   };
 }

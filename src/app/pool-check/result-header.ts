@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
@@ -47,7 +47,12 @@ export class ResultHeader {
     const m = tokenMint(cr.a.holding);
     return cr.a.risks.find((r) => r.mint === m);
   });
-  protected readonly logo = computed(() => this.token()?.logo);
+  /** Logos that failed to load, so their token shows initials instead. */
+  private readonly failedLogos = signal<ReadonlySet<string>>(new Set());
+  protected readonly logo = computed(() => {
+    const l = this.token()?.logo;
+    return l && !this.failedLogos().has(l) ? l : undefined;
+  });
   protected readonly initials = computed(() => (this.token()?.symbol ?? this.result().name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase());
   /** "Token 6h old · pool 55m", from Jupiter's creation time and the pool's. */
   protected readonly ages = computed(() => {
@@ -56,8 +61,8 @@ export class ResultHeader {
     const parts = [t ? `token ${this.positions.age(t)} old` : '', p ? `pool ${this.positions.age(p)} old` : ''].filter(Boolean).join(' · ');
     return parts.charAt(0).toUpperCase() + parts.slice(1);
   });
-  protected logoFailed(e: Event): void {
-    (e.target as HTMLElement).remove();
+  protected logoFailed(url: string): void {
+    this.failedLogos.update((s) => new Set(s).add(url));
   }
   protected age(ms: number | undefined): string {
     return this.positions.age(ms);

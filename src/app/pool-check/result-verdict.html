@@ -33,8 +33,8 @@
     @for (r of c.rows; track r.area) {
       <li>
         <button type="button" class="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted/50" [attr.aria-expanded]="opened().has(r.area)" (click)="toggle(r)">
-          <span class="w-4 shrink-0 text-center" [class.text-hold]="r.pull === 'for'" [class.text-close]="r.pull === 'against'" [class.text-watch]="r.pull === 'mixed'" [class.text-muted-foreground]="r.pull === 'none'" [title]="pullWord[r.pull]" [attr.aria-label]="pullWord[r.pull]">{{ mark[r.pull] }}</span>
-          <span class="w-20 shrink-0 font-medium">{{ r.area }}</span>
+          <span class="w-4 shrink-0 text-center" [class.text-hold]="r.pull === 'for'" [class.text-close]="r.pull === 'against'" [class.text-watch]="r.pull === 'mixed'" [class.text-muted-foreground]="r.pull === 'none'" [title]="pullWord[r.pull] + (r.decides ? ': this decided the call' : '')" [attr.aria-label]="pullWord[r.pull] + (r.decides ? ', decided the call' : '')">{{ mark[r.pull] }}</span>
+          <span class="w-20 shrink-0 font-medium" [class.underline]="r.decides" [class.decoration-dotted]="r.decides" [class.underline-offset-4]="r.decides">{{ r.area }}</span>
           <span class="min-w-0 flex-1 truncate" [class.text-muted-foreground]="r.pull === 'none'">{{ r.phrase }}</span>
           @if (r.displayOnly) {
             <span class="shrink-0 text-xs text-muted-foreground" title="Shown only: not part of the call or the bar until it has been backtested">shown only</span>
@@ -56,10 +56,14 @@
   <p class="text-xs text-muted-foreground">{{ c.confidence.basis }}</p>
   @if (c.flip; as f) {
     <div class="rounded-md border border-dashed px-3 py-2 text-sm">
-      <b class="font-medium">Would change to {{ f.to }} if</b>
-      <ul class="mt-1 list-disc pl-5 text-muted-foreground">
-        @for (x of f.items; track x) { <li>{{ x }}</li> }
-      </ul>
+      @if (f.items.length) {
+        <b class="font-medium">Would change to {{ f.to }} if</b>
+        <ul class="mt-1 list-disc pl-5 text-muted-foreground">
+          @for (x of f.items; track x) { <li>{{ x }}</li> }
+        </ul>
+      } @else {
+        <span class="text-muted-foreground">{{ f.note }}</span>
+      }
     </div>
   }
 </div>

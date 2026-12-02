@@ -32,23 +32,26 @@ const OPEN = base(
   call('Caution', { pProfit: 0.71, gainPct: 3 }),
 );
 
+const LEAVING = 'Volume is leaving: down 73%. Confirmed by: price, holders.';
+const SNIPERS = 'RUG: snipers hold 6.0% of supply.';
 const SKIP = base(
   assessment({
-    reasons: [reason('Close', 'Volume', 'Volume is leaving: down 73%. Confirmed by: price, holders.'), reason('Watch', 'Token risk', 'RUG: snipers hold 6.0% of supply.')],
+    reasons: [reason('Close', 'Volume', LEAVING), reason('Watch', 'Token risk', SNIPERS)],
     signals: [sig('Price trend 1h', '-6%/h', -10), sig('Lows', 'lower low', -12), sig('Buy/sell 1h', '0.60×', -8)],
     outlook: { netSellers: true, downtrend: true },
   }),
-  call('Skip', { gainPct: 0.8 }),
+  call('Skip', { gainPct: 0.8, reasons: [LEAVING, SNIPERS, 'Best reasonable gain in 20 minutes is only +0.8%.'] }),
   call('Skip', { pProfit: 0.62, gainPct: 1 }),
 );
 
+const FADING = 'Volume is fading: down 73%.';
 const WAIT = base(
   assessment({
-    reasons: [reason('Hold', 'Volume', 'Busy token: $10k/min.'), reason('Watch', 'Volume', 'Volume is fading: down 73%.')],
+    reasons: [reason('Hold', 'Volume', 'Busy token: $10k/min.'), reason('Watch', 'Volume', FADING)],
     signals: [sig('Price trend 1h', '-3%/h', -10), sig('Lows', 'lower low', -12), sig('Holders 1h', '+0.5%', 6), sig('Net buyers 1h', '12', 4)],
     outlook: { downtrend: true },
   }),
-  call('Caution', { gainPct: 1.4 }),
+  call('Caution', { gainPct: 1.4, reasons: ['Best reasonable gain in 20 minutes is only +1.4%.', FADING, 'Recovery outlook is Uncertain (50/100).'] }),
   call('Caution', { pProfit: 0.94, gainPct: 7.3 }),
 );
 
@@ -75,26 +78,30 @@ describe('check card', () => {
   it("a clear Don't open: against, a flip to Wait, and the simulation caveat names the downtrend", () => {
     const c = checkCard({ ...SKIP, past: { right: 83, total: 112 } });
     expect(c.word).toBe("Don't open");
-    expect(c.rows[0]).toEqual(jasmine.objectContaining({ area: 'Volume', pull: 'against', weight: 3, phrase: 'Leaving fast' }));
+    expect(c.rows[0]).toEqual(jasmine.objectContaining({ area: 'Volume', pull: 'against', weight: 3, phrase: 'Leaving fast', decides: true }));
     expect(c.rows[1].pull).toBe('against');
-    expect(c.rows[2].pull).toBe('against');
-    expect(c.summary).toBe('Volume is leaving fast and price keeps making lower lows.');
+    expect(c.rows[2]).toEqual(jasmine.objectContaining({ pull: 'against', phrase: 'Snipers hold 6.0% · Sellers outweigh buyers' }));
+    // Only the Close-level reason decided a Don't open; the Wait-level ones don't.
+    expect(c.rows.filter((r) => r.decides).map((r) => r.area)).toEqual(['Volume']);
+    expect(c.summary).toBe('Volume is leaving fast.');
     expect(c.flip?.to).toBe('Wait');
     expect(c.flip?.items).toContain('volume stops falling for 15 minutes');
     expect(c.flip?.items).toContain('price makes a higher low on the 1-minute chart');
     expect(c.confidence.level).toBe('High');
-    expect(c.confidence.basis).toContain("Past Don't open calls were down at 20 min 74% of the time (112 checks).");
+    expect(c.confidence.basis).toContain("Past Don't open calls would have lost by 20 min 74% of the time (112 checks).");
     expect(c.long?.caveat).toBe("Likely too high: the simulation can't see the downtrend.");
   });
 
   it('a mixed Wait: split checks give Low confidence and a flip to Open', () => {
     const c = checkCard({ ...WAIT, past: { right: 32, total: 61 } });
     expect(c.word).toBe('Wait');
-    expect(c.rows[0]).toEqual(jasmine.objectContaining({ pull: 'mixed', phrase: 'Busy, but fading' }));
-    expect(c.rows[1].pull).toBe('against');
-    expect(c.rows[4]).toEqual(jasmine.objectContaining({ area: 'Fee edge', pull: 'mixed', phrase: 'Only +1.4% in 20 min' }));
+    expect(c.rows[0]).toEqual(jasmine.objectContaining({ pull: 'against', weight: 2, phrase: 'Busy, but fading', decides: true }));
+    expect(c.rows[1]).toEqual(jasmine.objectContaining({ pull: 'against', decides: true }));
+    expect(c.rows[4]).toEqual(jasmine.objectContaining({ area: 'Fee edge', pull: 'against', weight: 1, phrase: 'Only +1.4% in 20 min', decides: true }));
     expect(c.flip?.to).toBe('Open');
-    expect(c.summary).toMatch(/^[A-Z]/);
+    expect(c.flip?.items.length).toBeGreaterThan(1);
+    expect(c.summary).toMatch(/^[A-Z].*\.$/);
+    expect(c.summary).toContain('though holders look healthy');
     expect(c.confidence.level).not.toBe('High');
   });
 
@@ -109,9 +116,11 @@ describe('check card', () => {
 
   it('serious token risk leads the summary and offers no flip', () => {
     const a = assessment({ signals: [sig('Token risk', 'serious', -25)], outlook: { seriousRisk: true } });
-    const c = checkCard(base(a, call('Skip', { gainPct: 4 })));
+    const c = checkCard(base(a, call('Skip', { gainPct: 4, reasons: ['Serious token risk (a hard stop, whatever the profit odds).'] })));
     expect(c.summary).toContain('serious risk flag');
-    expect(c.flip).toBeUndefined();
+    expect(c.rows[2]).toEqual(jasmine.objectContaining({ pull: 'against', weight: 3, decides: true, phrase: 'Serious token risk' }));
+    expect(c.flip?.items).toEqual([]);
+    expect(c.flip?.note).toContain('hard stop');
   });
 
   it('rows with no data say so and are left out of the bar', () => {
@@ -120,6 +129,10 @@ describe('check card', () => {
     expect(c.rows.map((r) => r.pull)).toEqual(['none', 'none', 'none', 'none', 'none']);
     expect(c.bar).toBeUndefined();
     expect(c.confidence.level).toBe('Low');
+    // With the no-candles reason in the call, Volume and Price decide the Wait.
+    const n = checkCard(base(a, call('Caution', { reasons: ['No recent candle data, so volume and price action are unknown.'] })));
+    expect(n.rows[0]).toEqual(jasmine.objectContaining({ pull: 'against', decides: true, phrase: 'No candle data' }));
+    expect(n.flip?.items).toContain('candle data comes in for the pool');
   });
 
   it('confidence: few past checks are shown but cannot make it High', () => {
@@ -129,6 +142,44 @@ describe('check card', () => {
     expect(few.basis).toContain('Based on only 10');
     expect(confidence('Go', rows, { right: 40, total: MIN_PAST + 10 }).level).toBe('High');
     expect(confidence('Go', rows, { right: 10, total: MIN_PAST + 10 }).level).toBe('Low');
+  });
+
+  it('a Close volume reason is against even when the token is also busy', () => {
+    const a = assessment({ reasons: [reason('Hold', 'Volume', 'Busy token: $12k/min.'), reason('Close', 'Volume', LEAVING)] });
+    const c = checkCard(base(a, call('Skip', { gainPct: 3, reasons: [LEAVING] })));
+    expect(c.rows[0]).toEqual(jasmine.objectContaining({ pull: 'against', weight: 3, phrase: 'Busy, but leaving fast', decides: true }));
+    expect(c.summary).toMatch(/^Volume is leaving fast/);
+  });
+
+  it('a Wait-level token risk decides the Wait even when holder points lean for', () => {
+    const risk = 'RUG: bundlers hold 22.0% of supply.';
+    const a = assessment({
+      reasons: [reason('Hold', 'Volume', 'Volume is spiking: 2×.'), reason('Watch', 'Token risk', risk)],
+      signals: [sig('Buy/sell 1h', '1.6×', 10), sig('Net buyers 1h', '40', 8), sig('Holders 1h', '+1%', 6)],
+    });
+    const c = checkCard(base(a, call('Caution', { gainPct: 5, reasons: [risk] })));
+    expect(c.rows[2]).toEqual(jasmine.objectContaining({ area: 'Holders', pull: 'against', decides: true }));
+    expect(c.rows[2].phrase).toContain('Bundlers hold a lot');
+    expect(c.summary).toMatch(/^Bundlers hold a lot of supply, though/);
+    expect(c.flip?.items[0]).toBe('the bundlers sell down');
+  });
+
+  it('a pool under 30 minutes old: Price decides the Wait', () => {
+    const young = 'Only 12 minutes of price history: the pool is too new to judge volatility, time in range, TP or SL.';
+    const a = assessment({ extra: { pace: { candles: [{ t: 0, close: 1 }, { t: 720, close: 1 }], resolutionSec: 60 } } });
+    const c = checkCard(base(a, call('Caution', { gainPct: 4, reasons: [young] })));
+    expect(c.rows[1]).toEqual(jasmine.objectContaining({ area: 'Price', pull: 'against', decides: true }));
+    expect(c.rows[1].phrase).toContain('Too new to judge');
+    expect(c.flip?.items).toContain('the pool has 30 minutes of price history');
+  });
+
+  it("a 24h price drop (a token-risk Close) shows in Price, not Holders", () => {
+    const drop = 'RUG: price down 62% in 24h.';
+    const a = assessment({ reasons: [reason('Close', 'Token risk', drop)], signals: [sig('Lows', 'higher low (basing)', 12)] });
+    const c = checkCard(base(a, call('Skip', { gainPct: 4, reasons: [drop] })));
+    expect(c.rows[1]).toEqual(jasmine.objectContaining({ area: 'Price', pull: 'against', weight: 3, phrase: 'Down hard in 24h', decides: true }));
+    expect(c.rows[2].decides).toBeUndefined();
+    expect(c.summary).toMatch(/^Price is down hard over 24 hours/);
   });
 
   it('weights and the bar: cut-offs, and both ways split half and half', () => {

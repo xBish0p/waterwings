@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal } from '@angular/core';
 import { CheckResult } from '../pool-check.service';
 import { CheckCardService } from '../check-card.service';
 import { CheckArea, CheckRow, Pull } from '../check-card';
@@ -27,8 +27,8 @@ export class ResultVerdict {
     const lp = (rg.unlockedPct ?? 0) >= 1 ? ` · ${Math.round(rg.unlockedPct!)}% of LP unlocked` : '';
     return rg.level === 'Low' ? `Rug risk Low${lp}` : `⚠ Rug risk ${rg.level}${lp} (shown only, not part of the call)`;
   });
-  /** Rows opened to their numbers. */
-  protected readonly opened = signal<ReadonlySet<CheckArea>>(new Set());
+  /** Rows opened to their numbers; all closed again when a new result comes in. */
+  protected readonly opened = linkedSignal<CheckResult, ReadonlySet<CheckArea>>({ source: this.result, computation: () => new Set() });
   protected readonly mark: Record<Pull, string> = { for: '▲', against: '▼', mixed: '◆', none: '–' };
   protected readonly pullWord: Record<Pull, string> = { for: 'For opening', against: 'Against', mixed: 'Both ways', none: 'No data yet' };
   protected readonly steps = [1, 2, 3, 4, 5];
