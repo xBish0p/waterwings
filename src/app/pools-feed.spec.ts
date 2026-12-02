@@ -1,4 +1,4 @@
-import { FeedAlert, FeedResult, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary, sourceTally } from './pools-feed';
+import { DEFAULT_FEED_AGE, FeedAlert, FeedResult, feedAgeOf, withSkips, withinAge, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, timeline, timelineSummary, sourceTally } from './pools-feed';
 
 const MIN = 60_000;
 const T = 1_800_000_000_000;
@@ -169,5 +169,31 @@ describe('alert sources per token', () => {
     const t = sourceTally([0, 1, 2].map((i) => ({ kind: 'alert' as const, t: now - i * H, source: 'ting' as const })), now, 6 * H);
     expect(t.recent).toBe(1);
     expect(t.counts).toEqual([{ source: 'ting', n: 3 }]);
+  });
+});
+
+describe('Pools list age window', () => {
+  const DAY = 86_400_000;
+  it('keeps tokens whose latest activity is inside the window, and pinned ones always', () => {
+    expect(withinAge(T - 2 * DAY, T, '3d', false)).toBeTrue();
+    expect(withinAge(T - 3 * DAY, T, '3d', false)).toBeTrue();
+    expect(withinAge(T - 3 * DAY - 1, T, '3d', false)).toBeFalse();
+    expect(withinAge(T - 2 * DAY, T, '1d', false)).toBeFalse();
+    expect(withinAge(T - 6 * DAY, T, '7d', false)).toBeTrue();
+    expect(withinAge(T - 90 * DAY, T, 'all', false)).toBeTrue();
+    expect(withinAge(T - 90 * DAY, T, '1d', true)).toBeTrue();
+  });
+  it('defaults to 3 days, and falls back to it for a missing or unknown saved value', () => {
+    expect(DEFAULT_FEED_AGE).toBe('3d');
+    expect(feedAgeOf(null)).toBe('3d');
+    expect(feedAgeOf('30d')).toBe('3d');
+    expect(feedAgeOf('7d')).toBe('7d');
+    expect(feedAgeOf('all')).toBe('all');
+  });
+  it('opened skips sit in time order among the other rows', () => {
+    const r = (id: string, t: number, lastAt?: number) => ({ id, latest: { t }, lastAt });
+    const rows = [r('a', T, T + 50 * MIN), r('c', T - 40 * MIN)];
+    const skipped = [r('b', T - 10 * MIN, T + 20 * MIN), r('d', T - 60 * MIN)];
+    expect(withSkips(rows, skipped).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd']);
   });
 });

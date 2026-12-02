@@ -136,6 +136,33 @@ export function oneSkipPerToken<T>(rows: T[], key: (r: T) => string, skip: (r: T
   });
 }
 
+/** How far back the Pools list reaches: a row's newest check or alert must fall inside this. */
+export type FeedAge = '1d' | '3d' | '7d' | 'all';
+export const FEED_AGES: { id: FeedAge; label: string; days?: number }[] = [
+  { id: '1d', label: '1d', days: 1 },
+  { id: '3d', label: '3d', days: 3 },
+  { id: '7d', label: '7d', days: 7 },
+  { id: 'all', label: 'All' },
+];
+export const DEFAULT_FEED_AGE: FeedAge = '3d';
+
+/** A row stays when its latest activity is inside the age window, or it is pinned (pins never age out). */
+export function withinAge(lastAt: number, now: number, age: FeedAge, pinned: boolean): boolean {
+  const days = FEED_AGES.find((a) => a.id === age)?.days;
+  return pinned || days === undefined || lastAt >= now - days * 86_400_000;
+}
+
+/** A saved age, or the default when it is missing or unknown. */
+export function feedAgeOf(v: unknown): FeedAge {
+  return FEED_AGES.some((a) => a.id === v) ? (v as FeedAge) : DEFAULT_FEED_AGE;
+}
+
+/** The list with its skipped rows opened: one list, newest first, so skips sit at their own time. */
+export function withSkips<T extends { lastAt?: number; latest: { t: number } }>(rows: T[], skipped: T[]): T[] {
+  const at = (r: T) => r.lastAt ?? r.latest.t;
+  return [...rows, ...skipped].sort((a, b) => at(b) - at(a));
+}
+
 export function keepRow(r: FilterableRow, f: FeedFilter): boolean {
   if (f === 'skips') return !!r.skip;
   if (f === 'alerts') return !!r.source || r.folded > 0;

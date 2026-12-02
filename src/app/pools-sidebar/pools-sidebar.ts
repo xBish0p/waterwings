@@ -12,6 +12,7 @@ import { PoolRow } from './pool-row';
 import { PoolCheckService } from '../pool-check.service';
 import { CheckActions, CheckRef } from '../check-actions.service';
 import { Prediction } from '../learn';
+import { FeedAge } from '../pools-feed';
 
 /**
  * The Pools sidebar: the folded rail, the Telegram reader's state, Missed Opens and the queue line,
@@ -51,6 +52,11 @@ export class PoolsSidebar {
   protected readonly feedRows = this.feed.feedRows;
   protected readonly skippedRows = this.feed.skippedRows;
   protected readonly skipsOpen = this.feed.skipsOpen;
+  protected readonly listRows = this.feed.listRows;
+  protected readonly feedAges = this.feed.feedAges;
+  protected readonly feedAge = this.feed.feedAge;
+  protected readonly olderRows = this.feed.olderRows;
+  protected readonly setFeedAge = (a: FeedAge) => this.feed.setFeedAge(a);
   private readonly checksList = viewChild<ElementRef<HTMLElement>>('checksList');
   /** The fade at the list's foot: only while it overflows and isn't scrolled to the end. */
   protected readonly fadeOn = signal(false);

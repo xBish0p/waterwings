@@ -37,7 +37,7 @@ describe('ChecksFeedStore', () => {
 
   beforeEach(() => {
     spyOn(window, 'fetch').and.callFake((async () => new Response('[]', { status: 200 })) as typeof fetch);
-    for (const k of ['lp-close-advisor-checks', 'lp-close-advisor-seen-opens']) localStorage.removeItem(k);
+    for (const k of ['lp-close-advisor-checks', 'lp-close-advisor-seen-opens', 'lp-close-advisor-feed-age']) localStorage.removeItem(k);
     results = new Map();
     queued = new Set();
     exits = [];
@@ -53,7 +53,7 @@ describe('ChecksFeedStore', () => {
 
   afterEach(() => {
     destroyers.forEach((f) => f());
-    for (const k of ['lp-close-advisor-checks', 'lp-close-advisor-seen-opens']) localStorage.removeItem(k);
+    for (const k of ['lp-close-advisor-checks', 'lp-close-advisor-seen-opens', 'lp-close-advisor-feed-age']) localStorage.removeItem(k);
   });
 
   it('one row per token: the newest check leads, with the count of checks', () => {
@@ -63,6 +63,30 @@ describe('ChecksFeedStore', () => {
     expect(store.feedRows()[0].latest.id).toBe('c1');
     expect(store.feedRows()[0].n).toBe(2);
     expect(store.feedRows()[0].sources?.counts).toEqual([{ source: 'you', n: 2 }]);
+  });
+
+  it('the list reaches back 3 days by default; 1d, 7d and All change it, remembered; pins never age out', () => {
+    const DAY = 86_400_000;
+    journal.predictions.set([check('old', Date.now() - 5 * DAY)]);
+    expect(store.feedAge()).toBe('3d');
+    expect(store.feedRows().length).toBe(0);
+    expect(store.olderRows()).toBe(1);
+    store.setFeedAge('7d');
+    expect(store.feedRows().map((r) => r.latest.id)).toEqual(['old']);
+    expect(store.olderRows()).toBe(0);
+    expect(localStorage.getItem('lp-close-advisor-feed-age')).toBe('7d');
+    store.setFeedAge('1d');
+    expect(store.feedRows().length).toBe(0);
+    store.togglePin(POOL);
+    expect(store.feedRows().map((r) => r.latest.id)).toEqual(['old']);
+  });
+
+  it('opened skips sit in time order among the other rows', () => {
+    const mk = (id: string, ago: number, skip: boolean, n: number) => check(id, Date.now() - ago, { key: `P${n}`, pool: `P${n}`, mint: `M${n}`, ...(skip ? { verdict: 'Skip', calls: { quick: 'Skip', hold: 'Skip' } } : {}) });
+    journal.predictions.set([mk('a', 60_000, false, 1), mk('b', 120_000, true, 2), mk('c', 180_000, false, 3)]);
+    expect(store.listRows().map((r) => r.latest.id)).toEqual(['a', 'c']);
+    store.skipsOpen.set(true);
+    expect(store.listRows().map((r) => r.latest.id)).toEqual(['a', 'b', 'c']);
   });
 
   it('plain Skip/Skip rows fold under All, and show under a filter', () => {

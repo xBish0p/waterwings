@@ -6,7 +6,7 @@ import { PerfService } from './perf';
 import { PositionsStore } from './positions.store';
 import { TingResult } from './ting-queue';
 import { TingStats, tingName } from './ting-fields';
-import { CheckOrigin, FeedFilter, SourceTally, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, sourceTally, timeline, timelineSummary } from './pools-feed';
+import { CheckOrigin, FEED_AGES, FeedAge, FeedFilter, SourceTally, feedAgeOf, withSkips, withinAge, TimelineItem, foldAlerts, groupByToken, keepRow, nowOrder, oneSkipPerToken, plainSkip, sourceTally, timeline, timelineSummary } from './pools-feed';
 import { RecentRow, checkLog, isOpenCall, outcomesOf, recentRows, tingFor } from './check-log';
 import { Outcome, Prediction } from './learn';
 import { CheckPlan, callLabel, shortCall, Mark, Replay, markHold, markVerdict, replayCheck, replayLine, usdShort } from './poolcheck';
@@ -56,6 +56,7 @@ export type FeedRow = RecentRow & { n: number; openP?: Prediction; skip: boolean
 
 const PREFS_KEY = 'lp-close-advisor-checks';
 const SEEN_OPENS_KEY = 'lp-close-advisor-seen-opens';
+const FEED_AGE_KEY = 'lp-close-advisor-feed-age';
 
 /**
  * The Pools card and recent checks: one row per token with its alerts folded in, the filters, Missed
@@ -124,6 +125,24 @@ export class ChecksFeedStore {
     { id: 'opens', label: 'Opens' },
     { id: 'mine', label: 'Mine' },
   ];
+  /** How far back the list reaches (1d, 3d, 7d or All; 3d by default), remembered in the browser. */
+  readonly feedAges = FEED_AGES;
+  readonly feedAge = signal<FeedAge>(this.loadFeedAge());
+  setFeedAge(age: FeedAge): void {
+    this.feedAge.set(age);
+    try {
+      localStorage.setItem(FEED_AGE_KEY, age);
+    } catch {
+      // Storage unavailable: the choice lasts for this session.
+    }
+  }
+  private loadFeedAge(): FeedAge {
+    try {
+      return feedAgeOf(localStorage.getItem(FEED_AGE_KEY));
+    } catch {
+      return feedAgeOf(undefined);
+    }
+  }
   /** Rows for the filter, plus (under All) the plain skips taken out of the list, for the "N skipped" row. */
   private readonly feedSplit = computed(() => this.perf.measure('pools list', () => {
     const f = this.feedFilter();
@@ -160,11 +179,20 @@ export class ChecksFeedStore {
       // Latest alert or check: an alert that shares a recent check still brings its token to the top.
       .map((g) => ({ ...g, lastAt: Math.max(g.latest.t, g.sources.items[0]?.t ?? 0) }))
       .sort((a, b) => b.lastAt - a.lastAt);
-    if (f !== 'all') return { rows: groups, skipped: [] as typeof groups };
-    return { rows: groups.filter((g) => !g.skip), skipped: groups.filter((g) => g.skip) };
+    // The age window, on the token's latest check or alert; pinned rows always stay.
+    const age = this.feedAge();
+    const now = this.clock();
+    const inAge = groups.filter((g) => withinAge(g.lastAt, now, age, g.pinned));
+    const older = groups.length - inAge.length;
+    if (f !== 'all') return { rows: inAge, skipped: [] as typeof groups, older };
+    return { rows: inAge.filter((g) => !g.skip), skipped: inAge.filter((g) => g.skip), older };
   }));
   readonly feedRows = computed(() => this.feedSplit().rows);
   readonly skippedRows = computed(() => this.feedSplit().skipped);
+  /** The rows on screen: with the skipped rows opened, they sit in time order among the rest. */
+  readonly listRows = computed(() => (this.skipsOpen() ? withSkips(this.feedRows(), this.skippedRows()) : this.feedRows()));
+  /** Tokens left out by the age window (named in the note under the list). */
+  readonly olderRows = computed(() => this.feedSplit().older);
 
   /** Open calls you haven't looked at (last 24h, one per token), cleared when you open them. */
   readonly seenOpens = signal<Set<string>>(this.loadSeenOpens());
