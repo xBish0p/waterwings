@@ -1,4 +1,4 @@
-import { checkPoolLink, gmgnUrl, poolLink, worthOpening } from './links';
+import { checkPoolLink, gmgnUrl, poolLink, tokenMint, worthOpening } from './links';
 
 describe('poolLink', () => {
   it('opens a HawkFi wallet\'s pool on HawkFi', () => {
@@ -36,5 +36,14 @@ describe('worthOpening', () => {
     expect(worthOpening(['Caution', 'Caution'])).toBeTrue();
     expect(worthOpening(['Skip', 'Skip'])).toBeFalse();
     expect(worthOpening([undefined])).toBeFalse();
+  });
+});
+
+describe('tokenMint', () => {
+  const SOL = 'So11111111111111111111111111111111111111112';
+  it('is the non-SOL side of a pool, either way round; X when neither is SOL', () => {
+    expect(tokenMint({ tokenXMint: 'FakeMint1', tokenYMint: SOL })).toBe('FakeMint1');
+    expect(tokenMint({ tokenXMint: SOL, tokenYMint: 'FakeMint1' })).toBe('FakeMint1');
+    expect(tokenMint({ tokenXMint: 'FakeMintX', tokenYMint: 'FakeMintY' })).toBe('FakeMintX');
   });
 });

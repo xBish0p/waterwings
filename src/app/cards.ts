@@ -214,3 +214,8 @@ export function cardTag(address: string): string {
   for (let i = 0; i < address.length; i++) h = ((h * 33) ^ address.charCodeAt(i)) >>> 0;
   return h.toString(36).padStart(6, '0').slice(-6);
 }
+
+/** A DOM-safe id for a position's card (`card-<id>` on the page). */
+export function cardDomId(rowId: string): string {
+  return rowId.replace(/[^A-Za-z0-9]/g, '').slice(-24);
+}

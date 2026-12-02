@@ -3,7 +3,7 @@ import { DecimalPipe } from '@angular/common';
 import { SettingsService } from '../settings.service';
 import { CheckResult, PoolCheckService } from '../pool-check.service';
 import { usdShort } from '../poolcheck';
-import { mins, sol } from './check-format';
+import { mins, sol } from '../format';
 
 /** The result's figures row: TP, SL (pool price), expected hold and best shape. */
 @Component({

@@ -10,7 +10,7 @@ import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { PoolCheckService } from '../pool-check.service';
 import { Shape } from '../sided';
 import { usd } from '../advisor';
-import { poolLabel } from './check-format';
+import { poolLabel } from '../format';
 
 /**
  * The Pool check form: address, size, bins and shape, Check pool, what's being checked, the message,
@@ -26,7 +26,7 @@ import { poolLabel } from './check-format';
 })
 export class CheckForm {
   private readonly check = inject(PoolCheckService);
-  /** The element App briefly highlights ('check-panel' after a re-check). */
+  /** The element briefly highlighted ('check-panel' after a re-check; CheckActions). */
   readonly revealed = input('');
 
   protected readonly checkInput = this.check.formInput;

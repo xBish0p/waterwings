@@ -25,3 +25,9 @@ export function checkPoolLink(pool: string, wallets: { hawkfi?: boolean }[]): Re
 export function worthOpening(calls: (string | undefined)[]): boolean {
   return calls.some((c) => c === 'Go' || c === 'Caution');
 }
+
+const SOL_MINT = 'So11111111111111111111111111111111111111112';
+
+/** The non-SOL token of a pool, for links (the X token when neither side is SOL). */
+export const tokenMint = (h: { tokenXMint: string; tokenYMint: string }): string =>
+  h.tokenYMint === SOL_MINT ? h.tokenXMint : h.tokenXMint === SOL_MINT ? h.tokenYMint : h.tokenXMint;

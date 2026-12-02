@@ -6,7 +6,7 @@ import { JournalService } from '../journal.service';
 import { ChecksFeedStore } from '../checks-feed.store';
 import { CheckResult } from '../pool-check.service';
 import { CALL_LABEL } from '../poolcheck';
-import { iconFailed, mins } from './check-format';
+import { iconFailed, mins } from '../format';
 
 /** The calls: Quick (20 min) and Hold (1-4 h) with their gain, first reason and pool link, and the score line; or the single call of an older result. */
 @Component({

@@ -5,12 +5,12 @@ import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { SettingsService } from '../settings.service';
 import { PositionsStore } from '../positions.store';
-import { CheckResult, fillingText, tokenMint } from '../pool-check.service';
+import { CheckResult, fillingText } from '../pool-check.service';
 import { KnownLpsLine } from '../known-lps/known-lps-line';
-import { checkPoolLink, gmgnUrl, meteoraUrl } from '../links';
+import { checkPoolLink, gmgnUrl, meteoraUrl, tokenMint } from '../links';
 import { usdShort } from '../poolcheck';
 import { feeTagText, tingLine } from '../ting-fields';
-import { iconFailed, poolLabel, when } from './check-format';
+import { iconFailed, poolLabel, when } from '../format';
 
 /**
  * The result's header: the "as saved" note, the name, market cap and pool label, where the check came

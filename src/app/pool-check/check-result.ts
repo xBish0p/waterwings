@@ -3,7 +3,7 @@ import { DecimalPipe } from '@angular/common';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { CheckResult as Result } from '../pool-check.service';
-import { mins, sol } from './check-format';
+import { mins, sol } from '../format';
 import { ResultHeader } from './result-header';
 import { ResultSmart } from './result-smart';
 import { ResultCalls } from './result-calls';

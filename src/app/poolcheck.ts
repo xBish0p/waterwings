@@ -11,6 +11,16 @@ export type EntryCall = 'Go' | 'Caution' | 'Skip';
 /** What the headline says for each call. */
 export const CALL_LABEL: Record<EntryCall, string> = { Go: 'Open', Caution: 'Wait', Skip: "Don't open" };
 
+/** A call's label ("Open", "Wait", "Don't open"); anything else as it is. */
+export function callLabel(c: string): string {
+  return (CALL_LABEL as Record<string, string>)[c] ?? c;
+}
+
+/** A call as a short badge label: Open, Wait or Skip; anything else as it is. */
+export function shortCall(c: string): string {
+  return c === 'Go' ? 'Open' : c === 'Caution' ? 'Wait' : c === 'Skip' ? 'Skip' : c;
+}
+
 /**
  * Minutes until volume has faded to a quarter of today's pace (two half-lives), stretched when the
  * recent pace is above its baseline and shortened when below (pace ratio clamped to 0.5-2).

@@ -1,6 +1,6 @@
-import { iconFailed, mins, poolLabel, sol, when } from './check-format';
+import { iconFailed, mins, poolLabel, sol, when } from './format';
 
-describe('Pool check formatting', () => {
+describe('Formatting', () => {
   it('SOL amounts: three decimals, four under 0.1, a real minus sign', () => {
     expect(sol(1.23456)).toBe('1.235 SOL');
     expect(sol(0.01234)).toBe('0.0123 SOL');

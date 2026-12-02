@@ -1,6 +1,6 @@
 import { assess } from './advisor';
 import { DEFAULT_THRESHOLDS, PoolStats, TokenRisk, VolumePace } from './models';
-import { CALL_LABEL, chartLevels, entryCall, entryPlan, fadeMinutes, historyMinutes, horizonCalls, markHold, markVerdict, plannedHolding, replayCheck, replayLine, usdShort } from './poolcheck';
+import { CALL_LABEL, callLabel, chartLevels, shortCall, entryCall, entryPlan, fadeMinutes, historyMinutes, horizonCalls, markHold, markVerdict, plannedHolding, replayCheck, replayLine, usdShort } from './poolcheck';
 import { checkRecord } from './learn';
 
 const summary = { address: 'P', name: 'MEME-SOL', tokenX: 'MEME', tokenY: 'SOL', tokenXMint: 'X', tokenYMint: 'SOL', binStep: 100 };
@@ -175,7 +175,6 @@ describe('recent checks replay', () => {
 
 describe('Quick and Hold calls', () => {
   const x = { likely: 60, unlikely: 40, tpWindowMin: 20 };
-  const go = () => check(pool(5000, 20000), [risk()], steadyPace());
 
   it('says Quick: Wait on a small 20-minute TP but Hold: Open on a good expected hold', () => {
     const a = assess(plannedHolding(summary, 100), pool(5000, 20000), [risk()], DEFAULT_THRESHOLDS, undefined, now, steadyPace());
@@ -216,5 +215,14 @@ describe('Quick and Hold calls', () => {
     expect(r.firstHit).toBe('SL');
     expect(markHold('Go', r, 1)).toBe(r.at.find((p) => p.h === 240)!.pnlSol > 0 ? '✓' : '✗');
     expect(markHold('Go', { ...r, minutes: 100 }, 1)).toBe('~');
+  });
+});
+
+describe('call labels', () => {
+  it('the headline label, and anything unknown as it is', () => {
+    expect(['Go', 'Caution', 'Skip', 'Hold'].map(callLabel)).toEqual(['Open', 'Wait', "Don't open", 'Hold']);
+  });
+  it('the short badge label: Open, Wait or Skip', () => {
+    expect(['Go', 'Caution', 'Skip', 'Hold'].map(shortCall)).toEqual(['Open', 'Wait', 'Skip', 'Hold']);
   });
 });

@@ -5,7 +5,7 @@ import { CheckResult, PoolCheckService } from '../pool-check.service';
 import { PersonalService } from '../personal.service';
 import { SidedPlan, bestWidth } from '../sided';
 import { tpAdvice } from '../personal';
-import { mins, sol } from './check-format';
+import { mins, sol } from '../format';
 
 /**
  * Range and HawkFi plan: the best width against yours over Hold and Quick, the plan to enter in

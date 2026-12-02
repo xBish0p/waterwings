@@ -1,4 +1,4 @@
-// Formatting helpers the Pool check tab shows with. Copies of App's (app.ts keeps its own until WP-5).
+// Formatting helpers shared by the components (one copy each).
 
 /** "1.234 SOL", "−0.0123 SOL": four decimals under 0.1. */
 export const sol = (n: number): string => `${n >= 0 ? '' : '−'}${Math.abs(n).toFixed(Math.abs(n) < 0.1 ? 4 : 3)} SOL`;

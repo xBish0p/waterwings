@@ -9,7 +9,7 @@ import { savedResult } from '../check-log';
 import { CALL_LABEL, usdShort } from '../poolcheck';
 import { tingLine } from '../ting-fields';
 import { CheckResult } from './check-result';
-import { mins, when } from './check-format';
+import { mins, when } from '../format';
 
 /**
  * The check log under the Pool check: every check of the shown token or pool, newest first, with
@@ -26,7 +26,7 @@ import { mins, when } from './check-format';
 export class CheckLog {
   private readonly feed = inject(ChecksFeedStore);
   private readonly positions = inject(PositionsStore);
-  /** The element App briefly highlights ('log-<id>' after opening a check from the Pools column). */
+  /** The element briefly highlighted ('log-<id>' after opening a check from the Pools column; CheckActions). */
   readonly revealed = input('');
 
   protected readonly logFor = this.feed.logFor;

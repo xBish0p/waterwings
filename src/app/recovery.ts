@@ -298,3 +298,9 @@ export function recoveryOutlook(i: RecoveryInputs): RecoveryOutlook | undefined 
 }
 
 const hoursAgo = (sec: number) => (sec < 5400 ? `${Math.round(sec / 60)}m ago` : sec < 172800 ? `${Math.round(sec / 3600)}h ago` : `${Math.round(sec / 86400)}d ago`);
+
+/** Recent drift (last 30 minutes) as log price change per minute, for the simulations (0 without a trend). */
+export function trendPerMin(pace: Pick<VolumePace, 'candles'>): number {
+  const pct = trendPctPerHour(pace.candles, 30);
+  return pct === undefined ? 0 : Math.log(1 + pct / 100) / 60;
+}

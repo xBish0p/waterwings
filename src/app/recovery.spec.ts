@@ -1,4 +1,4 @@
-import { priceAction, recoveryOutlook, trendPctPerHour } from './recovery';
+import { priceAction, recoveryOutlook, trendPctPerHour, trendPerMin } from './recovery';
 import { VolumePace } from './models';
 
 const END = 1_800_000_000;
@@ -54,5 +54,16 @@ describe('recovery', () => {
   it('pulls the score down for serious token risk', () => {
     const c = series(240, () => 1);
     expect(recoveryOutlook({ ...base, candles: c, seriousRisk: true })!.score).toBeLessThanOrEqual(40);
+  });
+});
+
+describe('trendPerMin', () => {
+  it('is 0 without enough candles, and the 30-minute trend as log change per minute', () => {
+    expect(trendPerMin({ candles: [] })).toBe(0);
+    const t0 = 1_700_000_000;
+    const candles = Array.from({ length: 31 }, (_, i) => ({ t: t0 + i * 60, close: 1 + i * 0.001, volume: 1 }));
+    const pct = trendPctPerHour(candles as VolumePace['candles'], 30);
+    expect(pct).toBeDefined();
+    expect(trendPerMin({ candles: candles as VolumePace['candles'] })).toBeCloseTo(Math.log(1 + pct! / 100) / 60, 12);
   });
 });

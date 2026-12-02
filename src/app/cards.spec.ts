@@ -1,5 +1,5 @@
 import { PoolHolding } from './models';
-import { LinkEvent, PoolPosition, cardKeys, cardTag, holdingId, manualPnl, numberCards, optNum, rebalanceLink, runChains, splitHolding, verifiedChain } from './cards';
+import { LinkEvent, PoolPosition, cardDomId, cardKeys, cardTag, holdingId, manualPnl, numberCards, optNum, rebalanceLink, runChains, splitHolding, verifiedChain } from './cards';
 
 const pos = (address: string, created: number, closed: number | undefined, depositSol: number, withdrawSol: number, pnlUsd = 0): PoolPosition => ({
   address,
@@ -179,5 +179,12 @@ describe('manual PnL', () => {
     expect(optNum('')).toBeUndefined();
     expect(optNum('-0.10175')).toBeCloseTo(-0.10175, 9);
     expect(optNum(0)).toBe(0);
+  });
+});
+
+describe('cardDomId', () => {
+  it('keeps letters and digits, the last 24', () => {
+    expect(cardDomId('Wallet1:Pool2|#3')).toBe('Wallet1Pool23');
+    expect(cardDomId('x'.repeat(30) + ':ABC').length).toBe(24);
   });
 });

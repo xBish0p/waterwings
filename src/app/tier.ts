@@ -58,3 +58,14 @@ export function tierOf(mcapUsd: number | undefined, createdAtMs: number | undefi
   return big || old ? 'established' : 'early';
 }
 
+
+/** A token's tier from the first market cap and creation time its risk sources give (thresholds in Settings). */
+export function tierFor(
+  risks: readonly ({ mcapUsd?: number; tokenCreatedAt?: number } | undefined)[],
+  nowMs: number,
+  t: { establishedMcapUsd: number; establishedAgeDays: number },
+): Tier {
+  const mcap = risks.map((r) => r?.mcapUsd).find((x) => x !== undefined);
+  const created = risks.map((r) => r?.tokenCreatedAt).find((x) => x !== undefined);
+  return tierOf(mcap, created, nowMs, t.establishedMcapUsd, t.establishedAgeDays);
+}

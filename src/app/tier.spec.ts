@@ -2,7 +2,7 @@ import { toPace } from './candles.service';
 import { entryExamples, featurize } from './learn';
 import { markVerdict, replayCheck } from './poolcheck';
 import { recoveryOutlook } from './recovery';
-import { EARLY_WINDOWS, ESTABLISHED_WINDOWS, tierOf } from './tier';
+import { EARLY_WINDOWS, ESTABLISHED_WINDOWS, tierFor, tierOf } from './tier';
 
 const NOW = 1_800_000_000;
 const DAY = 86_400_000;
@@ -114,5 +114,16 @@ describe('entry model', () => {
     const active = recoveryOutlook({ ...base, entry: { model, active: true } })!;
     expect(active.scoreFrom).toBe('hand+entry');
     expect(active.score).toBe(Math.round((active.handScore + 5) / 2));
+  });
+});
+
+describe('tierFor', () => {
+  const t = { establishedMcapUsd: 1_000_000, establishedAgeDays: 7 };
+  const now = Date.UTC(2026, 0, 31);
+  it('takes the first market cap and creation time any risk source gives', () => {
+    expect(tierFor([undefined, { mcapUsd: 2_000_000 }], now, t)).toBe('established');
+    expect(tierFor([{ mcapUsd: 10_000 }, { mcapUsd: 2_000_000 }], now, t)).toBe('early');
+    expect(tierFor([{}, { tokenCreatedAt: now - 8 * 86_400_000 }], now, t)).toBe('established');
+    expect(tierFor([], now, t)).toBe('early');
   });
 });
