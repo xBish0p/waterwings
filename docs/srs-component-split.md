@@ -219,3 +219,29 @@ That makes 15 WPs. At most 4 run at once (waves 1 and 4); waves 2 and 3 have 3 a
 4. WP-0 first, on its own, then wave 1.
 
 Status: approved; WP-0 started 1 Dec 2026.
+
+## 9. Status (2 Dec 2026)
+
+All 15 work packages are done: WP-0 to WP-5 (WP-5 on `review/wp5-tidy`, waiting for review).
+
+| After | `app.ts` | `app.html` |
+|---|---|---|
+| Start (WP-0) | 3,613 | 1,133 |
+| Wave 1 (stores: UI prefs, usage, alerts, wallets) | 3,141 | |
+| Wave 2 (Pool check, checks feed, positions refresh) | 1,578 | |
+| Wave 3 (incoming alerts, track record) | 1,241 | |
+| Wave 4 (header and the four tabs as components) | 1,249 | 29 |
+| Wave 5 (tidy-up: App a shell) | 42 | 29 |
+
+WP-5 in short:
+- `shell/app-startup.ts` starts every timer and effect in App's old order (written down there, checked
+  with fake timers in its spec). App only injects it, the UI prefs and the tab bar's `ShellNav`.
+- What App still owned moved to `CardsStore`, `CheckActions`, `SellOffWatch`, `PositionTpService`,
+  `UsageStore` (journal ping, usage log), `SettingsService` (backup export) and `ChecksFeedStore`
+  (rail badges).
+- `CardHost`, `PoolsHost` and `QuickCheckHost` are gone; components inject the stores.
+- Helpers copied around during the split have one home each (`format.ts`, `links.ts`, `tier.ts`,
+  `recovery.ts`, `cards.ts`, `poolcheck.ts`), with specs.
+- CLAUDE.md carries the rule: App is a shell; state lives in stores and services.
+
+After-measurement: (filled in from the live freeze log after a day of use)

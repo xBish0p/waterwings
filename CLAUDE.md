@@ -46,7 +46,19 @@ describes the features and data sources.
 - `gmgn.ts`, `token-risk.service.ts`: token risk sources (RugCheck, Jupiter, GMGN when keyed).
 - `journal.service.ts` + `server/journal.mjs`: prediction journal, outcomes, retraining.
 - `server/ting*.mjs`, `ting.service.ts`: Telegram alert reader.
+- `app.ts` + `shell/`: the shell (`AppHeader`, `HealthStrip`, `ShellNav`, `market-clock.ts`); `shell/app-startup.ts` starts every store's timers and effects in a fixed, documented order.
+- `ui-prefs.store.ts`, `usage.store.ts`: theme, tab, privacy, rail fold; API usage, rate limits, journal ping.
+- `alerts.store.ts`: alerts box, notifications and sounds, the Close alarm and time stops.
+- `wallets.store.ts`: tracked and watched wallets, wallet errors and counts.
+- `positions.store.ts`, `positions-refresh.service.ts`, `position-tp.service.ts`, `cards.store.ts`: per-card state; refresh, runs, live and horizon ticks; the TP pass; which cards are open.
+- `pool-check.service.ts`, `check-actions.service.ts`: running a Pool check; opening and re-running past checks.
+- `checks-feed.store.ts`, `incoming-alerts.service.ts`, `sell-off-watch.service.ts`: Pools feed and recent checks; Ting / Smart LP alerts in; the 15 s sell-off pass.
+- `track-record.store.ts`: the Track record tab's accuracy and learning figures.
+- `format.ts`: shared formatting (SOL, minutes, times, pool labels).
+- Component folders, one per tab or repeated item: `positions/`, `pool-check/`, `record/`, `settings/`, `position-card/`, `pools-sidebar/`, `quick-check/`.
 - Pure logic lives in plain `.ts` modules with specs; services fetch and wire.
+- App is a shell (header, tabs, one component per tab); state lives in stores/services; no new UI or
+  state in App; one component per section or repeated item.
 
 ## Tech Stack & Coding Standards
 - Angular 21+, Strict TypeScript, Standalone Components
