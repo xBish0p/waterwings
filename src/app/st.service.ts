@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { TokenRisk } from './models';
 import { SettingsService } from './settings.service';
 import { getJson } from './http';
-import { ST_CREDITS_PER_FETCH, ST_LIMIT_PAUSE_MS, StGate, StReason, StUsage, nextDay, rollPeriod, stDue, stGate, stStopError } from './st-budget';
+import { ST_LIMIT_PAUSE_MS, StGate, StReason, StUsage, nextDay, rollPeriod, stDue, stGate, stStopError } from './st-budget';
 
 /** Solana Tracker's part of a token's risk, and when it was fetched. */
 export type StResult = { ok: true; at: number; risk: Partial<TokenRisk> } | { ok: false; message: string; paused?: boolean };

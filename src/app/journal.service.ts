@@ -16,11 +16,8 @@ import {
   checkRecord,
   examples,
   entryExamples,
-  entryExamplesAt,
-  beatsHand,
   PRIOR,
   scoreOutcome,
-  train,
   trackRecord,
 } from './learn';
 import { getJson } from './http';

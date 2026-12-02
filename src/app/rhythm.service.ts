@@ -1,6 +1,5 @@
 import { geckoJson } from './gecko';
 import { Injectable, signal } from '@angular/core';
-import { getJson } from './http';
 import { MarketRhythm, RHYTHM_BASKET, buildRhythm } from './rhythm';
 
 const KEY = 'lp-close-advisor-rhythm';
