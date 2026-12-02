@@ -11,11 +11,10 @@ import { UiPrefsStore } from '../ui-prefs.store';
 import { PositionsStore } from '../positions.store';
 import { PositionsRefreshService } from '../positions-refresh.service';
 import { ChecksFeedStore } from '../checks-feed.store';
-import { ShellNav } from './shell-nav';
 import { marketClock } from './market-clock';
 
 /**
- * The page header: the tab bar, the pool search button, the market clock, the changes-waiting count,
+ * The page header: the tab bar, the pool search button, the market clock,
  * the rate-limit dot, alerts, privacy and Check now. The tab bar sits inside App's `hlm-tabs`, so its
  * triggers find the tabs through the element tree as before.
  */
@@ -36,7 +35,6 @@ export class AppHeader {
   private readonly uiPrefs = inject(UiPrefsStore);
   private readonly positions = inject(PositionsStore);
   private readonly refresh = inject(PositionsRefreshService);
-  private readonly nav = inject(ShellNav);
 
   /** "Check pool": App opens the search box (QuickCheck). */
   readonly openSearch = output<void>();
@@ -52,9 +50,6 @@ export class AppHeader {
   protected readonly lastRun = this.refresh.lastRun;
   protected readonly analyze = this.refresh.analyze.bind(this.refresh);
   protected readonly clockTime = inject(ChecksFeedStore).clockTime;
-  protected openChanges(): void {
-    this.nav.openChanges();
-  }
 
   /** Notification permission isn't a signal: a change to it redraws the header straight away. */
   private readonly permission = signal(0);

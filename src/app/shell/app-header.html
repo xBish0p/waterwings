@@ -5,6 +5,9 @@
     <button hlmTabsTrigger="check" type="button">Pool check</button>
     <button hlmTabsTrigger="record" type="button">Track record</button>
     <button hlmTabsTrigger="settings" type="button">Settings</button>
+    <!-- Changes Claude finished: the count is amber while some are new to you (cleared when the tab opens). -->
+    @let unread = changes.unread().length;
+    <button hlmTabsTrigger="changes" type="button" class="gap-1.5" [title]="changes.list().length ? changes.list().length + ' change' + (changes.list().length === 1 ? '' : 's') + ' from Claude waiting' + (unread ? ', ' + unread + ' new' : '') : 'Changes from Claude to look over and merge'">Changes@if (changes.list().length; as n) { <span class="min-w-5 rounded-full px-1.5 font-mono text-[11px]" [class]="unread ? 'bg-watch text-background' : 'bg-muted text-muted-foreground'">{{ n }}</span> }</button>
   </hlm-tabs-list>
   <span class="flex-1"></span>
   <!-- Pool search from anywhere (quick-check/): this button, "/" or Ctrl+K; on a phone a floating button. -->
@@ -16,9 +19,6 @@
   <span class="text-sm text-muted-foreground" [title]="rhythm.rhythm() ? 'Hour-of-day volume of ' + rhythm.rhythm()!.pools + ' big meme pools, last ' + rhythm.rhythm()!.days + ' days (GeckoTerminal)' : rhythm.error() || 'Loading the market volume curve'">
     <span class="hidden min-[1100px]:inline">{{ mc.session }}</span>@if (mc.usual) { <span class="hidden xl:inline">&nbsp;· {{ mc.usual }}</span> }@if (mc.nowVsNormal !== undefined) { <span class="hidden min-[1100px]:inline">&nbsp;·</span> market <span class="font-mono text-foreground" [class.text-hold]="mc.nowVsNormal > 1.2" [class.text-close]="mc.nowVsNormal < 0.8">{{ mc.nowVsNormal | number: '1.1-1' }}×</span> normal }
   </span>
-  @if (changes.list().length; as n) {
-    <button hlmBtn variant="outline" size="sm" type="button" class="gap-1.5" (click)="openChanges()" [title]="n + ' change' + (n === 1 ? '' : 's') + ' from Claude waiting for you (Settings)'"><span class="size-2 rounded-full bg-watch" aria-hidden="true"></span>{{ n }} waiting</button>
-  }
   <!-- A rate limit shows as a dot; the note is on hover. -->
   @if (limitNote(); as ln) { <span class="size-2.5 shrink-0 rounded-full bg-watch" role="img" [attr.aria-label]="ln" [title]="ln + '. The app pauses every call to that service together, then carries on; cards keep their last good data meanwhile.'"></span> }
   @if (!alertsOn()) {

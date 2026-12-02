@@ -20,6 +20,11 @@
       @defer (when tab() === 'record') { <app-record-tab /> }
     </div>
 
+    <div hlmTabsContent="changes" class="flex flex-col gap-4">
+      <!-- Changes Claude finished, to look over and merge (their own tab, out of Settings). -->
+      @defer (when tab() === 'changes'; prefetch on idle) { <app-changes-panel /> }
+    </div>
+
     <div hlmTabsContent="settings" class="flex flex-col gap-4">
       <!-- Loaded the first time Settings opens (fetched ahead when the browser is idle, so links into it can scroll at once). -->
       @defer (when tab() === 'settings'; prefetch on idle) { <app-settings-tab /> }

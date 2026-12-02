@@ -14,7 +14,7 @@ export function diffLines(text: string): { text: string; tone: 'add' | 'del' | '
 }
 
 /**
- * Settings → Changes waiting: what Claude finished, to look over and merge here (a fast-forward of master
+ * The Changes tab: what Claude finished, to look over and merge here (a fast-forward of master
  * on this machine; nothing is pushed). Discard deletes the branch. Both ask first.
  */
 @Component({

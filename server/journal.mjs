@@ -155,7 +155,7 @@ createServer(async (req, res) => {
       if (r.retryAfterMs !== undefined) res.setHeader('retry-after', String(Math.ceil(r.retryAfterMs / 1000)));
       return send(res, r.status, r.body);
     }
-    // Changes waiting (Settings): list, diff and screenshots to look at; merge or discard from the app only.
+    // Changes waiting (the Changes tab): list, diff and screenshots to look at; merge or discard from the app only.
     if (kind === 'changes' && req.method === 'GET') return send(res, 200, await listChanges(REPO));
     // A position's activity for its card (alerts, verdict and live-call changes, PnL then), from the logs.
     if (kind === 'activity' && req.method === 'GET') {

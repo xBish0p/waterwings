@@ -21,11 +21,9 @@ export class ShellNav {
     if (t === 'record') void this.feed.refreshReplays(true);
   }
 
-  /** The header's "N waiting": Settings, scrolled to Changes waiting. */
+  /** The Changes tab (from a link or a change's notification). */
   openChanges(): void {
-    this.uiPrefs.setTab('settings');
-    // Settings loads when first opened, so wait for the section if it isn't there yet.
-    setTimeout(() => whenEl('changes-waiting', (el) => el.scrollIntoView({ block: 'start' })), 50);
+    this.uiPrefs.setTab('changes');
   }
 
   /** Opens Settings at the Wallets section (optionally with the add form open). */

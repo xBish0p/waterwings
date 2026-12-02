@@ -7,7 +7,7 @@ export type BaseColor = 'stone' | 'slate' | 'zinc' | 'neutral' | 'gray';
 export const THEMES = ['dark', 'light', 'system'] as const;
 /** spartan's base colours: the neutral greys of the page, cards and borders. */
 export const BASE_COLORS = ['stone', 'slate', 'zinc', 'neutral', 'gray'] as const;
-export const TABS = ['positions', 'check', 'record', 'settings'] as const;
+export const TABS = ['positions', 'check', 'record', 'settings', 'changes'] as const;
 
 const THEME_KEY = 'lp-close-advisor-theme';
 const BASE_KEY = 'lp-close-advisor-base';

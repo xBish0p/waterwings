@@ -37,7 +37,7 @@ describe('App shell', () => {
     await fixture.whenStable();
     const el: HTMLElement = fixture.nativeElement;
     const tabs = [...el.querySelectorAll<HTMLButtonElement>('[role=tab]')];
-    expect(tabs.map((t) => t.textContent?.trim())).toEqual(['Positions', 'Pool check', 'Track record', 'Settings']);
+    expect(tabs.map((t) => t.textContent?.trim())).toEqual(['Positions', 'Pool check', 'Track record', 'Settings', 'Changes']);
     for (const t of [...tabs.slice(1), tabs[0]]) {
       t.click();
       fixture.detectChanges();

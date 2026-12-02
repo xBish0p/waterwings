@@ -38,6 +38,7 @@ describe('UiPrefsStore', () => {
     expect(parseBaseColor('teal')).toBe('stone');
     expect(parseTab(null)).toBe('positions');
     expect(parseTab('record')).toBe('record');
+    expect(parseTab('changes')).toBe('changes');
     expect(parseTab('nope')).toBe('positions');
   });
 

@@ -11,6 +11,7 @@ import { PositionsTab } from './positions/positions-tab';
 import { PoolCheckTab } from './pool-check/pool-check-tab';
 import { RecordTab } from './record/record-tab';
 import { SettingsTab } from './settings/settings-tab';
+import { ChangesPanel } from './changes/changes-panel';
 
 /**
  * The shell: the header, the health strip, the Pools column and one component per tab. State lives in
@@ -18,7 +19,7 @@ import { SettingsTab } from './settings/settings-tab';
  */
 @Component({
   selector: 'app-root',
-  imports: [HlmTabsImports, AppHeader, HealthStrip, QuickCheck, PoolsSidebar, PositionsTab, PoolCheckTab, RecordTab, SettingsTab],
+  imports: [HlmTabsImports, AppHeader, HealthStrip, QuickCheck, PoolsSidebar, PositionsTab, PoolCheckTab, RecordTab, SettingsTab, ChangesPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
 })

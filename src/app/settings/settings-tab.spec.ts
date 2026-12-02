@@ -1,17 +1,14 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ChangesService } from '../changes/changes.service';
 import { KnownLpsService } from '../known-lps/known-lps.service';
 import { SettingsTab } from './settings-tab';
 import { headings, provideFakes } from './settings-fakes.spec';
 
 describe('SettingsTab', () => {
-  it('has every section, in order, and the Changes panel only while there are changes', async () => {
+  it('has every section, in order (Changes has its own tab now)', async () => {
     provideFakes();
-    const changes = { list: signal([]), available: signal(true), busy: signal(''), message: signal(undefined) };
     TestBed.configureTestingModule({
       providers: [
-        { provide: ChangesService, useValue: changes },
         { provide: KnownLpsService, useValue: { listed: signal([]), addListed: () => undefined, removeListed: () => undefined } },
       ],
     });

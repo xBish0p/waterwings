@@ -1,4 +1,4 @@
-// "Changes waiting": branches Claude finished, for Corey to look over and merge from the app (Settings).
+// "Changes waiting": branches Claude finished, for Corey to look over and merge from the app (the Changes tab).
 // A branch is listed when it has a review note in .review/<name>.json at the repo root (git-ignored;
 // written when the work is ready) or its name starts with "review/", and it isn't merged into master.
 // Merge is a fast-forward of master only, on this machine, from the app on localhost; nothing is pushed.
