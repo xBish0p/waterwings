@@ -1,0 +1,19 @@
+<section hlmCard class="gap-3 py-4">
+  <h2 class="px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recovery outlook on held positions</h2>
+  <div hlmTableContainer class="px-4">
+    <table hlmTable>
+      <thead hlmTHead><tr hlmTr><th hlmTh>Outlook</th><th hlmTh class="text-right">15m</th><th hlmTh class="text-right">1h</th><th hlmTh class="text-right">4h</th><th hlmTh class="text-right">8h</th><th hlmTh class="text-right">24h</th></tr></thead>
+      <tbody hlmTBody>
+        @for (b of journal.byHorizon(); track b.label) {
+          <tr hlmTr>
+            <td hlmTd [class.text-hold]="b.label === 'Likely'" [class.text-watch]="b.label === 'Uncertain'" [class.text-close]="b.label === 'Unlikely'">{{ b.label }}</td>
+            @for (c of b.cells; track c.h) {
+              <td hlmTd class="text-right font-mono" [title]="c.recovered + ' of ' + c.count + ' recovered'">{{ pct(c.recovered, c.count) }}<span class="text-muted-foreground"> /{{ c.count }}</span></td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <p class="px-4 text-xs text-muted-foreground">Share recovered at each horizon (net of fees ≥ {{ settings.thresholds().recoverPct }}% where the bins were saved; price otherwise) / number scored.</p>
+</section>

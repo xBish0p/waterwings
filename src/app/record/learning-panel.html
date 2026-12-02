@@ -1,0 +1,22 @@
+<section hlmCard class="gap-3 py-4">
+  <h2 class="px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">How it learns</h2>
+  @let ems = journal.entryModels();
+  <ul class="flex flex-col gap-1 px-4 text-sm">
+    <li><span class="mr-1 text-muted-foreground">Held positions, 4h:</span>@if (journal.activeModel()) { learned from {{ journal.state().examples }} outcomes } @else { hand-set, learning {{ journal.scoredCount() }}/{{ minExamples }} }</li>
+    <li><span class="mr-1 text-muted-foreground">Held positions, 15m:</span>@if (journal.activeModel15()) { learned from {{ journal.state().examples15 }} outcomes } @else { learning {{ journal.scoredCount15() }}/{{ minExamples }} }</li>
+    <li><span class="mr-1 text-muted-foreground">Pool checks, Quick:</span>{{ ems.quick.n }}/{{ minExamples }}@if (ems.quick.active) { , averaged in } @else if (ems.quick.n >= minExamples) { , shown only: not yet better than the hand-set score } @else { , learning }</li>
+    <li><span class="mr-1 text-muted-foreground">Pool checks, Hold:</span>{{ ems.hold.n }}/{{ minExamples }}@if (ems.hold.active) { , averaged in } @else if (ems.hold.n >= minExamples) { , shown only: not yet better than the hand-set score } @else { , learning }</li>
+  </ul>
+  @if (topWeights().length) {
+    <div class="flex flex-wrap gap-1.5 px-4">
+      <span class="mr-1 text-xs text-muted-foreground">Strongest signals now:</span>
+      @for (w of topWeights(); track w.name) { <span hlmBadge [variant]="w.weight > 0 ? 'secondary' : 'destructive'">{{ w.name }} <span class="font-mono">{{ w.weight > 0 ? '+' : '' }}{{ w.weight | number: '1.2-2' }}</span></span> }
+    </div>
+  }
+  @if (journal.error()) { <p class="px-4 text-sm text-close">{{ journal.error() }}</p> }
+  <div class="flex gap-2 px-4">
+    <button hlmBtn [variant]="confirmReset() ? 'destructive' : 'outline'" size="sm" type="button" (click)="resetLearning()">{{ confirmReset() ? 'Click again to reset' : 'Reset learning' }}</button>
+    <button hlmBtn variant="outline" size="sm" type="button" (click)="exportJournal()">Export journal</button>
+  </div>
+  <p class="px-4 text-xs text-muted-foreground">Journal: {{ journal.where() === 'server' ? 'data/predictions.jsonl' : 'this browser only (journal server not running)' }}. Checkpoints from 5 minutes to 32 hours; missed ones are filled in from candles.</p>
+</section>
