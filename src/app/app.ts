@@ -108,6 +108,7 @@ import { TrackRecordStore } from './track-record.store';
 import { IncomingAlertsService } from './incoming-alerts.service';
 import { RecordTab } from './record/record-tab';
 import { SettingsTab } from './settings/settings-tab';
+import { whenEl } from './when-el';
 
 @Component({
   selector: 'app-root',
@@ -442,7 +443,8 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   manageWallets(add = false): void {
     this.setTab('settings');
     if (add) this.openAdd();
-    setTimeout(() => document.getElementById('wallets-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    // Settings loads when first opened, so wait for the section if it isn't there yet.
+    setTimeout(() => whenEl('wallets-settings', (el) => el.scrollIntoView({ behavior: 'smooth', block: 'start' })));
   }
 
   /** Settings: show the data keys in clear (they're masked by default). */
@@ -902,7 +904,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   /** The header's "N waiting": Settings, scrolled to Changes waiting. */
   openChanges(): void {
     this.setTab('settings');
-    setTimeout(() => document.getElementById('changes-waiting')?.scrollIntoView({ block: 'start' }), 50);
+    setTimeout(() => whenEl('changes-waiting', (el) => el.scrollIntoView({ block: 'start' })), 50);
   }
 
   /** Pools of the token being checked, ranked by fee yield, and the one picked (pool-check.service.ts). */

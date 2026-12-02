@@ -1,3 +1,4 @@
+import { whenEl } from './when-el';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { TrackedWallet } from './models';
 import { SettingsService, isSolanaAddress, parseAddresses } from './settings.service';
@@ -40,7 +41,8 @@ export class WalletsStore {
   openAdd(): void {
     this.pasteMessage.set('');
     this.addRequested.set(true);
-    setTimeout(() => document.getElementById('paste')?.focus(), 0);
+    // Settings loads when first opened: wait for the paste box if it isn't there yet.
+    setTimeout(() => whenEl('paste', (el) => el.focus()), 0);
   }
 
   closeAdd(): void {
