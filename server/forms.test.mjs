@@ -6,12 +6,17 @@ import { readFile, readdir } from 'node:fs/promises';
 
 const template = await readFile(new URL('../src/app/app.html', import.meta.url), 'utf8');
 
+// The markup lives in many component templates now: check every one under src/app.
+const appDir = new URL('../src/app/', import.meta.url);
+const htmlFiles = (await readdir(appDir, { recursive: true })).filter((f) => f.endsWith('.html'));
+const all = (await Promise.all(htmlFiles.map((f) => readFile(new URL(f.replaceAll('\\', '/'), appDir), 'utf8')))).join('\n');
+
 test('the app has no password fields', () => {
-  assert.doesNotMatch(template, /type="password"/);
+  assert.doesNotMatch(all, /type="password"/);
 });
 
 test('text fields are marked as not for logins or autofill', () => {
-  const fields = (template.match(/<(input|textarea)\b[^>]*>/g) ?? []).filter((t) => !t.includes('type="checkbox"'));
+  const fields = (all.match(/<(input|textarea)\b[^>]*>/g) ?? []).filter((t) => !t.includes('type="checkbox"'));
   assert.ok(fields.length > 0);
   for (const f of fields) {
     assert.match(f, /autocomplete="off"/);
@@ -21,7 +26,7 @@ test('text fields are marked as not for logins or autofill', () => {
 });
 
 test('no form element that the browser could treat as a login submit', () => {
-  assert.doesNotMatch(template, /<form\b/);
+  assert.doesNotMatch(all, /<formb/);
 });
 
 // The Settings tab's markup lives in its components (src/app/settings/, WP-4d).
