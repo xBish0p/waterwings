@@ -3,6 +3,10 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { SettingsService } from '../settings.service';
+import { ChecksFeedStore } from '../checks-feed.store';
+import { PositionsStore } from '../positions.store';
+import { Prediction } from '../learn';
+import { TimelineItem } from '../pools-feed';
 import { isOpenCall } from '../check-log';
 import { checkPoolLink, gmgnUrl } from '../links';
 import { usdShort } from '../poolcheck';
@@ -37,24 +41,26 @@ export class PoolRow {
   readonly row = input.required<FeedRow>();
 
   protected readonly host = inject(PoolsHost);
+  private readonly feed = inject(ChecksFeedStore);
+  private readonly positions = inject(PositionsStore);
   private readonly settings = inject(SettingsService);
 
   // The row's figures, worked out once and kept until its check or what they read changes.
   private readonly p = computed(() => this.row().latest);
   protected readonly isOpen = computed(() => isOpenCall(this.p()));
-  protected readonly fresh = computed(() => this.isOpen() && this.host.clock() - this.p().t < 120_000);
+  protected readonly fresh = computed(() => this.isOpen() && this.positions.clock() - this.p().t < 120_000);
   protected readonly quickM = computed(() => {
     const p = this.p();
-    return p.calls ? this.host.quickMark(p) : this.host.markOf(p.verdict, p.id, p.plan?.depositSol, 240);
+    return p.calls ? this.feed.quickMark(p) : this.feed.markOf(p.verdict, p.id, p.plan?.depositSol, 240);
   });
   protected readonly holdM = computed(() => {
     const p = this.p();
-    return p.calls ? this.host.holdMark(p) : this.host.markOf(p.verdict, p.id, p.plan?.depositSol, 1440);
+    return p.calls ? this.feed.holdMark(p) : this.feed.markOf(p.verdict, p.id, p.plan?.depositSol, 1440);
   });
-  protected readonly tingOf = computed(() => this.host.rowTing(this.p()));
-  protected readonly call = computed(() => this.host.callText(this.p()));
+  protected readonly tingOf = computed(() => this.feed.rowTing(this.p()));
+  protected readonly call = computed(() => this.feed.callText(this.p()));
   protected readonly earlier = computed(() => (!this.isOpen() && this.row().openP ? this.row().openP : undefined));
-  protected readonly warnings = computed(() => this.host.checkWarnings(this.p()));
+  protected readonly warnings = computed(() => this.feed.checkWarnings(this.p()));
   protected readonly link = computed(() => checkPoolLink(this.p().pool, this.settings.wallets()));
   protected readonly mcap = computed(() => {
     const rt = this.tingOf();
@@ -62,33 +68,33 @@ export class PoolRow {
   });
 
   // The page's parts the template calls by name.
-  protected readonly timelineOpen = this.host.timelineOpen;
+  protected readonly timelineOpen = this.feed.timelineOpen;
   protected readonly checkingPool = this.host.checkingPool;
   protected readonly checkBusy = this.host.checkBusy;
-  protected readonly sourceIcon = this.host.sourceIcon;
+  protected readonly sourceIcon = this.feed.sourceIcon;
   /** The hover text: each alert or check with its source and time, newest first. */
   protected sourcesTip(s: SourceTally): string {
     const head = s.recent >= 2 ? `${s.recent} different sources flagged this token lately (cross-confirmed). ` : '';
-    return head + s.items.slice(0, 12).map((i) => `${this.host.sourceName[i.source] ?? i.source} ${this.host.age(i.t)} ago`).join(' · ');
+    return head + s.items.slice(0, 12).map((i) => `${this.feed.sourceName[i.source] ?? i.source} ${this.positions.age(i.t)} ago`).join(' · ');
   }
-  protected readonly sourceName = this.host.sourceName;
-  protected readonly age: PoolsHost['age'] = (ms) => this.host.age(ms);
-  protected readonly shortAge: PoolsHost['shortAge'] = (ms) => this.host.shortAge(ms);
-  protected readonly clockTime: PoolsHost['clockTime'] = (t) => this.host.clockTime(t);
-  protected readonly markWord: PoolsHost['markWord'] = (m) => this.host.markWord(m);
-  protected readonly shortCall: PoolsHost['shortCall'] = (c) => this.host.shortCall(c);
-  protected readonly quickMark: PoolsHost['quickMark'] = (p) => this.host.quickMark(p);
-  protected readonly holdMark: PoolsHost['holdMark'] = (p) => this.host.holdMark(p);
-  protected readonly recentTip: PoolsHost['recentTip'] = (r) => this.host.recentTip(r);
-  protected readonly toggleTimeline: PoolsHost['toggleTimeline'] = (id) => this.host.toggleTimeline(id);
-  protected readonly foldedOf: PoolsHost['foldedOf'] = (id) => this.host.foldedOf(id);
-  protected readonly sharedCount: PoolsHost['sharedCount'] = (fa) => this.host.sharedCount(fa);
-  protected readonly timelineOf: PoolsHost['timelineOf'] = (p) => this.host.timelineOf(p);
-  protected readonly timelineText: PoolsHost['timelineText'] = (items) => this.host.timelineText(items);
-  protected readonly checkById: PoolsHost['checkById'] = (id) => this.host.checkById(id);
+  protected readonly sourceName = this.feed.sourceName;
+  protected readonly age = (ms: number | undefined) => this.positions.age(ms);
+  protected readonly shortAge = (ms: number) => this.feed.shortAge(ms);
+  protected readonly clockTime = (t: number) => this.feed.clockTime(t);
+  protected readonly markWord = (m: string) => this.feed.markWord(m);
+  protected readonly shortCall = (c: string) => this.feed.shortCall(c);
+  protected readonly quickMark = (p: Prediction) => this.feed.quickMark(p);
+  protected readonly holdMark = (p: Prediction) => this.feed.holdMark(p);
+  protected readonly recentTip = (r: FeedRow) => this.feed.recentTip(r);
+  protected readonly toggleTimeline = (id: string) => this.feed.toggleTimeline(id);
+  protected readonly foldedOf = (id: string) => this.feed.foldedOf(id);
+  protected readonly sharedCount = (fa: { shared: boolean }[]) => this.feed.sharedCount(fa);
+  protected readonly timelineOf = (p: { pool: string; mint?: string }) => this.feed.timelineOf(p);
+  protected readonly timelineText = (items: TimelineItem[]) => this.feed.timelineText(items);
+  protected readonly checkById = (id: string) => this.feed.checkById(id);
   protected readonly openCheck: PoolsHost['openCheck'] = (p) => this.host.openCheck(p);
   protected readonly recheckRow: PoolsHost['recheckRow'] = (r) => this.host.recheckRow(r);
-  protected readonly removeRow: PoolsHost['removeRow'] = (p) => this.host.removeRow(p);
+  protected readonly removeRow = (p: { id: string; symbol: string }) => this.feed.removeRow(p);
 
   // Formatting and links (pure).
   protected readonly smartLine = smartLine;

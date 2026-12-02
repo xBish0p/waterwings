@@ -101,6 +101,7 @@ import { UiPrefsStore } from './ui-prefs.store';
 import { UsageStore } from './usage.store';
 import { AlertsStore } from './alerts.store';
 import { WalletsStore } from './wallets.store';
+import { ChecksFeedStore } from './checks-feed.store';
 
 @Component({
   selector: 'app-root',
@@ -725,10 +726,19 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     this.journal.load();
     // Check straight away on page load (and after a dev-server reload) when wallets are saved.
     if (this.settings.wallets().length) setTimeout(() => this.analyze(), 0);
-    this.journal.load().then(() => this.refreshReplays(true)).catch(() => undefined);
-    // Past checks' marks: re-scored every 10 minutes (a check needs 10+ minutes of candles anyway).
-    const replayTimer = setInterval(() => void this.refreshReplays(true), 10 * 60_000);
-    destroyRef.onDestroy(() => clearInterval(replayTimer));
+    // Past checks' marks: scored once the journal loads, then every 10 minutes; the Pools feed reads the
+    // alert queue, Ting results, held pools and the sell-off watch from here (checks-feed.store.ts).
+    this.checksFeed.start(
+      {
+        tingResults: () => this.tingResults(),
+        tingPending: () => this.tingPending(),
+        bgQueued: () => this.bgQueued(),
+        held: () => this.heldList(),
+        exitsOf: (mint) => this.exitsOf(mint),
+        alertName: (al) => this.alertName(al),
+      },
+      destroyRef,
+    );
     this.scoreShapes().catch(() => undefined);
     const shapeTimer = setInterval(() => this.scoreShapes().catch(() => undefined), 10 * 60_000);
     destroyRef.onDestroy(() => clearInterval(shapeTimer));
@@ -1577,191 +1587,25 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
 
   // ---- Pools card: one row per check, alerts folded in, pending alerts in the Now strip (pools-feed.ts)
 
-  /** Every alert as the Pools card sees it (Ting, LP Army calls, Smart LP). */
-  private readonly feedAlerts = computed(() => {
-    const s = this.ting.status();
-    return [...s.alerts, ...(s.smartLp?.alerts ?? [])].map((al) => {
-      const tn = this.alertName(al);
-      return { id: al.id, t: al.t, source: al.source === 'smartlp' ? ('smartlp' as const) : tingName(al.text).call ? ('call' as const) : ('ting' as const), name: tn.name, raw: al };
-    });
-  });
-  private readonly feed = computed(() => this.perf.measure('alert folding', () =>
-    foldAlerts(
-      this.recentChecks().map((r) => ({ id: r.latest.id, t: r.latest.t, pool: r.latest.pool, mint: r.latest.mint })),
-      this.feedAlerts(),
-      this.tingResults(),
-      this.tingPending(),
-      this.bgQueued(),
-      this.settings.thresholds().alertMaxAgeMin > 0 ? this.clock() - this.settings.thresholds().alertMaxAgeMin * 60_000 : undefined,
-    )),
-  );
-  /** Alerts folded into each check row (they started it, or reused its result). */
-  readonly foldedOf = (checkId: string) => this.feed().byCheck.get(checkId) ?? [];
-  /** The Now strip: your running check first, then alerts without a check yet. */
-  protected readonly nowLines = computed(() => nowOrder(this.feed().pending));
-  protected readonly nowOpen = signal(false);
-  readonly feedFilter = signal<FeedFilter>('all');
-  readonly feedFilters: { id: FeedFilter; label: string }[] = [
-    { id: 'all', label: 'All' },
-    { id: 'alerts', label: 'Alerts' },
-    { id: 'opens', label: 'Opens' },
-    { id: 'mine', label: 'Mine' },
-  ];
-  /** Rows for the filter, plus (under All) the plain skips taken out of the list, for the "N skipped" row. */
-  private readonly feedSplit = computed(() => this.perf.measure('pools list', () => {
-    const f = this.feedFilter();
-    const held = this.heldList();
-    const heldPools = new Set(held.map((h) => h.pool));
-    const heldMints = new Set(held.map((h) => h.mint).filter((m) => !!m));
-    // Newest first, pinned or not: pinning shows a filled star and the row stays where it is.
-    const rows = [...this.recentChecks()].sort((a, b) => b.latest.t - a.latest.t).map((r) => {
-      const p = r.latest;
-      const folded = this.foldedOf(p.id);
-      // Warnings that keep a skip in view: rug risk and sell-offs (price-data notes don't).
-      const rug = p.snapshot?.r?.rug?.level;
-      const warning = this.exitsOf(p.mint).some((x) => x.level === 'close' || x.level === 'watch') || rug === 'High' || rug === 'Elevated';
-      const skip = plainSkip({ calls: p.calls, verdict: p.verdict, smartLp: p.plan?.source === 'smartlp' || folded.some((a) => a.source === 'smartlp'), pinned: r.pinned, held: heldPools.has(p.pool) || (!!p.mint && heldMints.has(p.mint)), warning });
-      return { r, keep: { source: p.plan?.source, folded: folded.length, open: isOpenCall(p), pinned: r.pinned, skip } };
-    });
-    // Repeat Skip/Skip checks of a token that never got another call: one row (the newest, with its count).
-    const tokenOf = (p: { mint?: string; pool: string }) => p.mint ?? p.pool;
-    const bothSkip = (p: { calls?: { quick: string; hold: string }; verdict: string }) => (p.calls ? p.calls.quick === 'Skip' && p.calls.hold === 'Skip' : p.verdict === 'Skip');
-    const otherCall = new Set(this.recentChecks().filter((r) => !bothSkip(r.latest)).map((r) => tokenOf(r.latest)));
-    const once = (xs: typeof rows) => oneSkipPerToken(xs, (x) => tokenOf(x.r.latest), (x) => bothSkip(x.r.latest), (k) => !otherCall.has(k));
-    void once;
-    // One row per token: the newest check leads, an earlier Open is kept (never hidden by a later call).
-    const kept = rows.filter((x) => keepRow(x.keep, f));
-    const hours = this.settings.thresholds().multiSourceHours;
-    const groups = groupByToken(kept, (x) => tokenOf(x.r.latest), (x) => x.keep.open).map((g) => ({
-      ...g.row.r,
-      n: g.all.length,
-      openP: g.open?.r.latest,
-      skip: g.all.every((x) => x.keep.skip),
-      // Which sources flagged this token (Ting, LP Army, Smart LP, you), and how many different ones lately.
-      sources: sourceTally(this.timelineSources(g.row.r.latest), this.clock(), hours * 3_600_000),
-    }))
-      // Latest alert or check: an alert that shares a recent check still brings its token to the top.
-      .map((g) => ({ ...g, lastAt: Math.max(g.latest.t, g.sources.items[0]?.t ?? 0) }))
-      .sort((a, b) => b.lastAt - a.lastAt);
-    if (f !== 'all') return { rows: groups, skipped: [] as typeof groups };
-    return { rows: groups.filter((g) => !g.skip), skipped: groups.filter((g) => g.skip) };
-  }));
-  readonly feedRows = computed(() => this.feedSplit().rows);
-  readonly skippedRows = computed(() => this.feedSplit().skipped);
+  /** The Pools feed and recent checks (checks-feed.store.ts); the names below keep App's code and template as they were. */
+  private readonly checksFeed = inject(ChecksFeedStore);
+  private readonly feedAlerts = this.checksFeed.feedAlerts;
+  readonly foldedOf = this.checksFeed.foldedOf;
+  protected readonly nowLines = this.checksFeed.nowLines;
+  readonly feedRows = this.checksFeed.feedRows;
+  protected readonly seenOpens = this.checksFeed.seenOpens;
+  readonly markOpensSeen = this.checksFeed.markOpensSeen.bind(this.checksFeed);
+  readonly missedOpens = this.checksFeed.missedOpens;
+  readonly callText = this.checksFeed.callText.bind(this.checksFeed);
 
-  /** Open calls you haven't looked at (last 24h, one per token), cleared when you open them. */
-  protected readonly seenOpens = signal<Set<string>>(this.loadSeenOpens());
-  private loadSeenOpens(): Set<string> {
-    try {
-      return new Set(JSON.parse(localStorage.getItem('lp-close-advisor-seen-opens') ?? '[]'));
-    } catch {
-      return new Set();
-    }
-  }
-  markOpensSeen(ids: string[]): void {
-    const next = new Set(this.seenOpens());
-    for (const id of ids) next.add(id);
-    this.seenOpens.set(next);
-    try {
-      localStorage.setItem('lp-close-advisor-seen-opens', JSON.stringify([...next].slice(-500)));
-    } catch {}
-  }
-  readonly missedOpens = computed(() => {
-    const since = this.clock() - 24 * 3600_000;
-    const seen = this.seenOpens();
-    const opens = this.recentChecks().map((r) => r.latest).filter((p) => p.t >= since && isOpenCall(p) && !seen.has(p.id)).sort((a, b) => b.t - a.t);
-    const byToken = new Map<string, typeof opens>();
-    for (const p of opens) byToken.set(p.mint ?? p.pool, [...(byToken.get(p.mint ?? p.pool) ?? []), p]);
-    return [...byToken.values()].map((ps) => ({ p: ps[0], ids: ps.map((x) => x.id) }));
-  });
-  /** Alerts waiting for a check, in one line: running, waiting, and not checked (with a Check). */
-  readonly pendingSummary = computed(() => {
-    const nl = this.nowLines();
-    const by = (s: string) => nl.filter((l) => l.state === s);
-    const unchecked = nl.filter((l) => l.state === 'unchecked' || l.state === 'failed');
-    const expired = by('expired');
-    return { running: by('running')[0]?.alert.name, waiting: by('waiting').length, retrying: by('retrying').length, unchecked: unchecked.length, firstUnchecked: unchecked[0]?.alert.id, expired: expired.length, newestExpired: expired[0] ? { id: expired[0].alert.id, t: expired[0].alert.t } : undefined };
-  });
-
-  /** Serious warnings for a check, in words (one ⚠ on the row, the list on hover). */
-  checkWarnings(p: any): string[] {
-    const out: string[] = [];
-    for (const x of this.exitsOf(p.mint)) if (x.level === 'close' || x.level === 'watch') out.push(`${this.groupLabel[x.kind]} ${this.groupWord(x.level)}`);
-    const rug = p.snapshot?.r?.rug?.level;
-    if (rug === 'High' || rug === 'Elevated') out.push(`Rug risk ${rug}`);
-    const sn = p.plan?.sanity;
-    if (sn?.solSide !== undefined && sn.solSide < 0.5) out.push(`${sn.solSide.toFixed(2)} SOL side (arb risk)`);
-    if (sn?.gapPct !== undefined && Math.abs(sn.gapPct) > 15) out.push(`Pool price ${sn.gapPct > 0 ? '+' : ''}${sn.gapPct.toFixed(0)}% vs market`);
-    if (p.gmgn === 'missing') out.push('Made without GMGN data');
-    return out;
-  }
-  /** The row's call: one word when Quick and Hold agree, "Open · Wait" when they differ. */
-  callText(p: any): { text: string; tone: 'hold' | 'watch' | 'muted' } {
-    const q = p.calls ? this.shortCall(p.calls.quick) : this.shortCall(p.verdict);
-    const h = p.calls ? this.shortCall(p.calls.hold) : q;
-    const tone = isOpenCall(p) ? 'hold' : q === 'Skip' && h === 'Skip' ? 'muted' : 'watch';
-    return { text: q === h ? q : `${q} · ${h}`, tone };
-  }
-  markWord(m: string): string {
-    return m === '✓' ? 'right' : m === '✗' ? 'wrong' : 'pending';
-  }
-
-  /** Re-checks asked for while a check runs wait their turn instead of being refused. */
-  private readonly recheckQueue: { latest: any }[] = [];
-  queuedRecheck = signal(0);
+  /** Re-checks asked for while a check runs wait their turn instead of being refused (queue in checks-feed.store.ts). */
+  readonly queuedRecheck = this.checksFeed.queuedRecheck;
   private readonly recheckDrain = effect(() => {
     if (this.checkBusy() || !this.queuedRecheck()) return;
-    const next = this.recheckQueue.shift();
-    this.queuedRecheck.set(this.recheckQueue.length);
+    const next = this.checksFeed.nextRecheck();
     if (next) untracked(() => void this.recheck(next));
   });
-  /** The "N skipped" row under All, opened to list them. */
-  readonly skipsOpen = signal(false);
-  readonly sourceIcon: Record<string, string> = { ting: '🔥', call: '📣', smartlp: '🧠', you: '↻' };
-  readonly sourceName: Record<string, string> = { ting: 'Ting volume alert', call: 'LP Army call', smartlp: 'Smart LP alert', you: 'your own check' };
-  /** A token's timeline (the list under its row) as sources: each alert's, and what started each check. */
-  private timelineSources(p: Prediction): { kind: 'alert' | 'check'; t: number; source: CheckOrigin }[] {
-    const byId = new Map(this.journal.checkRows().map((c) => [c.id, c] as const));
-    return this.timelineOf(p).map((i) => (i.kind === 'alert' ? { kind: 'alert' as const, t: i.t, source: i.alert.source } : { kind: 'check' as const, t: i.t, source: byId.has(i.check.id) ? this.originOf(byId.get(i.check.id)!) : 'you' }));
-  }
-  /** What started a check: Ting (an LP Army call when it carried one), Smart LP, or you. */
-  private originOf(p: Prediction): CheckOrigin {
-    const plan = p.plan as { source?: string; ting?: { call?: unknown } } | undefined;
-    return plan?.source === 'smartlp' ? 'smartlp' : plan?.source === 'ting' ? (plan.ting?.call ? 'call' : 'ting') : 'you';
-  }
-  /** Distinct alert sources folded into a row, for its icons. */
-  protected foldedSources(checkId: string): string[] {
-    return [...new Set(this.foldedOf(checkId).map((a) => a.source))];
-  }
-  /** Rows whose timeline is open. */
-  readonly timelineOpen = signal<Set<string>>(new Set());
-  toggleTimeline(id: string): void {
-    this.timelineOpen.update((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-  }
-  /** Every alert and check about a row's pool or token, newest first. */
-  timelineOf(p: { pool: string; mint?: string }): TimelineItem[] {
-    const checks = this.journal.checkRows().map((c) => ({ id: c.id, t: c.t, pool: c.pool, mint: c.mint }));
-    const tokens = new Map(this.feedAlerts().map((a) => [a.id, a.raw.addresses.map((x) => x.address)] as const));
-    return timeline(p.pool, p.mint, checks, this.feedAlerts(), this.tingResults(), tokens);
-  }
-  timelineText(items: TimelineItem[]): string {
-    const byId = new Map(this.journal.checkRows().map((c) => [c.id, c] as const));
-    return timelineSummary(items, (id) => {
-      const c = byId.get(id);
-      return c ? this.shortCall(c.calls?.hold ?? c.verdict) : undefined;
-    });
-  }
-  sharedCount(fa: { shared: boolean }[]): number {
-    return fa.filter((a) => a.shared).length;
-  }
-  checkById(id: string) {
-    return this.journal.checkRows().find((c) => c.id === id);
-  }
+
   /** An alert without a check (failed, or came in while the app was closed): check it now, as your own check. */
   checkAlertNow(alertId: number): void {
     const al = this.feedAlerts().find((a) => a.id === alertId)?.raw;
@@ -1973,17 +1817,9 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
 
   // ---- Recent pool checks
 
-  private readonly prefsKey = 'lp-close-advisor-checks';
-  protected readonly checkPrefs = signal<CheckPrefs>(this.loadPrefs());
-  /** Replays of past checks against real candles, by prediction id. */
-  protected readonly replays = signal<Map<string, Replay>>(new Map());
-  readonly markOf = (call: string, id: string, depositSol?: number, atMin?: number): Mark =>
-    markVerdict(call as any, this.replays().get(id), depositSol ?? 1, atMin);
-  /** Quick calls judged at 20 minutes (TP/SL exits count), Hold calls at 4h on the net result. */
-  readonly quickMark = (p: { id: string; calls?: { quick: string }; plan?: CheckPlan }): Mark =>
-    p.calls ? markVerdict(p.calls.quick as any, this.replays().get(p.id), p.plan?.depositSol ?? 1, 20) : '~';
-  readonly holdMark = (p: { id: string; calls?: { hold: string }; plan?: CheckPlan }): Mark =>
-    p.calls ? markHold(p.calls.hold as any, this.replays().get(p.id), p.plan?.depositSol ?? 1, 240, this.settings.thresholds().assumeSl > 0) : '~';
+  readonly markOf = this.checksFeed.markOf;
+  readonly quickMark = this.checksFeed.quickMark;
+  readonly holdMark = this.checksFeed.holdMark;
 
   /** Hit rate per horizon and call, over checks that have both calls and have reached that horizon. */
   protected readonly horizonAccuracy = computed(() => {
@@ -2002,96 +1838,31 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     return out;
   });
 
-  /** A check's verdict judged at 24h once reached, else at 4h. */
-  private bestMark(p: { id: string; verdict: string; plan?: CheckPlan }): Mark {
-    const m24 = this.markOf(p.verdict, p.id, p.plan?.depositSol, 1440);
-    return m24 !== '~' ? m24 : this.markOf(p.verdict, p.id, p.plan?.depositSol, 240);
-  }
-  private readonly replayFetchedAt = new Map<string, number>();
-  protected readonly replayText = (id: string) => replayLine(this.replays().get(id));
-
-  /** One row per pool: its latest check, the verdict before that, pinned rows first, capped at 50. */
-  /** Every check its own row, newest first (see recentRows). */
-  readonly recentChecks = computed(() => recentRows(this.journal.checkRows(), this.checkPrefs()));
+  private readonly bestMark = this.checksFeed.bestMark.bind(this.checksFeed);
+  readonly recentChecks = this.checksFeed.recentChecks;
   protected readonly isOpenCall = isOpenCall;
-  /** A watched group's state in a word, for chips. */
-  protected groupWord(level: string): string {
-    return level === 'adding' ? 'adding' : level === 'out' ? 'mostly out' : 'selling';
-  }
+  protected readonly groupWord = this.checksFeed.groupWord.bind(this.checksFeed);
   /** Alert sounds, for the Settings list and its previews. */
   protected readonly sounds = SOUNDS;
   protected readonly playSound = play;
   protected readonly checkPoolLink = checkPoolLink;
-  /** A checked pool's page (HawkFi or Meteora), when its calls are worth opening (Open or Wait). */
-  protected checkLink(pool: string, calls: (string | undefined)[]): ReturnType<typeof poolLink> | undefined {
-    return worthOpening(calls) ? checkPoolLink(pool, this.settings.wallets()) : undefined;
-  }
-  /** A Recent checks row's Ting stats: its own, or for a check run by hand the token's earlier ones. */
-  rowTing(p: Prediction): { stats: TingStats; earlier: boolean } | undefined {
-    return tingFor(p, this.journal.checkRows(), this.ting.status().byAddress);
-  }
-  /** A call as a short badge label: Open, Wait or Skip. */
-  shortCall(c: string): string {
-    return c === 'Go' ? 'Open' : c === 'Caution' ? 'Wait' : c === 'Skip' ? 'Skip' : c;
-  }
+  protected readonly checkLink = this.checksFeed.checkLink.bind(this.checksFeed);
+  readonly rowTing = this.checksFeed.rowTing.bind(this.checksFeed);
+  readonly shortCall = this.checksFeed.shortCall.bind(this.checksFeed);
   protected readonly tingChips = tingChips;
 
-  /** Verdict accuracy so far, per call, from replays with at least 15 minutes of data. */
-  /** The pool and token whose check log is shown under the Pool check. */
-  protected readonly logFor = signal<{ pool: string; mint?: string } | undefined>(undefined);
-  /** Log rows opened to their details. */
-  protected readonly logOpen = signal<ReadonlySet<string>>(new Set());
-  protected readonly checkLogRows = computed(() => {
-    const f = this.logFor();
-    return f ? checkLog(this.journal.checkRows(), f.pool, f.mint) : [];
-  });
+  protected readonly logFor = this.checksFeed.logFor;
+  protected readonly logOpen = this.checksFeed.logOpen;
+  protected readonly checkLogRows = this.checksFeed.checkLogRows;
   protected readonly savedResult = savedResult;
   protected readonly when = (t: number) => new Date(t).toLocaleString();
-  /** "40m", "19h", "3d": one short word, so it never wraps in narrow rows (the full age is in its title). */
-  shortAge(ms: number): string {
-    const m = Math.max(0, Math.floor((this.clock() - ms) / 60_000));
-    return m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
-  }
-  readonly clockTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  readonly shortAge = this.checksFeed.shortAge.bind(this.checksFeed);
+  readonly clockTime = this.checksFeed.clockTime;
+  private readonly showLog = this.checksFeed.showLog.bind(this.checksFeed);
+  readonly toggleLogRow = this.checksFeed.toggleLogRow.bind(this.checksFeed);
+  protected readonly logOutcomes = this.checksFeed.logOutcomes.bind(this.checksFeed);
+  protected readonly logMarks = this.checksFeed.logMarks.bind(this.checksFeed);
 
-  private showLog(pool: string, mint: string | undefined): void {
-    if (this.logFor()?.pool !== pool) this.logOpen.set(new Set());
-    this.logFor.set({ pool, mint });
-    void this.refreshReplays();
-  }
-
-  toggleLogRow(id: string): void {
-    this.logOpen.update((s) => {
-      const next = new Set(s);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  }
-
-  /** A check's scored outcomes, by checkpoint. */
-  protected logOutcomes(id: string): Outcome[] {
-    return outcomesOf(id, this.journal.outcomes());
-  }
-
-  /**
-   * A log row's marks from its replay: Quick at 20 minutes, Hold at 4h, the call at 24h, each with
-   * the replayed net result (% of the deposit) where reached.
-   */
-  protected logMarks(p: Prediction): { k: string; mark: string; netPct?: number }[] {
-    const r = this.replays().get(p.id);
-    const dep = p.plan?.depositSol ?? 1;
-    const net = (h: number) => {
-      if (!r) return undefined;
-      const sol = h >= 1440 ? (r.minutes >= 1440 ? r.pnlSol : undefined) : r.at.find((x) => x.h === h)?.pnlSol;
-      return sol === undefined ? undefined : (sol / dep) * 100;
-    };
-    const out = [
-      { k: '20m', mark: p.calls ? this.quickMark(p) : this.markOf(p.verdict, p.id, dep, 20), netPct: undefined as number | undefined },
-      { k: '4h', mark: p.calls ? this.holdMark(p) : this.markOf(p.verdict, p.id, dep, 240), netPct: net(240) },
-      { k: '24h', mark: this.markOf(p.verdict, p.id, dep, 1440), netPct: net(1440) },
-    ];
-    return out.filter((m) => m.mark !== '~' || m.netPct !== undefined);
-  }
 
   protected readonly checkAccuracy = computed(() => {
     const out: Record<string, { right: number; total: number }> = { Go: { right: 0, total: 0 }, Caution: { right: 0, total: 0 }, Skip: { right: 0, total: 0 } };
@@ -2103,63 +1874,6 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     }
     return out;
   });
-
-  private loadPrefs(): CheckPrefs {
-    try {
-      const v = JSON.parse(localStorage.getItem(this.prefsKey) ?? '{}');
-      return { pinned: v.pinned ?? [], hidden: v.hidden ?? {}, hiddenIds: v.hiddenIds ?? [] };
-    } catch {
-      return { pinned: [], hidden: {}, hiddenIds: [] };
-    }
-  }
-
-  private savePrefs(p: CheckPrefs): void {
-    this.checkPrefs.set(p);
-    try {
-      localStorage.setItem(this.prefsKey, JSON.stringify(p));
-    } catch {
-      // Storage unavailable: the change lasts for this session.
-    }
-  }
-
-  togglePin(pool: string): void {
-    const p = this.checkPrefs();
-    this.savePrefs({ ...p, pinned: p.pinned.includes(pool) ? p.pinned.filter((x) => x !== pool) : [...p.pinned, pool] });
-  }
-
-  /** Hides a pool's checks up to now; a new check of it brings the row back. */
-  /** Hides a token's row: every pool it was checked in. */
-  removeChecks(pools: string[]): void {
-    for (const pool of pools) this.removeCheck(pool);
-  }
-  /** Whether the Recent checks list is scrolled to its end (hides the fade). */
-  readonly checksAtEnd = signal(false);
-
-  removeCheck(pool: string): void {
-    const p = this.checkPrefs();
-    this.savePrefs({ ...p, pinned: p.pinned.filter((x) => x !== pool), hidden: { ...p.hidden, [pool]: Date.now() } });
-  }
-
-  /** The row just removed, offered back for a few seconds. */
-  readonly removedRow = signal<{ id: string; symbol: string } | null>(null);
-  private removedTimer?: ReturnType<typeof setTimeout>;
-
-  /** Removes one check's row (the pool's other checks stay), with Undo for 8 seconds. */
-  removeRow(p: { id: string; symbol: string }): void {
-    const prefs = this.checkPrefs();
-    this.savePrefs({ ...prefs, hiddenIds: [...(prefs.hiddenIds ?? []), p.id].slice(-500) });
-    this.removedRow.set({ id: p.id, symbol: p.symbol });
-    clearTimeout(this.removedTimer);
-    this.removedTimer = setTimeout(() => this.removedRow.set(null), 8000);
-  }
-
-  undoRemoveRow(): void {
-    const r = this.removedRow();
-    if (!r) return;
-    const prefs = this.checkPrefs();
-    this.savePrefs({ ...prefs, hiddenIds: (prefs.hiddenIds ?? []).filter((x) => x !== r.id) });
-    this.removedRow.set(null);
-  }
 
   /**
    * Opens a check from the Pools card: the Pool check tab with that check's saved result open in
@@ -2178,8 +1892,7 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
   /** Re-check from the Pools card: your own check, so the Pool check panel opens and comes into view. */
   recheckRow(r: { latest: any }): void {
     if (this.checkBusy()) {
-      this.recheckQueue.push(r);
-      this.queuedRecheck.set(this.recheckQueue.length);
+      this.checksFeed.queueRecheck(r);
       return;
     }
     void this.recheck(r);
@@ -2192,24 +1905,6 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     this.revealed.set(id);
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     setTimeout(() => this.revealed() === id && this.revealed.set(''), 2500);
-  }
-
-  /** Hover text for a Recent checks row: the calls, the plan, and how it turned out. */
-  recentTip(r: { latest: any; previous?: any; count: number }): string {
-    const p = r.latest;
-    const pl: CheckPlan | undefined = p.plan;
-    const lines = [
-      `${p.symbol}: ${p.calls ? `Quick ${this.callName(p.calls.quick)}, Hold ${this.callName(p.calls.hold)}` : this.labelOf(p.verdict)}`,
-      `${this.age(p.t)} ago${r.count > 1 ? ` · ${r.count} checks` : ''}${r.previous && r.previous.verdict !== p.verdict ? ` · was ${this.labelOf(r.previous.verdict)}` : ''}`,
-    ];
-    if (pl) {
-      const rp = this.replays().get(p.id);
-      const mc = pl.mcap ? ` · MC then ${usdShort(pl.mcap)}${rp ? ` → ${usdShort(pl.mcap * (1 + rp.pricePct / 100))}` : ''}` : '';
-      lines.push(`${this.poolLabel(pl.binStep, pl.baseFeePct)} · ${pl.depositSol} SOL · ${pl.bins} bins · ${pl.shape}${pl.tpPct !== undefined ? ` · TP +${pl.tpPct.toFixed(1)}%` : ''}${mc}`);
-    }
-    const mark = this.markOf(p.verdict, p.id, p.plan?.depositSol, 240);
-    lines.push(mark === '~' && !this.replays().get(p.id) ? 'Too early to tell.' : this.replayText(p.id));
-    return lines.join('\n');
   }
 
   /** Puts a past check's inputs back into the form. */
@@ -2237,53 +1932,8 @@ export class App implements CardHost, PoolsHost, QuickCheckHost {
     for (const row of this.recentChecks().filter((r) => r.pinned)) await this.recheck(row);
   }
 
-  /**
-   * Replays the listed checks against Meteora candles since each check (up to 24h): 5m candles for
-   * the first 6h, 30m after that. At most 12 checks per call, each re-fetched at most every 10
-   * minutes, and checks older than 24h are only fetched once.
-   */
-  private lastReplayRun = 0;
-  /**
-   * Scores past checks from their candles (Meteora 5m/30m, up to 12 checks a run). Runs on load,
-   * every 10 minutes and when Track record opens (`force`); other callers only if 10 minutes passed.
-   */
-  private async refreshReplays(force = false): Promise<void> {
-    const t = Date.now();
-    if (!force && t - this.lastReplayRun < 10 * 60_000) return;
-    this.lastReplayRun = t;
-    const next = new Map(this.replays());
-    // The latest check per pool, then the rest of the open check log.
-    const seen = new Set<string>();
-    const rows = [...this.recentChecks().map((r) => r.latest), ...this.checkLogRows()].filter((p) => !seen.has(p.id) && !!seen.add(p.id));
-    const now = Date.now();
-    let fetches = 0;
-    for (const p of rows) {
-      const done = next.get(p.id);
-      if (done && done.minutes >= 1440) continue;
-      if (done && now - (this.replayFetchedAt.get(p.id) ?? 0) < 10 * 60_000) continue;
-      if (now - p.t < 10 * 60_000 || fetches >= 12) continue;
-      fetches++;
-      const t0 = Math.floor(p.t / 1000);
-      const end = Math.min(Math.floor(now / 1000), t0 + 24 * 3600 + 1800);
-      const sixH = t0 + 6 * 3600;
-      try {
-        const get = async (tf: string, from: number, to: number) =>
-          ((await meteoraOhlcv(p.pool, tf, from, to)).data ?? []).map((c: any) => ({
-            t: Number(c.timestamp), close: Number(c.close), high: Number(c.high), low: Number(c.low), volume: Number(c.volume) || 0,
-          }));
-        const early = await get('5m', t0 - 300, Math.min(end, sixH));
-        const late = end > sixH ? (await get('30m', sixH, end)).filter((c: { t: number }) => c.t >= sixH) : [];
-        const candles = [...early, ...late];
-        this.replayFetchedAt.set(p.id, now);
-        const plan: CheckPlan = p.plan ?? { depositSol: 1, bins: 60, shape: 'Spot', binStep: 100 };
-        const r = replayCheck(plan, t0, candles);
-        if (r) next.set(p.id, r);
-      } catch {
-        // Try again on the next refresh.
-      }
-    }
-    this.replays.set(next);
-  }
+  private readonly refreshReplays = this.checksFeed.refreshReplays.bind(this.checksFeed);
+
 
   async resetLearning(): Promise<void> {
     if (!this.confirmReset()) {
