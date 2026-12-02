@@ -26,7 +26,7 @@ test('text fields are marked as not for logins or autofill', () => {
 });
 
 test('no form element that the browser could treat as a login submit', () => {
-  assert.doesNotMatch(all, /<formb/);
+  assert.doesNotMatch(all, /<form\b/);
 });
 
 // The Settings tab's markup lives in its components (src/app/settings/, WP-4d).
