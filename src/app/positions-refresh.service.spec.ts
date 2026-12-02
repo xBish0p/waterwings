@@ -28,15 +28,23 @@ const card = (verdict: 'Close' | 'Watch' | 'Hold'): Assessment =>
 
 describe('PositionsRefreshService', () => {
   let settings: SettingsService;
+  // The settings save effect writes to this key; put back what was there so no made-up wallet or
+  // threshold reaches a later spec (App's smoke spec would start a real refresh with it).
+  let savedSettings: string | null;
 
   beforeEach(() => {
+    savedSettings = localStorage.getItem('lp-close-advisor');
     spyOn(window, 'fetch').and.callFake((async () => new Response('[]', { status: 200 })) as typeof fetch);
     settings = TestBed.inject(SettingsService);
     settings.wallets.set([]);
   });
 
   // Leave no made-up wallets behind (PersonalService reads them on a delayed load).
-  afterEach(() => settings.wallets.set([]));
+  afterEach(() => {
+    settings.wallets.set([]);
+    if (savedSettings === null) localStorage.removeItem('lp-close-advisor');
+    else localStorage.setItem('lp-close-advisor', savedSettings);
+  });
 
   it('loads the runs after the peaks: the one-time peak migration clears stored runs first', () => {
     localStorage.removeItem('lp-close-advisor-peaks-v3');
@@ -58,7 +66,12 @@ describe('PositionsRefreshService', () => {
 
   describe('first run (fake timers)', () => {
     // The clock is faked after the services are made, so only the timers start() creates are fake.
-    afterEach(() => jasmine.clock().uninstall());
+    // Tear the injector down while the clock is still fake, so start()'s timers are cleared with the
+    // fake clearInterval (not the real one with fake ids).
+    afterEach(() => {
+      TestBed.resetTestingModule();
+      jasmine.clock().uninstall();
+    });
 
     it('refreshes once after start, then on the refresh and live timers', () => {
       settings.wallets.set([{ address: WALLET, label: 'Test wallet', hawkfi: false } as TrackedWallet]);
