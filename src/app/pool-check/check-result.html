@@ -1,0 +1,59 @@
+<!-- The Pool check result: live, or a saved copy from the check log (savedAt set). -->
+@let cr = result();
+<section hlmCard class="gap-4 py-5" [class.border-dashed]="savedAt()">
+  <app-result-header [result]="cr" [savedAt]="savedAt()" />
+
+  <app-result-smart [result]="cr" />
+  @if (cr.drops?.count) {
+    <p class="px-5 text-sm text-watch" title="Shown only for now: not part of the call until it's been backtested.">⚠ {{ cr.drops!.text }}. Crashes like that can empty your range in a minute.</p>
+  }
+  <app-result-calls [result]="cr" />
+
+  <app-result-stats [result]="cr" />
+
+  <app-result-signals [result]="cr" [savedAt]="savedAt()" />
+
+  <div class="mx-5 flex flex-col divide-y rounded-md border text-sm">
+    <details class="px-3 py-2">
+      <summary class="cursor-pointer select-none font-medium">All reasons ({{ cr.v.reasons.length }})</summary>
+      <ul class="mt-2 flex list-disc flex-col gap-1 pl-5">
+        @if (cr.calls; as cc) {
+          @for (r of cc.quick.reasons; track $index) { <li><span class="text-muted-foreground">Quick:</span> {{ r }}</li> }
+          @for (r of cc.hold.reasons; track $index) { <li><span class="text-muted-foreground">Hold:</span> {{ r }}</li> }
+        } @else {
+          @for (r of cr.v.reasons; track $index) { <li>{{ r }}</li> }
+        }
+      </ul>
+    </details>
+    @if (cr.shapes; as sr) {
+      <details app-result-shapes class="px-3 py-2" [report]="sr"></details>
+    }
+    @if (cr.sided; as sd) {
+      <details app-result-range class="px-3 py-2" [result]="cr" [sided]="sd"></details>
+    } @else if (cr.sidedNote) {
+      <p class="px-3 py-2 text-xs text-muted-foreground">{{ cr.sidedNote }}</p>
+    }
+    @if (!cr.sided && cr.plan; as pl) {
+      @let tp = cr.a.tp!;
+      <details class="px-3 py-2">
+        <summary class="cursor-pointer select-none font-medium">HawkFi plan</summary>
+        <div class="mt-2 flex flex-col gap-2">
+          <p>TP +{{ pl.tpPct | number: '1.1-1' }}% (≈ +{{ sol(pl.tpProfitSol) }}) from {{ pl.tpBasis }}. SL {{ pl.slPct | number: '1.1-1' }}% (≈ {{ sol(pl.slLossSol) }}) from {{ pl.slBasis }}.</p>
+          <p>Projected on {{ sol(pl.depositSol) }}: fees +{{ sol(pl.feesSol) }}, IL and price risk {{ sol(-pl.haircutSol) }}, expected {{ pl.expectedProfitSol >= 0 ? '+' : '' }}{{ sol(pl.expectedProfitSol) }}@if (tp.minutesToRealistic !== undefined) { in ~{{ mins(tp.minutesToRealistic) }} }.</p>
+          <p class="text-xs text-muted-foreground">Fees about {{ sol((tp.feesPerMinUsd * 60) / pl.solUsd) }}/h now, from your share of pool TVL. {{ tp.halfLifeMin !== undefined ? 'Volume half-life ' + mins(tp.halfLifeMin) + '.' : 'Volume flat or growing.' }} Estimate only.</p>
+        </div>
+      </details>
+    }
+    @if (cr.a.outlook; as o) {
+      <details class="px-3 py-2">
+        <summary class="cursor-pointer select-none font-medium">Recovery outlook · <span [class.text-hold]="o.label === 'Likely'" [class.text-watch]="o.label === 'Uncertain'" [class.text-close]="o.label === 'Unlikely'">{{ o.label }} {{ o.score }}/100</span></summary>
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          @for (s of o.signals; track s.name) {
+            <span hlmBadge [variant]="s.points > 0 ? 'secondary' : s.points < 0 ? 'destructive' : 'outline'" [title]="s.source">{{ s.name }} <span class="font-mono">{{ s.value }}</span></span>
+          }
+        </div>
+      </details>
+    }
+    <details app-result-risk class="px-3 py-2" [result]="cr"></details>
+  </div>
+</section>

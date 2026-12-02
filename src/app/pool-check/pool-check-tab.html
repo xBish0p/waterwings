@@ -1,0 +1,11 @@
+<app-check-form [revealed]="revealed()" />
+
+@if (checkResult(); as cr) {
+  @defer (on viewport) {
+    <app-check-result [result]="cr" />
+  } @placeholder {
+    <section hlmCard class="gap-4 py-5" aria-busy="true"><hlm-skeleton class="mx-5 h-40" /></section>
+  }
+}
+
+<app-check-log [revealed]="revealed()" />

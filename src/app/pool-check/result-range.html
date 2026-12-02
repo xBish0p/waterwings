@@ -1,0 +1,67 @@
+@let cr = result();
+@let sd = sided();
+@let wd = cr.widths;
+@let bh = wd ? bestWidth(wd.hold) : undefined;
+@let bq = wd ? bestWidth(wd.quick) : undefined;
+@let mh = wd?.hold?.find((r) => r.mine);
+@let mq = wd?.quick?.find((r) => r.mine);
+<summary class="cursor-pointer select-none font-medium">Range and HawkFi plan · @if (bh && bh.expectedSol > 0) { best {{ bh.bins }} bins } @else { no fee edge }</summary>
+<div class="mt-2 flex flex-col gap-2">
+  <!-- One headline: the best width by expected net over the Hold horizon, and your plan on the same horizon. -->
+  @if (bh && mh && wd) {
+    @if (bh.expectedSol > 0) {
+      <p>Best width over {{ mins(wd.holdMin) }}: <b class="font-mono">{{ bh.bins }} bins (−{{ bh.dropPct | number: '1.0-0' }}%)</b>, expected <b class="font-mono text-hold">+{{ bh.expectedPct | number: '1.1-1' }}%</b> (+{{ sol(bh.expectedSol) }}). Your {{ mh.bins }}-bin plan: <span class="font-mono" [class.text-hold]="mh.expectedSol > 0" [class.text-close]="mh.expectedSol < 0">{{ mh.expectedPct >= 0 ? '+' : '' }}{{ mh.expectedPct | number: '1.1-1' }}%</span>.</p>
+    } @else {
+      @let wl = wd.hold[0];
+      @let wr = wd.hold[wd.hold.length - 1];
+      <p class="text-watch">No fee edge over {{ mins(wd.holdMin) }}: every width compared loses on average, from {{ wl.expectedPct | number: '1.0-0' }}% at {{ wl.bins }} bins to {{ wr.expectedPct | number: '1.0-0' }}% at {{ wr.bins }} bins. Your {{ mh.bins }}-bin plan: {{ mh.expectedPct | number: '1.1-1' }}% ({{ sol(mh.expectedSol) }}).
+        <span class="text-muted-foreground">Wider loses less only because less of your SOL turns into the token near today's price, not because it earns.</span>
+        @if (cr.ranges?.hold; as rh) { @if (rh.dropPct >= 60) { <span class="text-muted-foreground"> Keeping price in range 4 times in 5 would take {{ rh.bins }} bins (−{{ rh.dropPct | number: '1.0-0' }}%): the price moves too much for a range to earn its keep.</span> } }
+      </p>
+    }
+    <div hlmTableContainer>
+      <table hlmTable class="text-xs">
+        <thead hlmTHead><tr hlmTr><th hlmTh></th><th hlmTh class="text-right">Best width</th><th hlmTh class="text-right">Expected</th><th hlmTh class="text-right">Your {{ mh.bins }} bins</th><th hlmTh class="text-right">In range</th></tr></thead>
+        <tbody hlmTBody>
+          <tr hlmTr>
+            <td hlmTd>Hold · {{ mins(wd.holdMin) }}</td>
+            @if (bh.expectedSol > 0) {
+              <td hlmTd class="text-right font-mono">{{ bh.bins }} (−{{ bh.dropPct | number: '1.0-0' }}%)</td>
+              <td hlmTd class="text-right font-mono text-hold">+{{ bh.expectedPct | number: '1.1-1' }}%</td>
+            } @else {
+              <td hlmTd class="text-right text-muted-foreground" colspan="2">none earns</td>
+            }
+            <td hlmTd class="text-right font-mono" [class.text-hold]="mh.expectedSol > 0" [class.text-close]="mh.expectedSol < 0">{{ mh.expectedPct >= 0 ? '+' : '' }}{{ mh.expectedPct | number: '1.1-1' }}%</td>
+            <td hlmTd class="text-right font-mono" title="Your plan: expected minutes with price inside the range">{{ mins(mh.minutesInRange) }} of {{ mins(wd.holdMin) }}</td>
+          </tr>
+          @if (bq && mq) {
+            <tr hlmTr>
+              <td hlmTd>Quick · 20m</td>
+              @if (bq.expectedSol > 0) {
+                <td hlmTd class="text-right font-mono">{{ bq.bins }} (−{{ bq.dropPct | number: '1.0-0' }}%)</td>
+                <td hlmTd class="text-right font-mono text-hold">+{{ bq.expectedPct | number: '1.1-1' }}%</td>
+              } @else {
+                <td hlmTd class="text-right text-muted-foreground" colspan="2">none earns</td>
+              }
+              <td hlmTd class="text-right font-mono" [class.text-hold]="mq.expectedSol > 0" [class.text-close]="mq.expectedSol < 0">{{ mq.expectedPct >= 0 ? '+' : '' }}{{ mq.expectedPct | number: '1.1-1' }}%</td>
+              <td hlmTd class="text-right font-mono">{{ mins(mq.minutesInRange) }} of 20m</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+  <p><span class="text-muted-foreground">For HawkFi:</span> {{ sol(sd.depositSol) }} over {{ sd.bins }} bins below price, {{ checkShape() }} · SL {{ sd.slPct | number: '1.0-0' }}% (≈ {{ sol((sd.depositSol * sd.slPct) / 100) }})@if (sd.stopPct) {&nbsp;<span class="text-muted-foreground" [title]="sd.slBasis">your stop, price −{{ (1 - sd.slPriceRatio) * 100 | number: '1.0-0' }}%</span> } over {{ mins(sd.horizonMin) }}@if (openTp(); as ot) { · <span [title]="'Walk-away TP from the open, from your ' + ot.runs + ' HawkFi runs.' + (cr.peak ? ' Next ' + cr.peak.windowMin + ' min forecast: +' + cr.peak.tpGainPct.toFixed(1) + '%.' : '')">TP +{{ ot.tp }}% ({{ ot.pReach * 100 | number: '1.0-0' }}% of your runs reach it)</span> } @else if (cr.peak; as pt) { · TP +{{ pt.tpGainPct | number: '1.1-1' }}% within ~{{ pt.windowMin }} min (≈ +{{ sol(pt.tpGainSol) }})}.</p>
+  @if (sd.stopPct && sd.noiseSwingPct > (1 - sd.slPriceRatio) * 100) {
+    <p class="text-xs text-watch" title="Two standard deviations of an hour's price noise (median hour of the last few)">Normal swings here are about {{ sd.noiseSwingPct | number: '1.0-0' }}% in an hour: a −{{ sd.stopPct }}% stop may hit on noise.</p>
+  }
+  <details>
+    <summary class="cursor-pointer select-none text-xs text-muted-foreground">How this is worked out</summary>
+    <div class="mt-1 flex flex-col gap-1.5 text-xs text-muted-foreground">
+      <p>Each width is simulated on the same price paths (from the last hour's price noise), with today's volume, your share of each bin and the pool's fee (never below its base fee). Expected = fees minus SOL swapped into the token below cost, over the horizon; the SL closes paths that reach it.</p>
+      <p>Your plan over {{ mins(sd.horizonMin) }}: range covers a {{ sd.rangeDropPct | number: '1.1-1' }}% drop · your share of those bins {{ sd.avgSharePct | number: '1.1-1' }}% · fees +{{ sol(sd.feesSol) }}, below-cost swaps {{ sol(-sd.ilSol) }} · {{ sd.pProfit * 100 | number: '1.0-0' }}% of paths end in profit, {{ sd.pBelowRange * 100 | number: '1.0-0' }}% below the whole range · in range you earn about {{ sol(sd.feesPerMinInRangeSol * 60) }}/h.</p>
+      @if (cr.ranges; as rs) { @if (rs.hold; as rh) { <p>To keep price in range 4 times in 5: {{ rh.bins }} bins (−{{ rh.dropPct | number: '1.0-0' }}%) for {{ mins(rs.holdMin) }}@if (rs.quick; as rq) {, {{ rq.bins }} bins for 20 min}. That's how wide, not how profitable: wider spreads your SOL thinner (less fee per trade); narrower earns more while price stays in and leaves sooner (with HawkFi each exit is a rebalance, about 0.1%).</p> } }
+      <p>SL at {{ sd.slBasis }}.@if (cr.peak; as pt) { TP = the {{ pt.percentile }}th percentile of each path's best result in {{ pt.windowMin }} minutes ({{ pt.pReach * 100 | number: '1.0-0' }}% reach it). } Estimate only.</p>
+    </div>
+  </details>
+</div>

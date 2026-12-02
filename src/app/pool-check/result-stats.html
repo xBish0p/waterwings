@@ -1,0 +1,37 @@
+@let cr = result();
+<div class="mx-5 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3 border-y py-3">
+  <div class="flex flex-col">
+    <span class="text-xs text-muted-foreground">TP {{ settings.thresholds().tpWindowMin }} min</span>
+    @if (cr.peak; as pt) {
+      <span class="font-mono text-lg">+{{ pt.tpGainPct | number: '1.1-1' }}%</span>
+      <span class="text-xs text-muted-foreground">+{{ sol(pt.tpGainSol) }}@if (cr.mcap !== undefined && pt.tpGainSol > 0) { · MC {{ usdShort(cr.mcap * pt.tpPriceRatio) }} }</span>
+    } @else { <span class="text-muted-foreground">n/a</span> }
+  </div>
+  <div class="flex flex-col">
+    <span class="text-xs text-muted-foreground">SL (pool price)</span>
+    @if (cr.sided; as sd) {
+      <span class="font-mono text-lg" [title]="sd.slBasis">{{ (sd.slPriceRatio - 1) * 100 | number: '1.0-0' }}%</span>
+      <span class="text-xs text-muted-foreground">@if (cr.mcap !== undefined) { MC {{ usdShort(cr.mcap * sd.slPriceRatio) }} · }position {{ sd.slPct | number: '1.0-0' }}% there</span>
+    } @else { <span class="text-muted-foreground">n/a</span> }
+  </div>
+  <div class="flex flex-col">
+    <span class="text-xs text-muted-foreground">Expected hold</span>
+    @if (cr.sided; as sd) {
+      <!-- Holds are capped at the look-ahead: show "2h+" rather than "2.0h–2.0h" when they hit it. -->
+      @if (sd.holdP25 >= sd.horizonMin) {
+        <span class="font-mono text-lg">{{ mins(sd.horizonMin) }}+</span>
+        <span class="text-xs text-muted-foreground">in range for the whole look-ahead</span>
+      } @else {
+        <span class="font-mono text-lg">{{ mins(sd.holdP25) }}–{{ mins(sd.holdP75) }}{{ sd.holdP75 >= sd.horizonMin ? '+' : '' }}</span>
+        <span class="text-xs text-muted-foreground">until volume fades or price leaves</span>
+      }
+    } @else { <span class="text-muted-foreground">n/a</span> }
+  </div>
+  <div class="flex flex-col">
+    <span class="text-xs text-muted-foreground">Best shape</span>
+    @if (cr.shapes; as sr) {
+      <span class="text-lg">{{ sr.advice.best }}</span>
+      <span class="text-xs text-muted-foreground">yours: {{ checkShape() }}</span>
+    } @else { <span class="text-muted-foreground">n/a</span> }
+  </div>
+</div>

@@ -1,0 +1,19 @@
+@let sr = report();
+<summary class="cursor-pointer select-none font-medium">Compare shapes · {{ sr.advice.text }}</summary>
+<div hlmTableContainer class="mt-2">
+  <table hlmTable>
+    <thead hlmTHead><tr hlmTr><th hlmTh>Shape</th>@for (sc of scenarios; track sc) { <th hlmTh class="text-right">{{ scenarioLabel[sc] }}</th> }<th hlmTh class="text-right">At SL</th></tr></thead>
+    <tbody hlmTBody>
+      @for (r of sr.results; track r.shape) {
+        <tr hlmTr [class.font-semibold]="r.shape === sr.advice.best">
+          <td hlmTd>{{ r.shape }}@if (r.shape === sr.current) { <span class="text-muted-foreground"> (yours)</span> }</td>
+          @for (sc of scenarios; track sc) {
+            <td hlmTd class="text-right font-mono" [title]="'fees ' + (r.byScenario[sc].feesPct | number: '1.1-1') + '%, ' + (r.byScenario[sc].pProfit * 100 | number: '1.0-0') + '% chance of profit'">{{ r.byScenario[sc].netPct >= 0 ? '+' : '' }}{{ r.byScenario[sc].netPct | number: '1.1-1' }}%</td>
+          }
+          <td hlmTd class="text-right font-mono">@if (r.atSlPct !== undefined) { {{ r.atSlPct | number: '1.0-0' }}% } @else { – }</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+<p class="mt-2 text-xs text-muted-foreground">Net result (fees plus value change) over 4h, every shape on the same simulated price paths; hover for fees and chance of profit.</p>

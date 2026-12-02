@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal, untracked } from '@angular/core';
 import { assess, momentum } from './advisor';
 import { Assessment, TokenRisk, VolumePace } from './models';
 import { CandlesService, meteoraOhlcv } from './candles.service';
@@ -149,10 +149,22 @@ export class PoolCheckService {
   }
 
   // ---- Pool check
-  checkInput = '';
-  checkDepositSol = 1;
-  checkBins = 60;
-  checkShape: Shape = 'Spot';
+  // The form's fields, as signals: the Pool check tab's OnPush form binds them, so it redraws when App
+  // fills the form in (a check opened or re-run from the Pools column). The plain properties below read
+  // them untracked, as the plain fields they were, so a check run from an effect doesn't come to depend
+  // on what's typed in the form.
+  readonly formInput = signal('');
+  readonly formDepositSol = signal(1);
+  readonly formBins = signal(60);
+  readonly formShape = signal<Shape>('Spot');
+  get checkInput(): string { return untracked(this.formInput); }
+  set checkInput(v: string) { this.formInput.set(v); }
+  get checkDepositSol(): number { return untracked(this.formDepositSol); }
+  set checkDepositSol(v: number) { this.formDepositSol.set(v); }
+  get checkBins(): number { return untracked(this.formBins); }
+  set checkBins(v: number) { this.formBins.set(v); }
+  get checkShape(): Shape { return untracked(this.formShape); }
+  set checkShape(v: Shape) { this.formShape.set(v); }
   readonly checkBusy = signal(false);
   /** The shown check's verdict is up; holders, Solana Tracker and GMGN are still being filled in. */
   readonly checkFilling = signal(false);

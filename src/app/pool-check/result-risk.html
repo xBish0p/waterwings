@@ -1,0 +1,35 @@
+@let cr = result();
+<summary class="cursor-pointer select-none font-medium">Token risk and pool</summary>
+<div class="mt-2 flex flex-col gap-2">
+@if (cr.a.pool; as pl) { <p><span class="text-muted-foreground">Pool</span> TVL {{ usd(pl.tvl) }} · 24h volume {{ usd(pl.volume['24h']) }} · LP fee {{ pl.lpFeePct | number: '1.2-2' }}%</p> }
+@for (r of cr.a.risks; track r.mint) {
+  <p>
+    <span class="font-medium">{{ r.symbol || short(r.mint) }}</span>
+    @if (r.rugScore !== undefined) { RugCheck {{ r.rugScore }}/100. }
+    @if (r.topHoldersPct !== undefined) { Top holders {{ r.topHoldersPct | number: '1.0-1' }}%. }
+    @if (r.insiderClusters !== undefined) { Insider clusters {{ r.insiderClusters }}. }
+    @if (r.bundlersPct !== undefined) { Bundlers {{ r.bundlersPct | number: '1.0-1' }}%. }
+    @if (r.snipersPct !== undefined) { Snipers {{ r.snipersPct | number: '1.0-1' }}%. }
+    @if (r.insidersPct !== undefined) { Insiders {{ r.insidersPct | number: '1.0-1' }}%. }
+    @if (r.devPct !== undefined) { Dev {{ r.devPct | number: '1.0-1' }}%. }
+    @if (r.stStatus; as ss) {
+      @if (ss.state === 'ok' && ss.at) { <span class="text-muted-foreground">Solana Tracker {{ stAsOf(ss.at, clock()) }}.</span> }
+      @else if (ss.state === 'none') { <span class="text-muted-foreground">Solana Tracker not asked (both calls Skip).</span> }
+      @else if (ss.state === 'paused' || ss.state === 'missing') { <span class="text-watch">Solana Tracker {{ ss.message }}.</span> }
+    }
+    @if (r.organicScore !== undefined) { Organic score {{ r.organicScore | number: '1.0-0' }}. }
+    @if (r.priceChange24h !== undefined) { 24h {{ r.priceChange24h | number: '1.0-0' }}%. }
+    @if (r.jupTrendRank !== undefined) { Jupiter trending #{{ r.jupTrendRank }} (1h). }
+    @if (r.gmgn; as g) {
+      GMGN:
+      @if (g.smartWallets !== undefined) { smart money {{ g.smartWallets }}, }
+      @if (g.kolWallets !== undefined) { KOLs {{ g.kolWallets }}, }
+      @if (g.freshWalletPct !== undefined) { fresh wallets {{ g.freshWalletPct | number: '1.0-0' }}%, }
+      @if (g.ratTraderPct !== undefined) { rat traders {{ g.ratTraderPct | number: '1.0-0' }}% of volume, }
+      @if (g.rugRatio !== undefined) { rug ratio {{ g.rugRatio | number: '1.2-2' }}. }
+    }
+    <span class="text-muted-foreground">Sources: {{ r.sources.join(', ') || 'none' }}.</span>
+  </p>
+}
+<p class="text-xs text-muted-foreground">Logged to the journal; its outcomes from 5 minutes to 32 hours show under Track record.</p>
+</div>

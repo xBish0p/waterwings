@@ -1,0 +1,28 @@
+@let cr = result();
+@if (cr.smart; as sm) {
+  <!-- Smart LP: the proven wallets in this pool at the alert. Shown and logged only, not part of the calls. -->
+  <details class="px-5 text-sm" open>
+    <summary class="cursor-pointer select-none text-muted-foreground" title="From the Smart LP alert. Shown and logged only: not part of the calls until its track record says it helps.">🧠 {{ smartLine(sm) }}</summary>
+    <div hlmTableContainer class="mt-2">
+      <table hlmTable>
+        <thead hlmTHead><tr hlmTr><th hlmTh>Wallet</th><th hlmTh class="text-right">Win rate</th><th hlmTh class="text-right">30D / 7D</th><th hlmTh class="text-right">Usually holds</th><th hlmTh class="text-right">In here</th><th hlmTh>Their ranges</th></tr></thead>
+        <tbody hlmTBody>
+          @for (w of sm.wallets; track $index) {
+            <tr hlmTr>
+              <td hlmTd>#{{ $index + 1 }}@if (w.closingOnly) { <span class="text-xs text-watch"> closing</span> }</td>
+              <td hlmTd class="text-right font-mono">{{ w.winRatePct ?? '?' }}%</td>
+              <td hlmTd class="text-right font-mono">{{ usdText(w.pnl30dUsd) }} / {{ usdText(w.pnl7dUsd) }}</td>
+              <td hlmTd class="text-right font-mono">{{ holdText(w.holdMin) }}</td>
+              <td hlmTd class="text-right font-mono">@if (w.deployedUsd) { {{ usdText(w.deployedUsd) }}@if (w.pnlPct !== undefined) { <span class="text-muted-foreground"> {{ w.pnlPct >= 0 ? '+' : '' }}{{ w.pnlPct }}%</span> } } @else { – }</td>
+              <td hlmTd class="text-xs text-muted-foreground">
+                @for (rg of w.ranges; track $index) {
+                  <span class="mr-2 whitespace-nowrap">{{ rg.shape ?? 'LP' }} {{ rg.widthPct ?? '?' }}% / {{ rg.bins ?? '?' }} bins · <span [class.text-hold]="rg.inRange" [class.text-watch]="rg.inRange === false">{{ rg.inRange ? 'in range' : rg.inRange === false ? 'out ' + (rg.side === 'above' ? '↑' : rg.side === 'below' ? '↓' : '') : '?' }}</span></span>
+                } @empty { – }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </details>
+}

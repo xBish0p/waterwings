@@ -1,0 +1,55 @@
+@let cr = result();
+@if (savedAt(); as at) { <p class="px-5 text-xs font-medium text-watch">As saved {{ when(at) }} ({{ age(at) }} ago). Not live.</p> }
+<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-5">
+  <h2 class="text-xl font-semibold">{{ cr.name }}</h2>
+  @if (cr.mcap !== undefined) { <span class="font-mono text-sm text-muted-foreground">MC {{ usdShort(cr.mcap) }}</span> }
+  <span class="text-sm text-muted-foreground">{{ poolLabel(cr.a.holding.binStep, cr.a.pool?.baseFeePct, cr.a.pool?.dynamicFeePct) }}@if (cr.a.outlook?.windows; as w) { · {{ w.tier === 'established' ? 'established token' : 'early token' }} }</span>
+  @if (cr.source === 'ting') { <span hlmBadge variant="outline" title="Checked automatically from a Ting alert">Ting alert</span> }
+  @if (cr.source === 'smartlp') { <span hlmBadge variant="outline" title="Checked automatically from a Smart LP alert (proven LP wallets in this pool)">🧠 Smart LP alert</span> }
+  @if (cr.filling?.gmgn) { <span hlmBadge variant="outline" class="gap-1"><hlm-spinner aria-label="Asking GMGN" class="text-[length:--spacing(3)]" />GMGN</span> }
+  @else if (cr.gmgn; as g) {
+    @if (g.state === 'missing') { <span hlmBadge variant="watch" [title]="'Made without GMGN data: ' + (g.message ?? '') + ' It will be checked again once GMGN answers.'">GMGN missing · retrying</span> }
+    @else if (g.state === 'skipped') { <span class="text-xs text-muted-foreground" title="Both calls were already Skip, so GMGN wasn't asked (saves its rate limit)">GMGN not needed</span> }
+    @else if (g.state === 'ok' && cr.gmgnRetry) { <span hlmBadge variant="outline" title="Checked again now that GMGN answered">with GMGN (late)</span> }
+    @else if (g.state === 'ok' && g.message) { <span class="text-xs text-watch" [title]="g.message">GMGN partial</span> }
+  }
+  @if (cr.sanity; as sn) {
+    <!-- Pool sanity, always shown: fee, TVL, the SOL side and the price vs the market (arb risk). -->
+    <span class="flex w-full flex-wrap items-center gap-2 text-sm">
+      <span class="font-mono" title="Base fee / TVL">Fee {{ cr.a.pool?.baseFeePct | number: '1.0-2' }}% · TVL {{ usdShort(sn.tvlUsd ?? 0) }}</span>
+      @if (sn.solSide !== undefined) {
+        <span hlmBadge [variant]="sn.solSide < 0.5 ? 'close' : 'outline'" [title]="sn.solSide < 0.5 ? 'Almost no SOL in the pool: adding liquidity here gets arbed' : 'SOL held by the pool'">{{ sn.solSide | number: '1.0-2' }} SOL side</span>
+      }
+      @if (sn.gapPct !== undefined) {
+        <span hlmBadge [variant]="sn.level === 'bad' && (sn.gapPct > 15 || sn.gapPct < -15) ? 'close' : (sn.gapPct > 5 || sn.gapPct < -5) ? 'watch' : 'outline'" [title]="'Pool price vs the market (' + sn.marketSource + '): within 5% is fine; a bigger gap gets arbed. ' + sn.notes.join(' · ')">Price {{ sn.gapPct >= 0 ? '+' : '' }}{{ sn.gapPct | number: '1.0-1' }}% vs market</span>
+      } @else {
+        <span class="text-xs text-muted-foreground" title="No market price to compare with">price vs market: n/a</span>
+      }
+      @if (sn.notes.length) { <span class="min-w-0 flex-1 truncate text-xs text-close" [title]="sn.notes.join(' · ')">{{ sn.notes[0] }}</span> }
+    </span>
+  }
+  @if (!savedAt()) { <app-known-lps-line [pool]="cr.a.holding.poolAddress" /> }
+  @if (!savedAt()) {
+    <!-- One fixed line: what's still being filled in, then whether it changed the call. -->
+    <span class="flex h-5 w-full items-center gap-1.5 text-xs" [class.text-muted-foreground]="!cr.updatedFrom" [class.text-watch]="!!cr.updatedFrom">
+      @if (cr.filling) {
+        <hlm-spinner aria-label="Filling in" />Filling in {{ fillingText(cr.filling) }}…@if (cr.updatedFrom) { · updated, was {{ cr.updatedFrom }} }
+      } @else if (cr.updatedFrom) {
+        Updated with holder data: was {{ cr.updatedFrom }}
+      } @else {
+        All data in
+      }
+    </span>
+  }
+  @if (cr.ting; as ts) {
+    <span class="flex w-full flex-wrap items-center gap-2 text-sm text-muted-foreground" title="Ting's figures when the alert came in. Log only: not part of the score.">
+      <span class="font-mono">{{ tingLine(ts.fields, cr.solUsd) }}</span>
+      @if (ts.fee && feeTagText(ts.fee); as tag) { <span hlmBadge [variant]="ts.fee.tag === 'low' ? 'watch' : 'hold'" [title]="tag.detail">{{ tag.label }}</span> }
+    </span>
+  }
+  <span class="flex-1"></span>
+  @if (tokenMint(cr.a.holding); as m) { <a hlmBtn variant="ghost" size="icon-sm" [href]="gmgnUrl(m)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a> }
+  @let hl = link();
+  @if (hl.site === 'HawkFi') { <a hlmBtn variant="ghost" size="icon-sm" [href]="hl.url" target="_blank" rel="noopener noreferrer" title="Open on HawkFi" aria-label="Open pool on HawkFi"><img [src]="hl.icon" alt="" width="16" height="16" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">HF</span></a> }
+  <a hlmBtn variant="ghost" size="icon-sm" [href]="meteoraUrl(cr.a.holding.poolAddress)" target="_blank" rel="noopener noreferrer" title="Open on Meteora" aria-label="Open pool on Meteora"><img src="icons/meteora.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a>
+</div>

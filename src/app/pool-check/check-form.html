@@ -1,0 +1,45 @@
+<section hlmCard class="scroll-mt-20 gap-3 py-4" id="check-panel" [class.ring-2]="revealed() === 'check-panel'" [class.ring-hold]="revealed() === 'check-panel'">
+  <div class="flex flex-wrap items-end gap-3 px-4">
+    <div class="flex min-w-[240px] flex-[3_1_260px] flex-col gap-1.5">
+      <label hlmLabel for="check-input">Pool or token address</label>
+      <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="check-input" type="text" class="font-mono" [(ngModel)]="checkInput" placeholder="Paste a Meteora DLMM pool or a token address" (keydown.enter)="poolCheck()" />
+    </div>
+    <div class="flex w-24 flex-col gap-1.5">
+      <label hlmLabel for="check-deposit">Size (SOL)</label>
+      <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="check-deposit" type="number" min="0.01" step="0.1" [(ngModel)]="checkDepositSol" />
+    </div>
+    <div class="flex w-24 flex-col gap-1.5">
+      <label hlmLabel for="check-bins">Bins</label>
+      <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="check-bins" type="number" min="1" max="300" step="1" list="bin-choices" [(ngModel)]="checkBins" />
+      <datalist id="bin-choices"><option value="30"></option><option value="60"></option></datalist>
+    </div>
+    <div class="flex w-32 flex-col gap-1.5">
+      <label hlmLabel for="check-shape">Shape</label>
+      <select hlmInput id="check-shape" [(ngModel)]="checkShape">
+        @for (s of shapes; track s) { <option [value]="s">{{ s }}</option> }
+      </select>
+    </div>
+    <button hlmBtn type="button" (click)="poolCheck()" [disabled]="checkBusy() || !checkInput().trim()">{{ checkBusy() ? 'Checking…' : 'Check pool' }}</button>
+  </div>
+  @if (checkBusy()) {
+    <p class="flex items-center gap-1.5 px-4 text-xs text-muted-foreground"><hlm-spinner aria-label="Checking" />Checking {{ checkingName() || 'your address' }}. Yours goes ahead of background alert checks.</p>
+  } @else {
+    <p class="px-4 text-xs text-muted-foreground">SOL-sided below the price. Each check is logged and scored later under Track record.</p>
+  }
+  @if (checkMessage()) { <p class="px-4 text-sm text-close">{{ checkMessage() }}</p> }
+  @if (checkChoices().length) {
+    <div class="flex flex-col gap-1 px-4">
+      <p class="text-sm text-muted-foreground">This token has several pools, ranked by fee yield (24h volume × the fee now ÷ TVL: what each SOL of liquidity earned in a day). The best by the numbers is checked below; click another to check it instead.</p>
+      @for (r of rankedChoices(); track r.pool.address) {
+        @let c = r.pool;
+        <button hlmBtn variant="outline" class="h-auto flex-wrap justify-start gap-x-2 gap-y-0.5 py-2 text-left" [class.border-primary]="pickedPool() === c.address" [class.opacity-60]="r.status !== 'ok'" type="button" (click)="pickPool(c)" [attr.aria-pressed]="pickedPool() === c.address">
+          <span>{{ c.name }} · {{ poolLabel(c.binStep, c.baseFeePct, c.dynamicFeePct) }} · TVL {{ usd(c.tvl) }} · 24h volume {{ usd(c.volume24h) }}</span>
+          @if (r.yieldPctDay !== undefined && r.status === 'ok') { <span class="font-mono" [class.text-hold]="r.badge === 'best'">{{ r.yieldPctDay | number: '1.0-1' }}% a day</span> }
+          @if (r.badge === 'best') { <span hlmBadge variant="hold">Best by the numbers</span> } @else if (r.badge === 'deeper') { <span hlmBadge variant="outline">Deeper</span> } @else if (r.status === 'thin') { <span hlmBadge variant="watch">Thin</span> } @else if (r.status === 'dead') { <span hlmBadge variant="outline">No liquidity</span> }
+          @if (r.note) { <span class="w-full text-xs font-normal text-muted-foreground">{{ r.note }}</span> }
+        </button>
+      }
+    </div>
+  }
+</section>
+
