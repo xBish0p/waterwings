@@ -7,7 +7,7 @@
     {{ initials() }}
     @if (lg) { <img class="absolute inset-0 size-full object-cover" [src]="lg" alt="" width="40" height="40" referrerpolicy="no-referrer" (error)="logoFailed($event)" /> }
   </span>
-  <div class="flex min-w-0 flex-col">
+  <div class="flex min-w-0 flex-1 flex-col">
     <span class="flex flex-wrap items-baseline gap-x-2">
       <h2 class="text-xl font-semibold">{{ cr.name }}</h2>
       @if (cr.source === 'ting') { <span hlmBadge variant="outline" title="Checked automatically from a Ting alert">Ting alert</span> }
@@ -28,7 +28,6 @@
     @else if (g.state === 'ok' && cr.gmgnRetry) { <span hlmBadge variant="outline" title="Checked again now that GMGN answered">with GMGN (late)</span> }
     @else if (g.state === 'ok' && g.message) { <span class="text-xs text-watch" [title]="g.message">GMGN partial</span> }
   }
-  <span class="flex-1"></span>
   @if (tokenMint(cr.a.holding); as m) { <a hlmBtn variant="ghost" size="icon-sm" [href]="gmgnUrl(m)" target="_blank" rel="noopener" title="GMGN" aria-label="Open token on GMGN"><img src="icons/gmgn.png" alt="" width="16" height="16" (error)="iconFailed($event)" /></a> }
   @let hl = link();
   @if (hl.site === 'HawkFi') { <a hlmBtn variant="ghost" size="icon-sm" [href]="hl.url" target="_blank" rel="noopener noreferrer" title="Open on HawkFi" aria-label="Open pool on HawkFi"><img [src]="hl.icon" alt="" width="16" height="16" (error)="iconFailed($event)" /><span hidden class="text-[10px] font-semibold">HF</span></a> }

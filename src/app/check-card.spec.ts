@@ -69,7 +69,7 @@ describe('check card', () => {
     expect(c.flip).toBeUndefined();
     expect(c.confidence.level).toBe('High');
     expect(c.long?.word).toBe('Wait');
-    expect(c.long?.caveat).toContain('Likely too high');
+    expect(c.long?.caveat).toBe('Stay past 30 minutes only while volume holds.');
   });
 
   it("a clear Don't open: against, a flip to Wait, and the simulation caveat names the downtrend", () => {

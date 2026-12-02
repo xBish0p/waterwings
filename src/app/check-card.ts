@@ -329,12 +329,13 @@ export function summary(call: EntryCall, rows: CheckRow[], seriousRisk: boolean)
 }
 
 /** The longer-hold strip: the 1-4h call and the simulation, with a caveat when they disagree. */
-export function longHold(a: Assessment, hold: HorizonCall | undefined, holdMinPProfit: number): CheckCard['long'] {
+export function longHold(a: Assessment, hold: HorizonCall | undefined, holdMinPProfit: number, call?: EntryCall): CheckCard['long'] {
   if (!hold) return undefined;
   const p = hold.pProfit;
   const text = p !== undefined ? `${Math.round(p * 100)}% chance of profit over ${hold.holdMin && hold.holdMin < 240 ? `~${Math.round(hold.holdMin)} min` : '4h'} (simulation)${hold.gainPct !== undefined ? `, avg ${signed(hold.gainPct)}` : ''}.` : 'No simulation for this pool.';
   let caveat: string | undefined;
-  if (p !== undefined && p >= holdMinPProfit && hold.call !== 'Go') {
+  if (call === 'Go' && hold.call !== 'Go') caveat = 'Stay past 30 minutes only while volume holds.';
+  else if (p !== undefined && p >= holdMinPProfit && hold.call !== 'Go') {
     caveat = a.outlook?.downtrend ? "Likely too high: the simulation can't see the downtrend." : "Likely too high: the simulation can't see the warning signs above.";
   }
   return { call: hold.call, word: CALL_LABEL[hold.call], text, caveat };
@@ -358,6 +359,6 @@ export function checkCard(i: CardInputs): CheckCard {
     bar: balance(rows),
     confidence: confidence(call, rows, i.past),
     flip: call === 'Go' || serious || !flips.length ? undefined : { to: call === 'Skip' ? 'Wait' : 'Open', items: flips },
-    long: longHold(i.a, i.hold, i.holdMinPProfit),
+    long: longHold(i.a, i.hold, i.holdMinPProfit, call),
   };
 }
