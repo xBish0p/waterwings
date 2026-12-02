@@ -52,7 +52,7 @@ describe('ChangesService', () => {
     TestBed.tick();
     expect(svc.unread().length).toBe(0);
     expect(JSON.parse(localStorage.getItem('lp-close-advisor-changes-seen')!)).toEqual(['review/a@1']);
-    // A new commit on it: unread and notified again (here while the tab is open and visible: no notification).
+    // A new commit on it, with another tab open: unread and notified again.
     body = [change('review/a', 9, 'Sidebar filter')];
     TestBed.inject(UiPrefsStore).setTab('positions');
     await svc.refresh();
@@ -60,8 +60,21 @@ describe('ChangesService', () => {
     expect(shown.length).toBe(2);
   });
 
+  it("waits for a branch's note before notifying, and survives a browser that cannot show one", async () => {
+    const svc = make(true);
+    body = [change('review/x', 1)];
+    await svc.refresh();
+    expect(shown).toEqual([]);
+    expect(svc.unread().length).toBe(1);
+    (svc as unknown as { notification: jasmine.Spy }).notification.and.throwError('Illegal constructor');
+    body = [change('review/x', 1, 'Noted now')];
+    await svc.refresh();
+    expect(svc.available()).toBeTrue();
+    expect(JSON.parse(localStorage.getItem('lp-close-advisor-changes-notified')!)).toEqual(['review/x@1']);
+  });
+
   it('no notification without permission, and none again after a reload', async () => {
-    body = [change('review/a', 1), change('review/b', 2)];
+    body = [change('review/a', 1, 'A'), change('review/b', 2, 'B')];
     const svc = make(false);
     await svc.refresh();
     expect(shown).toEqual([]);

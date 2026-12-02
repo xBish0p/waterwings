@@ -13,13 +13,6 @@ describe('ShellNav', () => {
     return { nav: TestBed.inject(ShellNav), ui, wallets, feed };
   }
 
-  it('opens the Changes tab', () => {
-    const { nav, ui, wallets } = make();
-    nav.openChanges();
-    expect(ui.setTab).toHaveBeenCalledWith('changes');
-    expect(wallets.openAdd).not.toHaveBeenCalled();
-  });
-
   it('opens Settings at the wallets, with the add form only when asked', () => {
     const { nav, ui, wallets } = make();
     nav.manageWallets();

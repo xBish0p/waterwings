@@ -79,7 +79,7 @@ describe('AppHeader', () => {
     const tab = [...el.querySelectorAll('[role=tab]')].find((t) => t.textContent?.includes('Changes')) as HTMLElement;
     expect(tab.textContent?.replace(/\s+/g, '')).toBe('Changes2');
     expect(tab.title).toBe('2 changes from Claude waiting, 1 new');
-    expect(tab.querySelector('span')!.className).toContain('bg-watch');
+    expect(tab.querySelector('span')!.className).toContain('text-watch');
     expect(el.querySelector('[role=img]')?.getAttribute('aria-label')).toBe('GeckoTerminal paused');
     expect(button('Check now').textContent).toContain('· 14:30');
     f.destroy();
@@ -88,7 +88,7 @@ describe('AppHeader', () => {
   it('a seen count is grey', () => {
     const { f, el } = make({ changes: 1 });
     const tab = [...el.querySelectorAll('[role=tab]')].find((t) => t.textContent?.includes('Changes')) as HTMLElement;
-    expect(tab.querySelector('span')!.className).toContain('bg-muted');
+    expect(tab.querySelector('span')!.className).toContain('bg-secondary');
     f.destroy();
   });
 

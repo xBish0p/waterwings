@@ -80,9 +80,11 @@ export class ChangesService {
   readonly unread = computed(() => unreadOf(this.list(), this.seen()));
   /** Versions already notified, so a reload doesn't notify again. */
   private notified = readKeys(NOTIFIED_KEY);
-  /** Opening the Changes tab (or a change arriving while it's open) marks everything seen. */
+  /** Whether the page is in front (a change arriving on an open but hidden Changes tab stays unread). */
+  private readonly visible = signal(document.visibilityState === 'visible');
+  /** Opening the Changes tab (or a change arriving while it's open and in front) marks everything seen. */
   private readonly markSeen = effect(() => {
-    if (this.uiPrefs.tab() !== 'changes' || !this.unread().length) return;
+    if (this.uiPrefs.tab() !== 'changes' || !this.visible() || !this.unread().length) return;
     untracked(() => {
       const keys = this.list().map(changeKey);
       this.seen.set(new Set(keys));
@@ -95,6 +97,7 @@ export class ChangesService {
   readonly message = signal<{ tone: 'ok' | 'error'; text: string } | undefined>(undefined);
 
   constructor() {
+    document.addEventListener('visibilitychange', () => this.visible.set(document.visibilityState === 'visible'));
     void this.refresh();
     setInterval(() => void this.refresh(), POLL_MS);
   }
@@ -114,13 +117,19 @@ export class ChangesService {
 
   /** A desktop notification for each unread change not yet notified (not while you're looking at the tab). */
   private notifyNew(): void {
-    const fresh = this.unread().filter((c) => !this.notified.has(changeKey(c)));
+    // A branch whose note isn't written yet (title is the branch name) waits for the note before notifying.
+    const fresh = this.unread().filter((c) => !this.notified.has(changeKey(c)) && c.title !== c.branch);
     if (fresh.length) {
       const looking = this.uiPrefs.tab() === 'changes' && document.visibilityState === 'visible';
       if (!looking && 'Notification' in window && Notification.permission === 'granted') {
         const title = fresh.length === 1 ? `Change ready: ${fresh[0].title}` : `${fresh.length} changes ready to look over`;
         const body = fresh.length === 1 ? fresh[0].outcome || fresh[0].summary : fresh.map((c) => c.title).join('\n');
-        const n = this.notification(title, { body: body.slice(0, 240), tag: 'lp-changes' });
+        let n: Notification | undefined;
+        try {
+          n = this.notification(title, { body: body.slice(0, 240), tag: 'lp-changes' });
+        } catch {
+          // Some browsers (e.g. Android Chrome) can't construct one: the tab's count still shows it.
+        }
         if (n)
           n.onclick = () => {
             window.focus();

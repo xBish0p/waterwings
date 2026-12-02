@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, outpu
 import { DecimalPipe } from '@angular/common';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmBadge } from '@spartan-ng/helm/badge';
 import { SettingsService } from '../settings.service';
 import { RhythmService } from '../rhythm.service';
 import { ChangesService } from '../changes/changes.service';
@@ -22,7 +23,7 @@ import { marketClock } from './market-clock';
   selector: 'app-header',
   templateUrl: './app-header.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, HlmTabsImports, HlmButton],
+  imports: [DecimalPipe, HlmTabsImports, HlmButton, HlmBadge],
   // The <header> stays a direct child of the tabs' column.
   host: { class: 'contents' },
 })

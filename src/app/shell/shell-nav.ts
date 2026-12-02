@@ -21,11 +21,6 @@ export class ShellNav {
     if (t === 'record') void this.feed.refreshReplays(true);
   }
 
-  /** The Changes tab (from a link or a change's notification). */
-  openChanges(): void {
-    this.uiPrefs.setTab('changes');
-  }
-
   /** Opens Settings at the Wallets section (optionally with the add form open). */
   manageWallets(add = false): void {
     this.uiPrefs.setTab('settings');
