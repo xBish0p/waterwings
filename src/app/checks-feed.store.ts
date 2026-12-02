@@ -173,6 +173,8 @@ export class ChecksFeedStore {
       n: g.all.length,
       openP: g.open?.r.latest,
       skip: g.all.every((x) => x.keep.skip),
+      // A pin on any of the token's pools keeps the token inside the age window.
+      anyPinned: g.all.some((x) => x.keep.pinned),
       // Which sources flagged this token (Ting, LP Army, Smart LP, you), and how many different ones lately.
       sources: sourceTally(this.timelineSources(g.row.r.latest), this.clock(), hours * 3_600_000),
     }))
@@ -182,7 +184,7 @@ export class ChecksFeedStore {
     // The age window, on the token's latest check or alert; pinned rows always stay.
     const age = this.feedAge();
     const now = this.clock();
-    const inAge = groups.filter((g) => withinAge(g.lastAt, now, age, g.pinned));
+    const inAge = groups.filter((g) => withinAge(g.lastAt, now, age, g.anyPinned));
     const older = groups.length - inAge.length;
     if (f !== 'all') return { rows: inAge, skipped: [] as typeof groups, older };
     return { rows: inAge.filter((g) => !g.skip), skipped: inAge.filter((g) => g.skip), older };
