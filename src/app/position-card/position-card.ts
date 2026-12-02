@@ -14,6 +14,7 @@ import { JournalService } from '../journal.service';
 import { RerangeService } from '../rerange.service';
 import { CardHost } from './card-host';
 import { AlertsStore } from '../alerts.store';
+import { IncomingAlertsService } from '../incoming-alerts.service';
 import { CardClock, cardSince } from './card-clock';
 import { CardActivity } from './card-activity';
 import { momentum, short, usd } from '../advisor';
@@ -96,7 +97,7 @@ export class PositionCard {
   protected readonly mcap = computed(() => this.assessment().risks.map((r) => r.mcapUsd).find((m) => m !== undefined));
 
   // The page's parts (alarms, alerts, privacy) and the card's actions.
-  protected readonly heldSmart = this.host.heldSmart;
+  protected readonly heldSmart = inject(IncomingAlertsService).heldSmart;
   protected readonly acknowledge = (id: string) => this.alertsStore.acknowledge(id);
   protected readonly snoozeAlarm = (id: string) => this.alertsStore.snoozeAlarm(id);
   protected readonly toggle = (id: string) => this.host.toggle(id);

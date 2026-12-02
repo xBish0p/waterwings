@@ -323,7 +323,7 @@ describe('Alerts about held positions', () => {
       binStep: 100, balancesUsd: 100, unclaimedFeesUsd: 0, totalDepositUsd: 100, pnlUsd: 0, pnlPct: 0, feePerTvl24h: 0, positions: ['P'], positionsOutOfRange: [], pnlReliable: true,
     };
     app.assessments.set([{ holding, risks: [], verdict: 'Hold', reasons: [] }]);
-    const run = spyOn(app, 'runCheck').and.returnValue(Promise.resolve({ call: 'Caution', reasons: [] }));
+    const run = spyOn(app.pc, 'runCheck').and.returnValue(Promise.resolve({ call: 'Caution', reasons: [] }));
     return { fixture, app, run };
   }
   const alert = (id: number, addresses: { address: string; kind: string }[]) => ({ id, t: Date.now(), text: '🔥 ABC (ABC)', urls: [], addresses: addresses.map((a) => ({ ...a, from: 'test' })) });

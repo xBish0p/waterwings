@@ -1,5 +1,4 @@
 import { TestBed } from '@angular/core/testing';
-import { signal } from '@angular/core';
 import { PositionCard } from './position-card';
 import { CardHost } from './card-host';
 import { PositionsStore } from '../positions.store';
@@ -24,7 +23,6 @@ const host: CardHost = {
   toggle: () => undefined,
   toggleWaiting: () => undefined,
   walletText: () => '••••',
-  heldSmart: signal(new Map()),
 };
 
 describe('PositionCard', () => {

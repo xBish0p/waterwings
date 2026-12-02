@@ -5,6 +5,7 @@ import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { TingService } from '../ting.service';
 import { ChecksFeedStore } from '../checks-feed.store';
+import { IncomingAlertsService } from '../incoming-alerts.service';
 import { PositionsStore } from '../positions.store';
 import { UiPrefsStore } from '../ui-prefs.store';
 import { PoolRow } from './pool-row';
@@ -28,6 +29,7 @@ export class PoolsSidebar {
   protected readonly host = inject(PoolsHost);
   protected readonly ting = inject(TingService);
   private readonly feed = inject(ChecksFeedStore);
+  private readonly incoming = inject(IncomingAlertsService);
   private readonly positions = inject(PositionsStore);
   private readonly uiPrefs = inject(UiPrefsStore);
 
@@ -60,14 +62,14 @@ export class PoolsSidebar {
   });
   protected readonly checksAtEnd = this.feed.checksAtEnd;
   protected readonly setRailFolded = (v: boolean) => this.uiPrefs.setRailFolded(v);
-  protected readonly tingState: PoolsHost['tingState'] = () => this.host.tingState();
-  protected readonly toggleTing: PoolsHost['toggleTing'] = () => this.host.toggleTing();
-  protected readonly toggleSmartLp: PoolsHost['toggleSmartLp'] = () => this.host.toggleSmartLp();
+  protected readonly tingState = () => this.incoming.tingState();
+  protected readonly toggleTing = () => this.incoming.toggleTing();
+  protected readonly toggleSmartLp = () => this.incoming.toggleSmartLp();
   protected readonly markOpensSeen = (ids: string[]) => this.feed.markOpensSeen(ids);
   protected readonly openCheck: PoolsHost['openCheck'] = (p) => this.host.openCheck(p);
   protected readonly age = (ms: number | undefined) => this.positions.age(ms);
   protected readonly shortAge = (ms: number) => this.feed.shortAge(ms);
   protected readonly callText = (p: Prediction) => this.feed.callText(p);
-  protected readonly checkAlertNow: PoolsHost['checkAlertNow'] = (id) => this.host.checkAlertNow(id);
+  protected readonly checkAlertNow = (id: number) => this.incoming.checkAlertNow(id);
   protected readonly undoRemoveRow = () => this.feed.undoRemoveRow();
 }
