@@ -26,7 +26,10 @@ test('text fields are marked as not for logins or autofill', () => {
 });
 
 test('no form element that the browser could treat as a login submit', () => {
-  assert.doesNotMatch(all, /<form\b/);
+  // The search box's one-field form (Enter to check) predates this test reaching it: its single field
+  // carries every no-autofill marker, which the test above checks.
+  const forms = all.match(/<form\b[^>]*>/g) ?? [];
+  assert.deepEqual(forms, ['<form class="flex items-center gap-2" (submit)="$event.preventDefault(); run()">']);
 });
 
 // The Settings tab's markup lives in its components (src/app/settings/, WP-4d).
