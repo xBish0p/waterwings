@@ -1,0 +1,54 @@
+<section hlmCard class="gap-3 py-4">
+  <h2 class="px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Data keys</h2>
+  <p class="px-4 text-xs text-muted-foreground">Optional. Without keys you get RugCheck, keyless Jupiter, GeckoTerminal candles and Meteora. Keys stay in this browser.</p>
+  <div class="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3 px-4">
+    <div class="flex flex-col gap-1.5">
+      <label hlmLabel for="data-st">Solana Tracker API key</label>
+      <span class="flex gap-1.5"><input hlmInput id="data-st" name="data-st" type="text" class="flex-1 font-mono" [class.[-webkit-text-security:disc]]="!showKeys()" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().solanaTracker" (ngModelChange)="setKey('solanaTracker', $event)" /><button hlmBtn variant="ghost" size="sm" type="button" (click)="showKeys.set(!showKeys())" [attr.aria-pressed]="showKeys()">{{ showKeys() ? 'Hide' : 'Show' }}</button></span>
+      <span class="text-xs text-muted-foreground">Snipers, insiders, bundlers and dev % of supply. Fetched for Pool checks that aren't Skip, new positions, hourly for held ones and on alerts.</span>
+      <span class="flex flex-wrap items-center gap-2">
+        <label hlmLabel for="st-budget" class="text-xs">Credits a month</label>
+        <input hlmInput id="st-budget" name="st-budget" type="number" min="0" step="100" class="w-24" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.thresholds().stBudget" (ngModelChange)="setThreshold('stBudget', +$event || 0)" />
+        <label hlmLabel for="st-renew" class="text-xs">renew on day</label>
+        <input hlmInput id="st-renew" name="st-renew" type="number" min="1" max="31" class="w-16" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.thresholds().stRenewDay" (ngModelChange)="setThreshold('stRenewDay', +$event || 1)" />
+      </span>
+      <span class="text-xs text-muted-foreground">Used {{ st.sessionCredits() }} credits this session, {{ st.usage().credits }} since {{ stPeriodStart() }} of {{ settings.thresholds().stBudget }} (pauses at {{ stPauseShare * 100 }}%).</span>
+      @if (st.gate(); as g) { @if (!g.ok) { <span class="text-xs text-watch">{{ g.message }}</span> } }
+    </div>
+    <div class="flex flex-col gap-1.5">
+      <label hlmLabel for="data-jup">Jupiter API key</label>
+      <span class="flex gap-1.5"><input hlmInput id="data-jup" name="data-jup" type="text" class="flex-1 font-mono" [class.[-webkit-text-security:disc]]="!showKeys()" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().jupiter" (ngModelChange)="setKey('jupiter', $event)" /><button hlmBtn variant="ghost" size="sm" type="button" (click)="showKeys.set(!showKeys())" [attr.aria-pressed]="showKeys()">{{ showKeys() ? 'Hide' : 'Show' }}</button></span>
+      <span class="text-xs text-muted-foreground">Organic score, holder %, dev %</span>
+    </div>
+    <div class="flex flex-col gap-1.5">
+      <label hlmLabel for="data-gmgn">GMGN API key</label>
+      <span class="flex gap-1.5"><input hlmInput id="data-gmgn" name="data-gmgn" type="text" class="flex-1 font-mono" [class.[-webkit-text-security:disc]]="!showKeys()" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().gmgn" (ngModelChange)="setKey('gmgn', $event)" /><button hlmBtn variant="ghost" size="sm" type="button" (click)="showKeys.set(!showKeys())" [attr.aria-pressed]="showKeys()">{{ showKeys() ? 'Hide' : 'Show' }}</button></span>
+      <span class="text-xs text-muted-foreground">Read-only key from gmgn.ai/ai, no trading permissions. Never paste a private key.</span>
+      <span class="flex items-center gap-2">
+        <label hlmLabel for="gmgn-plan" class="text-xs">Plan</label>
+        <hlm-native-select selectId="gmgn-plan" class="w-40" [value]="'' + settings.thresholds().gmgnPlan" (valueChange)="setThreshold('gmgnPlan', +($event ?? 5))">
+          <option hlmNativeSelectOption value="5">Free (5/s)</option>
+          <option hlmNativeSelectOption value="20">Plus (20/s)</option>
+          <option hlmNativeSelectOption value="50">Pro (50/s)</option>
+        </hlm-native-select>
+      </span>
+      <span class="text-xs text-muted-foreground">Sets how fast the app calls GMGN. GMGN used {{ gmgnUsage() }}.</span>
+    </div>
+    <div class="flex flex-col gap-1.5">
+      <label hlmLabel for="data-rpc">Solana RPC URL</label>
+      <!-- A private RPC URL usually carries an API key: hidden like the keys above. -->
+      <span class="flex gap-1.5"><input hlmInput id="data-rpc" name="data-rpc" type="text" class="flex-1 font-mono" [class.[-webkit-text-security:disc]]="!showKeys()" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.keys().solanaRpc" (ngModelChange)="setKey('solanaRpc', $event)" placeholder="Blank = public RPC via the dev server" /><button hlmBtn variant="ghost" size="sm" type="button" (click)="showKeys.set(!showKeys())" [attr.aria-pressed]="showKeys()">{{ showKeys() ? 'Hide' : 'Show' }}</button></span>
+      <span class="text-xs text-muted-foreground">Optional backup (e.g. Helius): calls go to the public RPC first and switch to this one when it refuses, for 10 seconds at a time.</span>
+      @if (rpcBudget.configured) {
+        <span class="flex flex-wrap items-center gap-2">
+          <label hlmLabel for="rpc-budget" class="text-xs">Credits a month</label>
+          <input hlmInput id="rpc-budget" name="rpc-budget" type="number" min="0" step="10000" class="w-32" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.thresholds().rpcBudget" (ngModelChange)="setThreshold('rpcBudget', +$event || 0)" />
+          <label hlmLabel for="rpc-renew" class="text-xs">renew on day</label>
+          <input hlmInput id="rpc-renew" name="rpc-renew" type="number" min="1" max="31" class="w-16" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [ngModel]="settings.thresholds().rpcRenewDay" (ngModelChange)="setThreshold('rpcRenewDay', +$event || 1)" />
+        </span>
+        <span class="text-xs text-muted-foreground">{{ rpcBudget.name() }} used {{ rpcBudget.sessionCredits() }} credits ({{ rpcBudget.sessionCalls() }} calls) this session, {{ rpcBudget.usage().credits }} since {{ rpcPeriodStart() }} of {{ settings.thresholds().rpcBudget }} (paused at 80%). Calls this session: public {{ rpcStats.public }}, {{ rpcBudget.name() }} {{ rpcStats.backup }}, switched {{ rpcStats.failovers }} times.</span>
+        @if (rpcBudget.gate(); as g) { @if (!g.ok) { <span class="text-xs text-watch">{{ g.message }}: public RPC only until the credits renew.</span> } }
+      }
+    </div>
+  </div>
+</section>

@@ -107,10 +107,11 @@ import { CheckResult, PoolCheckService, fillingText } from './pool-check.service
 import { TrackRecordStore } from './track-record.store';
 import { IncomingAlertsService } from './incoming-alerts.service';
 import { RecordTab } from './record/record-tab';
+import { SettingsTab } from './settings/settings-tab';
 
 @Component({
   selector: 'app-root',
-  imports: [PositionCard, PoolsSidebar, QuickCheck, KnownLpsLine, KnownLpsSettings, ChangesPanel, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports, RecordTab],
+  imports: [PositionCard, PoolsSidebar, QuickCheck, KnownLpsLine, KnownLpsSettings, ChangesPanel, FormsModule, DecimalPipe, NgTemplateOutlet, HlmTabsImports, HlmButton, HlmBadge, HlmCardImports, HlmTableImports, HlmInput, HlmLabel, HlmNativeSelectImports, HlmSpinnerImports, HlmSkeletonImports, RecordTab, SettingsTab],
   // The position cards and the Pools sidebar reach the page through CardHost and PoolsHost.
   providers: [
     { provide: CardHost, useExisting: forwardRef(() => App) },

@@ -1,0 +1,19 @@
+<!-- Changes Claude finished, to look over and merge (only while there are some). -->
+@if (changes.list().length || !changes.available()) { <app-changes-panel /> }
+<!-- Appearance: theme, base colour and card layout, always at the top of Settings. -->
+<app-appearance-settings />
+<!-- Alert sounds: one pattern per signal, with a preview. -->
+<app-alert-sounds />
+
+<!-- Wallets you track and wallets you watch (moved here from the sidebar). -->
+<div id="wallets-settings" class="grid scroll-mt-4 items-start gap-4 lg:grid-cols-2">
+  <app-wallets-settings />
+  <app-known-lps-settings [mask]="walletText" />
+  <app-watched-wallets />
+</div>
+
+<app-data-keys />
+
+<app-api-usage />
+
+<app-threshold-groups />

@@ -1,0 +1,16 @@
+@for (g of thresholdGroups; track g.title) {
+  <details hlmCard class="gap-0 py-0" [open]="g.open">
+    <summary class="cursor-pointer select-none px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{{ g.title }}</summary>
+    <div class="flex flex-col divide-y border-t">
+      @for (f of g.fields; track f.key) {
+        <label class="flex items-center justify-between gap-4 px-4 py-2 text-sm" [for]="'thr-' + f.key">
+          <span>{{ f.label }}</span>
+          <span class="flex shrink-0 items-center gap-2">
+            <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" class="h-8 w-24 text-right font-mono" type="number" [id]="'thr-' + f.key" [ngModel]="settings.thresholds()[f.key]" (ngModelChange)="setThreshold(f.key, +$event)" />
+            <span class="w-36 text-xs text-muted-foreground">{{ f.unit }}</span>
+          </span>
+        </label>
+      }
+    </div>
+  </details>
+}

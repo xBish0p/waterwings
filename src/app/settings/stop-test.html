@@ -1,0 +1,22 @@
+@if (stopRows(); as st) {
+  <!-- Your stop, replayed on your closed holdings: refreshed as new ones close. -->
+  <div class="flex flex-col gap-1 px-4">
+    <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Your stop, tested on your history</h3>
+    <div hlmTableContainer>
+      <table hlmTable class="text-xs">
+        <thead hlmTHead><tr hlmTr><th hlmTh>Stop</th><th hlmTh class="text-right" title="SOL the stop would have saved (+) or cost (−) against what you did">Saved</th><th hlmTh class="text-right" title="Holdings where it fired, and how many would have ended better without it (too early)">Fired/early</th><th hlmTh class="text-right" title="Saved in the first and second half of the period (by open time): similar signs mean it's stable">Halves</th></tr></thead>
+        <tbody hlmTBody>
+          @for (r of st.rows; track r.pct) {
+            <tr hlmTr [class.font-semibold]="r.pct === settings.thresholds().personalStopPct">
+              <td hlmTd class="font-mono" [title]="r.pct === settings.thresholds().personalStopPct ? 'Your stop' : ''">−{{ r.pct }}%@if (r.pct === settings.thresholds().personalStopPct) { ← }</td>
+              <td hlmTd class="text-right font-mono" [class.text-hold]="r.savedSol > 0" [class.text-close]="r.savedSol < 0">{{ r.savedSol >= 0 ? '+' : '' }}{{ r.savedSol | number: '1.1-1' }}</td>
+              <td hlmTd class="text-right font-mono">{{ r.fired }}/{{ r.firedBeforeRecovery }}</td>
+              <td hlmTd class="text-right font-mono">{{ r.firstHalfSol >= 0 ? '+' : '' }}{{ r.firstHalfSol | number: '1.1-1' }} {{ r.secondHalfSol >= 0 ? '+' : '' }}{{ r.secondHalfSol | number: '1.1-1' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <p class="text-xs text-muted-foreground">{{ st.holdings }} closed holdings from the wallets learning their history, fees in (before HawkFi's fee). Bold ← is yours (Settings → Exit). Replayed at each close: a loss inside one position shows only when it closes, so live a stop fires sooner. Halves: saved in the first and second half of the period.</p>
+  </div>
+}

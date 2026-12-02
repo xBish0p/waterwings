@@ -1,0 +1,67 @@
+@let w = wallet();
+@let hy = history();
+@let sm = hy?.summary;
+@let dm = hy?.damm;
+@let net = (sm?.netSol ?? 0) + (dm?.netSol ?? 0);
+@let pg = hy?.progress;
+@let hf = hawkfiFee();
+@let open = isOpen();
+<div class="flex h-9 items-center gap-1.5 px-1">
+  <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="toggleWallet(w.address)" [attr.aria-expanded]="open" [attr.aria-label]="(open ? 'Hide' : 'Show') + ' details for ' + (w.label || walletText(w.address))">{{ open ? '⌃' : '⌄' }}</button>
+  <div class="min-w-0 flex-1">
+  @if (editingLabel() === w.address) {
+    <input
+      hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+      class="h-7"
+      [id]="'label-' + w.address"
+      [ngModel]="draftLabel()"
+      (ngModelChange)="draftLabel.set($event)"
+      (keydown.enter)="saveEdit(w)"
+      (keydown.escape)="cancelLabel(w)"
+      placeholder="Label (optional)"
+      aria-label="Wallet label"
+    />
+  } @else {
+    <button type="button" class="flex w-full min-w-0 items-baseline gap-1.5 text-left" [title]="'Click to copy\n' + walletTip(w)" (click)="copyAddress(w.address)">
+      <span class="truncate">{{ w.label || '' }}</span>
+      <span class="font-mono text-xs text-muted-foreground">{{ copied() === w.address ? 'Copied' : walletText(w.address) }}</span>
+      <span class="font-mono text-xs text-muted-foreground">({{ walletCounts().get(w.address) ?? (duplicates().has(w.address) ? 'same' : '–') }})</span>
+      @if (walletError(w.address); as err) { <span class="text-close" [title]="err">!</span> }
+    </button>
+  }
+</div>
+  @if (editingLabel() === w.address) {
+    <!-- Editing: label here, HawkFi and learning on the line below; nothing is kept until Save (or Enter). -->
+    <button hlmBtn size="xs" type="button" class="shrink-0" (click)="saveEdit(w)" title="Save (Enter)">Save</button>
+    <button hlmBtn variant="outline" size="xs" type="button" class="shrink-0" (click)="cancelLabel(w)" title="Cancel the edit (Esc)">Cancel</button>
+  } @else {
+    <button hlmBtn variant="ghost" size="icon-xs" type="button" class="shrink-0" (click)="startLabel(w)" [attr.aria-label]="'Edit ' + (w.label || walletText(w.address))" title="Edit label, HawkFi and learning">✎</button>
+    <!-- A badge only for HawkFi wallets; the slot keeps the columns lined up. -->
+    <span class="flex w-16 shrink-0 justify-center">@if (w.hawkfi) { <span hlmBadge variant="secondary" title="HawkFi wallet (change it with the pencil)">HawkFi</span> }</span>
+  }
+  @if (editingLabel() !== w.address) {
+  <span class="w-16 shrink-0 text-right font-mono text-xs" [class.text-hold]="net > 0" [class.text-close]="net < 0" [title]="'Net result of closed positions (withdrawn + fees − deposited): DLMM ' + ((sm?.netSol ?? 0) | number: '1.2-2') + (dm ? ' + DAMM v2 ' + (dm.netSol | number: '1.2-2') : '') + ' SOL'">@if (sm || dm) { {{ net >= 0 ? '+' : '' }}{{ net | number: '1.1-1' }} } @else { – }</span>
+  <span class="w-14 shrink-0 text-right font-mono text-xs text-muted-foreground @max-[30rem]/wallets:hidden" [title]="'Fees collected, gross: DLMM ' + ((sm?.feesSol ?? 0) | number: '1.2-2') + (dm ? ' + DAMM v2 ' + (dm.feesSol | number: '1.2-2') : '') + ' SOL'">@if (sm || dm) { {{ (sm?.feesSol ?? 0) + (dm?.feesSol ?? 0) | number: '1.1-1' }} } @else { – }</span>
+  <span class="w-12 shrink-0 text-right font-mono text-xs text-muted-foreground @max-[30rem]/wallets:hidden" [title]="w.hawkfi ? 'Estimated HawkFi fee: ' + settings.thresholds().hawkfiFeePct + '% of fees collected' : 'Direct wallet: no HawkFi fee'">@if (sm) { {{ hf | number: '1.1-1' }} } @else { – }</span>
+  <svg class="h-5 w-16 shrink-0 @max-[24rem]/wallets:hidden" viewBox="0 0 64 20" preserveAspectRatio="none" role="img" [attr.aria-label]="sm ? 'DLMM cumulative result ' + (sm.netSol | number: '1.2-2') + ' SOL over ' + sm.holdings + ' holdings' : 'No DLMM history yet'"><title>{{ sm ? 'DLMM only: cumulative net ' + (sm.netSol | number: '1.2-2') + ' SOL over ' + sm.holdings + ' holdings' : 'No DLMM history yet' }}</title>
+    @if (hy && hy.series.length > 1) {
+      <line x1="0" x2="64" [attr.y1]="sparkZero(hy.series, 20)" [attr.y2]="sparkZero(hy.series, 20)" class="stroke-muted-foreground/40" stroke-dasharray="2 2" stroke-width="1" />
+      <polyline [attr.points]="sparkPoints(hy.series, 64, 20)" fill="none" stroke-width="1.5" [class.stroke-hold]="hy.series[hy.series.length - 1][1] >= 0" [class.stroke-close]="hy.series[hy.series.length - 1][1] < 0" />
+    }
+  </svg>
+  @if (hy?.status === 'running') { <hlm-spinner aria-label="Reading history" class="shrink-0" /> } @else { <span class="size-4 shrink-0"></span> }
+  }
+</div>
+@if (editingLabel() === w.address) {
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-8 pb-2 text-xs">
+    <label class="flex items-center gap-1.5"><input type="checkbox" [checked]="draftHawkfi()" (change)="draftHawkfi.set($any($event.target).checked)" /> HawkFi wallet</label>
+    <label class="flex items-center gap-1.5" title="Reads this wallet's closed positions (Meteora) in the background. Read-only; kept on this machine."><input type="checkbox" [checked]="draftLearn()" (change)="draftLearn.set($any($event.target).checked)" /> Learn from this wallet's history</label>
+  </div>
+}
+<!-- How far the history is read: pools read of pools known. -->
+<span class="absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-muted" role="progressbar" [attr.aria-valuenow]="pg ? progressPct(pg) : 0" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="'History read for ' + (w.label || walletText(w.address))">
+  @if (personal.enabled(w)) { <span class="absolute inset-y-0 left-0 bg-primary" [style.width.%]="pg ? progressPct(pg) : 0"></span> }
+</span>
+@if (open) {
+  <app-wallet-details [wallet]="w" [history]="hy" [hawkfiFee]="hf" />
+}

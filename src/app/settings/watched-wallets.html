@@ -1,0 +1,34 @@
+<section hlmCard class="gap-3 py-4">
+  <div class="flex items-center justify-between px-4">
+    <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Watched wallets</h2>
+    @if (!watchAddOpen()) {
+      <button hlmBtn variant="outline" size="sm" type="button" (click)="watchAddOpen.set(true)" title="Watch a wallet (KOL, market maker...)" aria-label="Add a watched wallet">+ Add</button>
+    }
+  </div>
+  @if (watchAddOpen()) {
+    <!-- Escape from any field inside closes the form (the key event bubbles up from the inputs). -->
+    <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
+    <div class="flex flex-col gap-2 px-4" (keydown.escape)="watchAddOpen.set(false)">
+      <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="watch-addr" type="text" class="font-mono" [(ngModel)]="wallets.watchAddress" placeholder="Wallet address" aria-label="Wallet address" />
+      <input hlmInput autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" id="watch-name" type="text" [(ngModel)]="wallets.watchName" placeholder="Name or tag (KOL, MM...)" (keydown.enter)="addWatched()" aria-label="Name or tag" />
+      <div class="flex gap-2">
+        <button hlmBtn class="flex-1" type="button" (click)="addWatched()" [disabled]="!wallets.watchAddress.trim()">Watch</button>
+        <button hlmBtn variant="ghost" type="button" (click)="watchAddOpen.set(false)">Cancel</button>
+      </div>
+    </div>
+  }
+  @if (watchMessage()) { <p class="px-4 text-xs text-muted-foreground">{{ watchMessage() }}</p> }
+  @if (settings.watched().length) {
+    <ul class="flex flex-col px-2">
+      @for (w of settings.watched(); track w.address) {
+        <li class="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50">
+          <span class="min-w-0 flex-1 truncate">{{ w.name }}</span>
+          <span class="font-mono text-xs text-muted-foreground">{{ walletText(w.address) }}</span>
+          <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="removeWatched(w.address)" [attr.aria-label]="'Stop watching ' + w.name">×</button>
+        </li>
+      }
+    </ul>
+  } @else if (!watchAddOpen()) {
+    <p class="px-4 text-xs text-muted-foreground">KOLs or market makers you follow: flagged when they hold, buy or sell a token you check or hold.@if (settings.keys().gmgn) { GMGN KOL and smart-money holders are watched automatically. }</p>
+  }
+</section>
