@@ -286,6 +286,8 @@ export interface TokenRisk {
   /** Watched wallets (yours, and GMGN KOL / smart money) holding this token. */
   watchedFlows?: import('./exitwatch').WalletFlow[];
   symbol?: string;
+  /** The token's logo URL (Jupiter), when it has one. */
+  logo?: string;
   sources: string[];
   rugScore?: number;
   topHoldersPct?: number;

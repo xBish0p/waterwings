@@ -10,12 +10,13 @@ import { usdShort } from '../poolcheck';
 import { ChecksFeedStore } from '../checks-feed.store';
 import { CheckActions, CheckRef } from '../check-actions.service';
 import { PoolCheckService } from '../pool-check.service';
+import { CheckCardService } from '../check-card.service';
 
 /**
  * Pool search from anywhere: "/" or Ctrl+K (or the header's Check pool button, or the floating button
  * on a phone) opens a box with the address on your clipboard filled in, Missed Opens and recent
- * checks. Enter runs the same Pool check as the tab, and the result shows in the box; Full check opens
- * the tab. A sheet from the bottom on a phone, a box in the middle on a wider screen.
+ * checks. Enter runs the same Pool check as the tab, and the result shows in the box in compact form
+ * (the 10-30 min call, its confidence and summary); Full check opens the tab. A sheet from the bottom on a phone, a box in the middle on a wider screen.
  */
 @Component({
   selector: 'app-quick-check',
@@ -34,6 +35,7 @@ export class QuickCheck {
   protected readonly feed = inject(ChecksFeedStore);
   private readonly checkActions = inject(CheckActions);
   private readonly settings = inject(SettingsService);
+  private readonly cards = inject(CheckCardService);
   private readonly input = viewChild<ElementRef<HTMLInputElement>>('search');
 
   protected readonly open = signal(false);
@@ -43,6 +45,11 @@ export class QuickCheck {
   /** A check started from this box: its result shows here until another one starts. */
   protected readonly started = signal(false);
   protected readonly result = computed(() => (this.started() ? this.check.quickView() : undefined));
+  /** The compact card (call, confidence, summary) of the check shown here. */
+  protected readonly card = computed(() => {
+    const cr = this.result() ? this.check.checkResult() : undefined;
+    return cr ? this.cards.card(cr) : undefined;
+  });
   protected readonly recent = computed(() => this.feed.feedRows().slice(0, 5));
   protected readonly link = computed(() => {
     const r = this.result();

@@ -1,5 +1,5 @@
 @let cr = result();
-<div class="flex flex-col gap-1.5 px-5">
+<footer class="-mb-5 flex flex-col gap-1.5 border-t bg-muted/50 px-5 py-3">
   <span class="text-xs uppercase tracking-wider text-muted-foreground">Signals</span>
   <div class="flex flex-wrap gap-1.5">
     @if (cr.a.tokenVolume; as tv) {
@@ -12,10 +12,7 @@
     @if (cr.a.outlook?.accumulation) { <span hlmBadge variant="default" [title]="cr.a.outlook!.accumulation!">Accumulation</span> }
     @if (cr.a.pace?.borrowedFrom; as bf) { <span hlmBadge variant="outline" title="This pool is too new for its own price history">New pool · history from {{ bf }}</span> }
     @if (cr.filling?.holders) { <span hlmBadge variant="outline" class="gap-1"><hlm-spinner aria-label="Reading top holders" class="text-[length:--spacing(3)]" />Holders</span> }
-    <!-- Rug risk and linked holders: shown and logged, never part of the call. -->
-    @if (cr.rug; as rg) {
-      @if (rg.level !== 'Unknown') { <span hlmBadge [variant]="rg.level === 'High' ? 'close' : rg.level === 'Elevated' ? 'watch' : 'outline'" [title]="'Rug risk (shown only, not in the call): ' + rg.reasons.join(' · ')">Rug risk {{ rg.level }}@if ((rg.unlockedPct ?? 0) >= 1) { · LP {{ rg.unlockedPct | number: '1.0-0' }}% unlocked }</span> }
-    }
+    <!-- Linked holders and the gamble fee tier: shown and logged, never part of the call (rug risk sits by the call). -->
     @if (cr.rug && gamble(cr.rug, cr.a.pool?.createdAt)) {
       @if (feeTier(cr.a.pool?.baseFeePct); as ft) {
         <span hlmBadge [variant]="ft.label === 'too low' ? 'watch' : 'hold'" [title]="ft.label === 'too low' && cr.rug.level !== 'Low' ? 'A fresh pool with rug traits at a low fee: some rug pools launch at 1% as part of the trap. For a knowing gamble you want 3%+ (10% is rare and great).' : 'Fee tier for a knowing gamble: under 3% too low, 3-5% good, 10% amazing.'">Fee {{ ft.pct | number: '1.0-2' }}% · {{ ft.label }}</span>
@@ -36,4 +33,4 @@
     }
     @if (busyAhead(); as ba) { <span hlmBadge variant="secondary" title="From the market's hour-of-day volume curve">Busy hour in {{ ba.inMin }}m</span> }
   </div>
-</div>
+</footer>

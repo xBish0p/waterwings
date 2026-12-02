@@ -4,6 +4,7 @@ import { QuickCheck } from './quick-check';
 import { PoolCheckService, QuickView } from '../pool-check.service';
 import { ChecksFeedStore } from '../checks-feed.store';
 import { CheckActions } from '../check-actions.service';
+import { CheckCardService } from '../check-card.service';
 
 describe('QuickCheck', () => {
   const view = signal<QuickView | undefined>(undefined);
@@ -11,6 +12,7 @@ describe('QuickCheck', () => {
   /** The Pool check, faked: only what the box reads. */
   const check = () => ({
     quickView: view,
+    checkResult: signal({}),
     checkBusy: signal(false),
     checkMessage: signal(''),
     checkChoices: signal([]),
@@ -35,7 +37,7 @@ describe('QuickCheck', () => {
   beforeEach(() => {
     checked = [];
     view.set(undefined);
-    TestBed.configureTestingModule({ providers: [{ provide: ChecksFeedStore, useFactory: feed }, { provide: CheckActions, useFactory: actions }, { provide: PoolCheckService, useFactory: check }] });
+    TestBed.configureTestingModule({ providers: [{ provide: ChecksFeedStore, useFactory: feed }, { provide: CheckActions, useFactory: actions }, { provide: PoolCheckService, useFactory: check }, { provide: CheckCardService, useValue: { card: () => ({ call: 'Go', word: 'Open', summary: 'Volume is strong.', confidence: { level: 'High', steps: 4, basis: 'test' } }) } }] });
   });
 
   async function setup() {
@@ -118,7 +120,12 @@ describe('QuickCheck', () => {
     fixture.detectChanges();
     expect(checked).toEqual(['So11111111111111111111111111111111111111112']);
     expect(el.textContent).toContain('NEWTKN-SOL');
+    // The compact card: the 10-30 min call, its confidence and the summary sentence.
     expect(el.textContent).toContain('Open');
+    expect(el.textContent).toContain('10-30 min hold');
+    expect(el.textContent).toContain('High confidence');
+    expect(el.textContent).toContain('Volume is strong.');
+    expect(el.textContent).not.toContain('Quick · 20 min');
     expect(el.textContent).toContain('Check another');
     fixture.destroy();
   });

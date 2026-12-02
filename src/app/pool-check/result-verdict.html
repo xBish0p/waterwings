@@ -1,0 +1,65 @@
+@let cr = result();
+@let c = card();
+<div class="flex flex-col gap-2 px-5">
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <span class="text-2xl font-semibold" [class.text-hold]="c.call === 'Go'" [class.text-watch]="c.call === 'Caution'" [class.text-close]="c.call === 'Skip'">{{ c.word }}</span>
+    <span class="text-sm text-muted-foreground">10-30 min hold</span>
+    <span class="flex-1"></span>
+    <span class="flex items-center gap-1.5 text-sm" [title]="c.confidence.basis">
+      <span class="flex gap-0.5" aria-hidden="true">
+        @for (s of steps; track s) { <span class="h-3 w-1.5 rounded-sm" [class.bg-foreground]="s <= c.confidence.steps" [class.bg-muted]="s > c.confidence.steps"></span> }
+      </span>
+      <span><b class="font-semibold">{{ c.confidence.level }}</b> confidence</span>
+    </span>
+  </div>
+  <p class="text-sm">{{ c.summary }}</p>
+  @if (cr.rug && cr.rug.level !== 'Unknown') {
+    <!-- Rug risk and the crash warning: shown and logged, never part of the call. -->
+    <p class="text-xs" [class.text-close]="cr.rug.level === 'High'" [class.text-watch]="cr.rug.level === 'Elevated'" [class.text-muted-foreground]="cr.rug.level === 'Low'" [title]="cr.rug.reasons.join(' · ')">{{ rugLine() }}</p>
+  }
+  @if (cr.drops?.count) {
+    <p class="text-xs text-watch" title="Shown only for now: not part of the call until it's been backtested.">⚠ {{ cr.drops!.text }}. Crashes like that can empty your range in a minute (shown only).</p>
+  }
+  @if (c.bar; as b) {
+    <div class="flex flex-col gap-1" role="img" [attr.aria-label]="'For opening ' + b.forPct + '%, against ' + b.againstPct + '%'">
+      <div class="flex h-2 overflow-hidden rounded-full bg-muted">
+        <span class="bg-hold" [style.width.%]="b.forPct"></span>
+        <span class="bg-close" [style.width.%]="b.againstPct"></span>
+      </div>
+      <div class="flex justify-between text-xs text-muted-foreground"><span>▲ For {{ b.forPct }}%</span><span>Against {{ b.againstPct }}% ▼</span></div>
+    </div>
+  }
+  <ul class="flex flex-col divide-y rounded-md border text-sm">
+    @for (r of c.rows; track r.area) {
+      <li>
+        <button type="button" class="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted/50" [attr.aria-expanded]="opened().has(r.area)" (click)="toggle(r)">
+          <span class="w-4 shrink-0 text-center" [class.text-hold]="r.pull === 'for'" [class.text-close]="r.pull === 'against'" [class.text-watch]="r.pull === 'mixed'" [class.text-muted-foreground]="r.pull === 'none'" [title]="pullWord[r.pull]" [attr.aria-label]="pullWord[r.pull]">{{ mark[r.pull] }}</span>
+          <span class="w-20 shrink-0 font-medium">{{ r.area }}</span>
+          <span class="min-w-0 flex-1 truncate" [class.text-muted-foreground]="r.pull === 'none'">{{ r.phrase }}</span>
+          @if (r.displayOnly) {
+            <span class="shrink-0 text-xs text-muted-foreground" title="Shown only: not part of the call or the bar until it has been backtested">shown only</span>
+          } @else if (r.weight) {
+            <span class="flex shrink-0 gap-0.5" [title]="'How much it counts: ' + r.weight + ' of 3'">
+              @for (d of dots(r); track d) { <span class="size-1.5 rounded-full" [class.bg-hold]="r.pull === 'for'" [class.bg-close]="r.pull === 'against'" [class.bg-watch]="r.pull === 'mixed'"></span> }
+            </span>
+          }
+          <span class="w-3 shrink-0 text-xs text-muted-foreground" aria-hidden="true">{{ opened().has(r.area) ? '▾' : '▸' }}</span>
+        </button>
+        @if (opened().has(r.area)) {
+          <ul class="flex flex-col gap-0.5 px-3 pb-2 pl-9 text-xs text-muted-foreground">
+            @for (d of r.detail; track $index) { <li>{{ d }}</li> }
+          </ul>
+        }
+      </li>
+    }
+  </ul>
+  <p class="text-xs text-muted-foreground">{{ c.confidence.basis }}</p>
+  @if (c.flip; as f) {
+    <div class="rounded-md border border-dashed px-3 py-2 text-sm">
+      <b class="font-medium">Would change to {{ f.to }} if</b>
+      <ul class="mt-1 list-disc pl-5 text-muted-foreground">
+        @for (x of f.items; track x) { <li>{{ x }}</li> }
+      </ul>
+    </div>
+  }
+</div>

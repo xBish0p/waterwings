@@ -1,0 +1,51 @@
+@let cr = result();
+<summary class="flex cursor-pointer select-none justify-between gap-2 font-medium"><span>Pool details</span><span class="font-normal text-muted-foreground">price, SOL side, fees, score</span></summary>
+<div class="mt-2 flex flex-col gap-2">
+  <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+    @if (cr.sanity; as sn) {
+      <dt class="text-muted-foreground">Price vs market</dt>
+      <dd [class.text-close]="sn.level === 'bad' && sn.gapPct !== undefined && (sn.gapPct > 15 || sn.gapPct < -15)" [class.text-watch]="sn.gapPct !== undefined && (sn.gapPct > 5 || sn.gapPct < -5)" [title]="'Pool price vs the market (' + sn.marketSource + '): within 5% is fine; a bigger gap gets arbed.'">
+        @if (sn.gapPct !== undefined) { {{ sn.gapPct >= 0 ? '+' : '' }}{{ sn.gapPct | number: '1.0-1' }}% ({{ sn.gapPct > 5 || sn.gapPct < -5 ? 'gets arbed' : 'fine' }}) } @else { n/a }
+      </dd>
+      @if (sn.solSide !== undefined) {
+        <dt class="text-muted-foreground">SOL side</dt>
+        <dd [class.text-close]="sn.solSide < 0.5">{{ sn.solSide | number: '1.0-2' }} SOL@if (sn.solSide < 0.5) { (almost none: adding liquidity here gets arbed) }</dd>
+      }
+      @if (sn.notes.length) { <dt class="text-muted-foreground">Notes</dt><dd class="text-close">{{ sn.notes.join(' · ') }}</dd> }
+    }
+    @if (cr.a.pool; as pl) {
+      <dt class="text-muted-foreground">Fees</dt>
+      <dd>Base {{ pl.baseFeePct | number: '1.0-2' }}% · LP fee {{ pl.lpFeePct | number: '1.2-2' }}% · 24h volume {{ usdShort(pl.volume['24h']) }} · TVL {{ usdShort(pl.tvl) }}</dd>
+    }
+    @if (cr.calls; as cc) {
+      <dt class="text-muted-foreground">Score</dt>
+      <dd>{{ cc.quick.score ?? '–' }} hand-set · entry model Quick {{ cc.quick.entryScore ?? '–' }} / Hold {{ cc.hold.entryScore ?? '–' }}
+        @if (cc.quick.scoreFrom === 'hand' && cc.hold.scoreFrom === 'hand') { <span class="text-muted-foreground">(entry model shown only: learning, {{ journal.entryModels().quick.n }} / {{ journal.entryModels().hold.n }} scored)</span> } @else { <span class="text-muted-foreground">(averaged in where it has proved better)</span> }
+      </dd>
+    } @else if (cr.a.outlook; as o) {
+      <dt class="text-muted-foreground">Score</dt><dd>{{ o.score }}/100</dd>
+    }
+  </dl>
+  <div class="flex flex-col divide-y rounded-md border">
+    @if (cr.shapes; as sr) {
+      <details app-result-shapes class="px-3 py-2" [report]="sr"></details>
+    }
+    @if (cr.sided; as sd) {
+      <details app-result-range class="px-3 py-2" [result]="cr" [sided]="sd"></details>
+    } @else if (cr.sidedNote) {
+      <p class="px-3 py-2 text-xs text-muted-foreground">{{ cr.sidedNote }}</p>
+    }
+    @if (!cr.sided && cr.plan; as pl) {
+      @let tp = cr.a.tp!;
+      <details class="px-3 py-2">
+        <summary class="cursor-pointer select-none font-medium">HawkFi plan</summary>
+        <div class="mt-2 flex flex-col gap-2">
+          <p>TP +{{ pl.tpPct | number: '1.1-1' }}% (≈ +{{ sol(pl.tpProfitSol) }}) from {{ pl.tpBasis }}. SL {{ pl.slPct | number: '1.1-1' }}% (≈ {{ sol(pl.slLossSol) }}) from {{ pl.slBasis }}.</p>
+          <p>Projected on {{ sol(pl.depositSol) }}: fees +{{ sol(pl.feesSol) }}, IL and price risk {{ sol(-pl.haircutSol) }}, expected {{ pl.expectedProfitSol >= 0 ? '+' : '' }}{{ sol(pl.expectedProfitSol) }}@if (tp.minutesToRealistic !== undefined) { in ~{{ mins(tp.minutesToRealistic) }} }.</p>
+          <p class="text-xs text-muted-foreground">Fees about {{ sol((tp.feesPerMinUsd * 60) / pl.solUsd) }}/h now, from your share of pool TVL. {{ tp.halfLifeMin !== undefined ? 'Volume half-life ' + mins(tp.halfLifeMin) + '.' : 'Volume flat or growing.' }} Estimate only.</p>
+        </div>
+      </details>
+    }
+    <details app-result-risk class="px-3 py-2" [result]="cr"></details>
+  </div>
+</div>

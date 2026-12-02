@@ -1,6 +1,5 @@
 @let p = row().latest;
 @let qm = quickM();
-@let hm = holdM();
 @let rt = tingOf();
 @let ts = rt?.stats;
 @let ct = call();
@@ -29,9 +28,7 @@
     @if (ct.tone !== 'muted') { <span class="size-2 rounded-full" [class.bg-hold]="ct.tone === 'hold'" [class.bg-watch]="ct.tone === 'watch'" aria-hidden="true"></span> }{{ ct.text }}
   </span>
   @if (earlierOpen) { <span class="shrink-0 whitespace-nowrap text-[11px] text-hold" [title]="'An earlier check said Open, ' + age(earlierOpen.t) + ' ago'">Open {{ shortAge(earlierOpen.t) }}</span> }
-  <span class="shrink-0 font-mono text-[10px]" [attr.aria-label]="'Quick 20 min: ' + markWord(qm) + ', Hold 4h: ' + markWord(hm)" [title]="'How the calls turned out · Quick 20 min: ' + markWord(qm) + ' · Hold 4h: ' + markWord(hm)">
-    <span [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'">{{ qm }}</span><span [class.text-hold]="hm === '✓'" [class.text-close]="hm === '✗'" [class.text-muted-foreground]="hm === '~'">{{ hm }}</span>
-  </span>
+  <span class="w-2.5 shrink-0 text-center font-mono text-[10px]" [class.text-hold]="qm === '✓'" [class.text-close]="qm === '✗'" [class.text-muted-foreground]="qm === '~'" [attr.aria-label]="'10-30 min call: ' + markWord(qm)" [title]="'How the 10-30 min call turned out (judged at 20 min): ' + markWord(qm)">{{ qm }}</span>
   @if (warns.length) { <span class="shrink-0 text-xs text-close" [title]="warns.join(' · ')" [attr.aria-label]="'Warnings: ' + warns.join(', ')">⚠</span> }
   @if (checkingPool() === p.pool) { <span class="flex shrink-0 items-center gap-1 text-xs text-hold"><hlm-spinner aria-label="Checking" /></span> } @else { <span class="w-8 shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground" [title]="(row().lastAt && row().lastAt! > p.t + 30_000 ? 'Last alert ' + age(row().lastAt) + ' ago · checked ' : 'Checked ') + age(p.t) + ' ago'">{{ shortAge(row().lastAt ?? p.t) }}</span> }
   <button hlmBtn variant="ghost" size="icon-xs" type="button" (click)="toggleTimeline(p.id)" [attr.aria-expanded]="timelineOpen().has(p.id)" [attr.aria-label]="'Details for ' + p.symbol" title="Details: timeline, figures, re-check">{{ timelineOpen().has(p.id) ? '⌃' : '⌄' }}</button>

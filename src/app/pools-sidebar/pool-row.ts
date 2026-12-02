@@ -53,13 +53,10 @@ export class PoolRow {
   private readonly p = computed(() => this.row().latest);
   protected readonly isOpen = computed(() => isOpenCall(this.p()));
   protected readonly fresh = computed(() => this.isOpen() && this.positions.clock() - this.p().t < 120_000);
+  /** The one mark: how the 10-30 min (Quick) call turned out at 20 minutes. */
   protected readonly quickM = computed(() => {
     const p = this.p();
     return p.calls ? this.feed.quickMark(p) : this.feed.markOf(p.verdict, p.id, p.plan?.depositSol, 240);
-  });
-  protected readonly holdM = computed(() => {
-    const p = this.p();
-    return p.calls ? this.feed.holdMark(p) : this.feed.markOf(p.verdict, p.id, p.plan?.depositSol, 1440);
   });
   protected readonly tingOf = computed(() => this.feed.rowTing(this.p()));
   protected readonly call = computed(() => this.feed.callText(this.p()));

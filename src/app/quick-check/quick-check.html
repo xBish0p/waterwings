@@ -20,18 +20,16 @@
         <span class="flex-1"></span>
         <button hlmBtn variant="ghost" size="xs" type="button" (click)="close()" title="Close (Esc)">Esc</button>
       </div>
-      @if (r.quick && r.hold) {
-        <div class="grid grid-cols-2 gap-2">
-          <div class="rounded-md bg-muted/50 px-3 py-2">
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Quick · 20 min</div>
-            <div class="text-lg" [class.text-hold]="r.quick.call === 'Open'" [class.text-watch]="r.quick.call === 'Wait'" [class.text-muted-foreground]="r.quick.call === 'Skip'">{{ r.quick.call }}</div>
-            @if (r.quick.gainPct !== undefined) { <div class="text-xs text-muted-foreground">TP +{{ r.quick.gainPct | number: '1.0-1' }}%</div> }
+      @if (card(); as c) {
+        <!-- The compact card: the 10-30 min call, its confidence and the summary sentence. -->
+        <div class="flex flex-col gap-1 rounded-md bg-muted/50 px-3 py-2">
+          <div class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-semibold" [class.text-hold]="c.call === 'Go'" [class.text-watch]="c.call === 'Caution'" [class.text-close]="c.call === 'Skip'">{{ c.word }}</span>
+            <span class="text-xs text-muted-foreground">10-30 min hold</span>
+            <span class="flex-1"></span>
+            <span class="text-xs" [title]="c.confidence.basis"><b class="font-semibold">{{ c.confidence.level }}</b> confidence</span>
           </div>
-          <div class="rounded-md bg-muted/50 px-3 py-2">
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Hold · 1-4h</div>
-            <div class="text-lg" [class.text-hold]="r.hold.call === 'Open'" [class.text-watch]="r.hold.call === 'Wait'" [class.text-muted-foreground]="r.hold.call === 'Skip'">{{ r.hold.call }}</div>
-            @if (r.hold.pProfit !== undefined) { <div class="text-xs text-muted-foreground">{{ r.hold.pProfit * 100 | number: '1.0-0' }}% chance of profit</div> }
-          </div>
+          <p class="text-sm">{{ c.summary }}</p>
         </div>
       }
       <div class="flex flex-wrap gap-x-3 gap-y-1 text-sm">
