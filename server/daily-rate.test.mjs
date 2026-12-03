@@ -35,6 +35,16 @@ test('a position that vanished while the app was off is unseen, not closed at a 
   assert.equal(r.unseen, 1);
 });
 
+test("another wallet's rows don't close a position whose wallet couldn't be read (no heartbeat then)", () => {
+  // Heartbeats stop after A's last row (wallet A unreadable from then); B keeps logging; A's position isn't closed by B's rows.
+  const rows = [row('PoolA', NOW - 2 * H, NOW - H, 0.1, 10), ...beats(NOW - 2 * H, NOW - H)];
+  for (let t = NOW - 2 * H; t <= NOW; t += 5 * M) rows.push(row('PoolB', NOW - 2 * H, t, 0.2, 5));
+  assert.equal(positionsOf(rows).find((p) => p.netSol === 0.1).state, 'open');
+  // Older logs with no heartbeats at all still use position rows.
+  const old = rows.filter((r) => !r.heartbeat);
+  assert.equal(positionsOf(old).find((p) => p.netSol === 0.1).state, 'closed');
+});
+
 test('two cards in the same pool opened at the same time stay apart', () => {
   const rows = [row('PoolA', NOW - 2 * H, NOW - H, 0.1, 10, 'a'), row('PoolA', NOW - 2 * H, NOW - H, 0.3, 10, 'b'), ...beats(NOW - 2 * H, NOW)];
   assert.equal(positionsOf(rows).length, 2);

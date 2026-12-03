@@ -13,7 +13,7 @@ export const GONE_AFTER_MS = 10 * MIN;
 /** A gap this long between refreshes means the app was off: a position that vanished across it closed unseen. */
 export const OFF_GAP_MS = 30 * MIN;
 
-/** When the app was refreshing: heartbeats, and any position row (a refresh ran then too). Sorted. */
+/** Sorted distinct times of the given rows. */
 function aliveTimes(rows) {
   return [...new Set(rows.map((r) => r.t).filter((t) => typeof t === 'number'))].sort((a, b) => a - b);
 }
@@ -47,7 +47,10 @@ export function positionsOf(rows) {
       if (r.t > p.last.t) p.last = r;
     }
   }
-  const alive = aliveTimes(rows.filter((r) => r.heartbeat || r.pool));
+  // Heartbeats mark clean refreshes. Position rows stand in only before the first heartbeat (older logs): a row
+  // from a wallet that loaded doesn't show that another wallet's read worked.
+  const firstBeat = rows.reduce((m, r) => (r.heartbeat && r.t < m ? r.t : m), Infinity);
+  const alive = aliveTimes(rows.filter((r) => r.heartbeat || (r.pool && r.t < firstBeat)));
   const out = [];
   for (const { last, rows: rs } of by.values()) {
     // Size from the row furthest from 0 % (pnlSol / pnlPct is noisy near 0, and undefined at 0).

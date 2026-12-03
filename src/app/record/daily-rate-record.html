@@ -14,7 +14,7 @@
       <p class="px-4 text-sm text-muted-foreground">No positions closed in the last {{ r.days }} days while the app was on.@if (r.lastLogAt) { The position log last updated {{ r.lastLogAt | date: 'd MMM HH:mm' }}. }</p>
     } @else {
       <p class="px-4 text-sm">
-        <span class="font-mono" [class.text-hold]="r.netSol > 0" [class.text-close]="r.netSol < 0">{{ sol(r.netSol) }}</span> over {{ r.n }} closed position{{ r.n === 1 ? '' : 's' }} ({{ r.winners }} up):
+        Last {{ r.days }} days: <span class="font-mono" [class.text-hold]="r.netSol > 0" [class.text-close]="r.netSol < 0">{{ sol(r.netSol) }}</span> over {{ r.n }} closed position{{ r.n === 1 ? '' : 's' }} ({{ r.winners }} up):
         <span class="font-mono">{{ sol(r.perDay) }}</span> a day, <span class="font-mono">{{ pctText(r) }}</span> per day on the SOL in pools.
       </p>
       <div hlmTableContainer class="px-4">
