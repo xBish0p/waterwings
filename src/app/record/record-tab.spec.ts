@@ -89,7 +89,7 @@ describe('Track record tab', () => {
   });
 
   it('Your rate: net, per day and per SOL-day, by size and alone vs alongside; 30d reloads', () => {
-    const rate: DailyRate = { days: 7, perDay: 0.05, ...group(4, 0.35, 1.2), bySize: [{ band: 'under 2 SOL', ...group(1, -0.1, -2) }, { band: '2-10 SOL', ...group(0, 0) }, { band: '10+ SOL', ...group(3, 0.45, 1.5) }], alone: group(2, 0.2, 1), alongside: group(2, 0.15, 1.4) };
+    const rate: DailyRate = { days: 7, perDay: 0.05, unseen: 2, unsized: 0, ...group(4, 0.35, 1.2), bySize: [{ band: 'under 2 SOL', ...group(1, -0.1, -2) }, { band: '2-10 SOL', ...group(0, 0) }, { band: '10+ SOL', ...group(3, 0.45, 1.5) }], alone: group(2, 0.2, 1), alongside: group(2, 0.15, 1.4) };
     const { el, daily } = make('server', [], rate);
     const text = el.querySelector('app-daily-rate-record')!.textContent!;
     expect(text).toContain('0.350 SOL over 4 closed positions (3 up)');
@@ -98,13 +98,15 @@ describe('Track record tab', () => {
     expect(rows.map((r) => r[0])).toEqual(['under 2 SOL', '2-10 SOL', '10+ SOL', 'Alone (nothing else open)', 'Alongside another']);
     expect(rows[0].slice(3)).toEqual(['−0.100 SOL', '-2.00%']);
     expect(rows[1][4]).toBe('–');
+    expect(text).toContain('2 positions left out: closed while the app was off');
+    expect(text).not.toContain("size couldn't be told");
     [...el.querySelectorAll<HTMLButtonElement>('app-daily-rate-record button')].find((b) => b.textContent?.trim() === '30d')!.click();
     expect(daily.load).toHaveBeenCalledWith(30);
   });
 
   it('Your rate with nothing closed says so, with when the position log last updated', () => {
-    const empty: DailyRate = { days: 7, perDay: 0, ...group(0, 0), lastLogAt: new Date(2026, 10, 19, 13, 48).getTime(), bySize: [], alone: group(0, 0), alongside: group(0, 0) };
+    const empty: DailyRate = { days: 7, perDay: 0, unseen: 0, unsized: 0, ...group(0, 0), lastLogAt: new Date(2026, 10, 19, 13, 48).getTime(), bySize: [], alone: group(0, 0), alongside: group(0, 0) };
     const { el } = make('server', [], empty);
-    expect(el.querySelector('app-daily-rate-record')!.textContent).toContain('No positions closed in the last 7 days. The position log last updated 19 Nov 13:48.');
+    expect(el.querySelector('app-daily-rate-record')!.textContent).toContain('No positions closed in the last 7 days while the app was on. The position log last updated 19 Nov 13:48.');
   });
 });

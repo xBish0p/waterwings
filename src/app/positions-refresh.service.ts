@@ -298,6 +298,7 @@ export class PositionsRefreshService {
       this.raw = { holdings, pools, risks, paces, longs };
       this.reassess(now);
       this.lastRun.set(new Date(now));
+      this.logHeartbeat(now, holdings.length);
       const tpPass = this.host.positionTps(holdings, paces, pools).catch(() => undefined);
       this.liveTick().catch(() => undefined);
       // Journal the outlooks and score earlier ones in the background; never blocks the check.
@@ -532,6 +533,18 @@ export class PositionsRefreshService {
       since: s.since || undefined,
     };
     void postJson(`${location.origin}/api/journal/position-log`, row).catch(() => undefined);
+  }
+
+  /**
+   * A heartbeat in the position log after each clean refresh (every wallet read), at most every 5 minutes:
+   * a position missing after it has closed, which the daily rate (server/daily-rate.mjs) needs to tell from
+   * the app being off. Skipped after a wallet error, so a failed read never looks like a close.
+   */
+  private heartbeatAt = 0;
+  private logHeartbeat(now: number, open: number): void {
+    if (this.wallets.walletErrors().length || now - this.heartbeatAt < 5 * 60_000) return;
+    this.heartbeatAt = now;
+    void postJson(`${location.origin}/api/journal/position-log`, { id: `heartbeat:${now}`, t: now, heartbeat: true, open }).catch(() => undefined);
   }
 
   /** Meteora 5-minute bars: entry once per run, now at most every 5 minutes per pool. */

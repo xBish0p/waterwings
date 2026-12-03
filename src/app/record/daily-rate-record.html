@@ -11,7 +11,7 @@
     <p class="px-4 text-xs text-close">Couldn't read your rate: {{ e }}</p>
   } @else if (svc.rate(); as r) {
     @if (!r.n) {
-      <p class="px-4 text-sm text-muted-foreground">No positions closed in the last {{ r.days }} days.@if (r.lastLogAt) { The position log last updated {{ r.lastLogAt | date: 'd MMM HH:mm' }}. }</p>
+      <p class="px-4 text-sm text-muted-foreground">No positions closed in the last {{ r.days }} days while the app was on.@if (r.lastLogAt) { The position log last updated {{ r.lastLogAt | date: 'd MMM HH:mm' }}. }</p>
     } @else {
       <p class="px-4 text-sm">
         <span class="font-mono" [class.text-hold]="r.netSol > 0" [class.text-close]="r.netSol < 0">{{ sol(r.netSol) }}</span> over {{ r.n }} closed position{{ r.n === 1 ? '' : 's' }} ({{ r.winners }} up):
@@ -29,6 +29,12 @@
           </tbody>
         </table>
       </div>
+    }
+    @if (r.unseen || r.unsized) {
+      <p class="px-4 text-xs text-muted-foreground">
+        @if (r.unseen) { {{ r.unseen }} position{{ r.unseen === 1 ? '' : 's' }} left out: closed while the app was off, so the last PnL seen may not be the result. }
+        @if (r.unsized) { {{ r.unsized }} counted in Net but not in Per SOL-day or the size rows: the size couldn't be told (never off 0 %). }
+      </p>
     }
     <p class="px-4 text-xs text-muted-foreground">From closed positions in the position log, fee-inclusive. "Per SOL-day" is net SOL divided by the SOL in pools times the days held: the rate compounding needs, not counting idle time. Small samples move a lot.</p>
   }
