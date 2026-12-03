@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { PerfService, RenderTimer, STEP_MS, TAB_NAMES, contextAt, labelOf, providePerfRenders, stepsAt } from './perf';
+import { FREED_MB, PerfService, RenderTimer, STEP_MS, TAB_NAMES, freedSince, heapMb, contextAt, labelOf, providePerfRenders, stepsAt } from './perf';
 
 describe('freeze recorder', () => {
   it('says what was going on when the page froze', () => {
@@ -27,7 +27,7 @@ describe('freeze recorder', () => {
   });
 
   it('names every top tab', () => {
-    expect(Object.values(TAB_NAMES)).toEqual(['Positions', 'Pool check', 'Track record', 'Settings']);
+    expect(Object.values(TAB_NAMES)).toEqual(['Positions', 'Pool check', 'Track record', 'Settings', 'Changes']);
   });
 });
 
@@ -82,5 +82,30 @@ describe('render timer', () => {
     expect(render).toBeDefined();
     expect(render!.ms).toBeGreaterThanOrEqual(STEP_MS);
     fixture.destroy();
+  });
+
+  it('memory: heap in MB where Chrome offers it, and freed memory noted from 20 MB', () => {
+    expect(heapMb({ memory: { usedJSHeapSize: 123_456_789, totalJSHeapSize: 200_000_000 } })).toEqual({ mb: 123.5, totalMb: 200 });
+    expect(heapMb({})).toBeUndefined();
+    expect(freedSince(undefined, 100)).toBeUndefined();
+    expect(freedSince(150, 140)).toBeUndefined();
+    expect(freedSince(150, 150 - FREED_MB)).toBe(FREED_MB);
+  });
+
+  it("a memory sample carries the heap, what was freed and each store's size", () => {
+    const perf = TestBed.inject(PerfService);
+    let n = 3;
+    perf.size('predictions', () => n);
+    perf.size('broken', () => {
+      throw new Error('x');
+    });
+    perf.sampleMemory({ mb: 300, totalMb: 400 });
+    n = 4;
+    perf.sampleMemory({ mb: 250, totalMb: 400 });
+    const rows = (perf as unknown as { rows: { kind: string; mb?: number; freedMb?: number; sizes?: Record<string, number> }[] }).rows.filter((r) => r.kind === 'mem');
+    expect(rows.map((r) => [r.mb, r.freedMb, r.sizes])).toEqual([
+      [300, undefined, { predictions: 3 }],
+      [250, 50, { predictions: 4 }],
+    ]);
   });
 });

@@ -12,13 +12,37 @@ import { Injectable, Provider, inject, ɵTracingService as TracingService, type 
 export interface PerfRow {
   id: string;
   t: number;
-  kind: 'long' | 'input' | 'step';
+  kind: 'long' | 'input' | 'step' | 'mem';
   ms: number;
   /** For an input: click, keydown…; for a step: its name; for a long task: 'no step' when no step overlapped it. */
   what?: string;
   /** What was going on: steps running, focus just regained, a recent click or scroll. */
   ctx?: string;
   hidden?: boolean;
+  /** For a memory sample: the page's JS heap in use and allocated, MB (Chrome only). */
+  mb?: number;
+  totalMb?: number;
+  /** For a memory sample: MB freed since the last sample (a garbage collection), when 20 MB or more. */
+  freedMb?: number;
+  /** For a memory sample: how many rows each big in-memory store holds. */
+  sizes?: Record<string, number>;
+}
+
+/** A memory sample every minute. */
+export const MEM_EVERY_MS = 60_000;
+/** A heap drop at least this big between samples is noted as freed memory. */
+export const FREED_MB = 20;
+
+/** The heap Chrome reports (performance.memory), in MB; undefined where it isn't offered. */
+export function heapMb(p: { memory?: { usedJSHeapSize: number; totalJSHeapSize: number } } = performance as never): { mb: number; totalMb: number } | undefined {
+  const m = p.memory;
+  return m ? { mb: Math.round(m.usedJSHeapSize / 1e5) / 10, totalMb: Math.round(m.totalJSHeapSize / 1e5) / 10 } : undefined;
+}
+
+/** How much was freed since the previous sample, when it's worth noting. */
+export function freedSince(prevMb: number | undefined, mb: number): number | undefined {
+  const freed = prevMb === undefined ? 0 : Math.round((prevMb - mb) * 10) / 10;
+  return freed >= FREED_MB ? freed : undefined;
 }
 
 /** Long tasks shorter than this aren't kept. */
@@ -57,7 +81,7 @@ export function contextAt(t: number, end: number, s: { steps: Step[]; focusAt: n
 }
 
 /** The top tabs' names as the log gives them ("render Pool check"). */
-export const TAB_NAMES: Record<string, string> = { positions: 'Positions', check: 'Pool check', record: 'Track record', settings: 'Settings' };
+export const TAB_NAMES: Record<string, string> = { positions: 'Positions', check: 'Pool check', record: 'Track record', settings: 'Settings', changes: 'Changes' };
 
 /**
  * Angular's tracing action for a render pass: the whole tick, so change detection plus the effects,
@@ -118,6 +142,9 @@ export class PerfService {
   private scrollAt = -1e9;
   private click?: { at: number; label: string };
   private seq = 0;
+  /** Big in-memory stores, counted in each memory sample (see `size`). */
+  private readonly sizers = new Map<string, () => number>();
+  private lastMb?: number;
 
   /** What the page shows, for naming render steps; AppStartup sets it to the open tab's name. */
   renderLabel: () => string = () => 'app';
@@ -152,6 +179,28 @@ export class PerfService {
       }).observe({ type: 'event', buffered: true, durationThreshold: LONG_MS } as PerformanceObserverInit);
     } catch {}
     setInterval(() => void this.flush(), 30_000);
+    setInterval(() => this.sampleMemory(), MEM_EVERY_MS);
+  }
+
+  /** Counts a store's rows in each memory sample, e.g. size('predictions', () => list().length). */
+  size(name: string, count: () => number): void {
+    this.sizers.set(name, count);
+  }
+
+  /** One memory row: heap in use, heap allocated, MB freed since the last one, and the stores' sizes. */
+  sampleMemory(heap = heapMb()): void {
+    if (!heap) return;
+    const sizes: Record<string, number> = {};
+    for (const [name, count] of this.sizers) {
+      try {
+        sizes[name] = count();
+      } catch {
+        // A store that can't be counted is left out.
+      }
+    }
+    const t = Date.now();
+    this.rows.push({ id: `${t}:mem:${++this.seq}`, t, kind: 'mem', ms: 0, what: 'heap', ...heap, freedMb: freedSince(this.lastMb, heap.mb), sizes, hidden: document.hidden || undefined });
+    this.lastMb = heap.mb;
   }
 
   /** Times a synchronous step (a computed, a re-assess…) and returns its result. */
