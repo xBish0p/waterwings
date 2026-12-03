@@ -14,8 +14,8 @@ import { busyHourAhead } from '../rhythm';
 
 /**
  * Signals: token and pool volume, volume vs the hour's normal, your own record here, accumulation,
- * borrowed history, holders loading, rug risk and the gamble fee tier, linked holders, clusters,
- * group exits, watched wallets and the market's busy hour ahead.
+ * borrowed history, holders loading, the gamble fee tier, linked holders, clusters, group exits,
+ * watched wallets and the market's busy hour ahead: the always-visible strip at the foot of the card.
  */
 @Component({
   selector: 'app-result-signals',

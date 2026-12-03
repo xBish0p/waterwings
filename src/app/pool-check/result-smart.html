@@ -1,7 +1,7 @@
 @let cr = result();
 @if (cr.smart; as sm) {
   <!-- Smart LP: the proven wallets in this pool at the alert. Shown and logged only, not part of the calls. -->
-  <details class="px-5 text-sm" open>
+  <details class="text-sm" open>
     <summary class="cursor-pointer select-none text-muted-foreground" title="From the Smart LP alert. Shown and logged only: not part of the calls until its track record says it helps.">🧠 {{ smartLine(sm) }}</summary>
     <div hlmTableContainer class="mt-2">
       <table hlmTable>

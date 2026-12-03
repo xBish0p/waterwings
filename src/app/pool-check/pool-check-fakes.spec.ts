@@ -11,6 +11,7 @@ import { RhythmService } from '../rhythm.service';
 import { PersonalService } from '../personal.service';
 import { UsageStore } from '../usage.store';
 import { KnownLpsService } from '../known-lps/known-lps.service';
+import { TrackRecordStore } from '../track-record.store';
 import { Prediction } from '../learn';
 import { Shape } from '../sided';
 import { SNAPSHOT_VERSION } from '../check-log';
@@ -135,6 +136,7 @@ export function fakeServices() {
     { provide: PersonalService, useValue: { allRuns: signal([]) } },
     { provide: UsageStore, useValue: { stAsOf: () => 'just now' } },
     { provide: KnownLpsService, useValue: { byPool: signal(new Map()), check: async () => undefined } },
+    { provide: TrackRecordStore, useValue: { horizonAccuracy: signal({ quick: { Go: { right: 24, total: 35 }, Caution: { right: 0, total: 0 }, Skip: { right: 0, total: 0 } } }) } },
   ];
   return { state, check, providers };
 }

@@ -132,6 +132,7 @@ function jupiter(key: () => string): RiskProvider {
       const a = t.audit ?? {};
       return {
         symbol: t.symbol,
+        logo: typeof t.icon === 'string' && /^https:\/\//.test(t.icon) ? t.icon : undefined,
         organicScore: num(t.organicScore),
         topHoldersPct: num(a.topHoldersPercentage),
         devPct: num(a.devBalancePercentage),

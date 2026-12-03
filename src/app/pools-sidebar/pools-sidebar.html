@@ -83,7 +83,7 @@
         <button hlmBtn size="xs" type="button" [variant]="feedAge() === a.id ? 'secondary' : 'ghost'" [attr.aria-pressed]="feedAge() === a.id" (click)="setFeedAge(a.id)" [title]="a.days ? 'Tokens checked or alerted in the last ' + (a.days === 1 ? 'day' : a.days + ' days') + ', plus pinned ones' : 'Every saved check'">{{ a.label }}</button>
       }
     </span>
-    <span class="text-xs text-muted-foreground" title="The call: Quick (next 20 min) · Hold (1-4h). The marks after it: how each turned out, Quick at 20 min, Hold at 4h (✓ right, ✗ wrong, ~ pending)">Quick · Hold</span>
+    <span class="text-xs text-muted-foreground" title="The call: Quick (next 20 min) · Hold (1-4h). The mark after it: how the 10-30 min call turned out at 20 min (✓ right, ✗ wrong, ~ pending)">Quick · Hold</span>
   </div>
   @if (removedRow(); as rr) {
     <p class="mx-4 flex items-center justify-between rounded-md border bg-muted/40 px-2 py-1 text-xs" role="status">Removed a {{ rr.symbol }} check. <button hlmBtn variant="ghost" size="xs" type="button" (click)="undoRemoveRow()">Undo</button></p>
