@@ -6,19 +6,48 @@ import { Injectable, Provider, inject, ɵTracingService as TracingService, type 
  * (press to screen update), the app's own heavy steps, and slow render passes ("render Positions":
  * Angular's change detection and after-render hooks, named after the tab on screen), each with its
  * context. A long task that no step overlaps says so (`what: 'no step'`). Rows go to data/perf.jsonl
- * every 30 s: milliseconds, step names and short control labels only.
+ * every 30 s: milliseconds, step names and short control labels only, plus a memory row a minute (heap MB and
+ * how many rows the big stores hold).
  */
 
 export interface PerfRow {
   id: string;
   t: number;
-  kind: 'long' | 'input' | 'step';
+  kind: 'long' | 'input' | 'step' | 'mem';
   ms: number;
   /** For an input: click, keydown…; for a step: its name; for a long task: 'no step' when no step overlapped it. */
   what?: string;
   /** What was going on: steps running, focus just regained, a recent click or scroll. */
   ctx?: string;
   hidden?: boolean;
+  /** For a memory sample: the page's JS heap in use and allocated, MB (Chrome only). */
+  mb?: number;
+  totalMb?: number;
+  /** For a memory sample: the minute's highest heap reading, MB. */
+  peakMb?: number;
+  /** For a memory sample: the minute's biggest drop between two 10 s readings (a garbage collection), from 10 MB, and when. */
+  freedMb?: number;
+  freedAt?: number;
+  /** For a memory sample: how many rows each big in-memory store holds. */
+  sizes?: Record<string, number>;
+}
+
+/** The heap is read every 10 s; one memory row sums up each minute (6 readings). */
+export const MEM_TICK_MS = 10_000;
+export const MEM_TICKS_PER_ROW = 6;
+/** A drop at least this big between two readings is noted as freed memory. */
+export const FREED_MB = 10;
+
+/** The heap Chrome reports (performance.memory), in MB; undefined where it isn't offered. */
+export function heapMb(p: { memory?: { usedJSHeapSize: number; totalJSHeapSize: number } } = performance as never): { mb: number; totalMb: number } | undefined {
+  const m = p.memory;
+  return m ? { mb: Math.round(m.usedJSHeapSize / 1e5) / 10, totalMb: Math.round(m.totalJSHeapSize / 1e5) / 10 } : undefined;
+}
+
+/** How much was freed since the previous reading, when it's worth noting. */
+export function freedSince(prevMb: number | undefined, mb: number): number | undefined {
+  const freed = prevMb === undefined ? 0 : Math.round((prevMb - mb) * 10) / 10;
+  return freed >= FREED_MB ? freed : undefined;
 }
 
 /** Long tasks shorter than this aren't kept. */
@@ -57,7 +86,7 @@ export function contextAt(t: number, end: number, s: { steps: Step[]; focusAt: n
 }
 
 /** The top tabs' names as the log gives them ("render Pool check"). */
-export const TAB_NAMES: Record<string, string> = { positions: 'Positions', check: 'Pool check', record: 'Track record', settings: 'Settings' };
+export const TAB_NAMES: Record<string, string> = { positions: 'Positions', check: 'Pool check', record: 'Track record', settings: 'Settings', changes: 'Changes' };
 
 /**
  * Angular's tracing action for a render pass: the whole tick, so change detection plus the effects,
@@ -118,6 +147,10 @@ export class PerfService {
   private scrollAt = -1e9;
   private click?: { at: number; label: string };
   private seq = 0;
+  /** Big in-memory stores, counted in each memory sample (see `size`). */
+  private readonly sizers = new Map<string, () => number>();
+  /** The current minute's readings: the last one, the highest, and the biggest drop between two. */
+  private mem: { lastMb?: number; peakMb: number; freedMb?: number; freedAt?: number; ticks: number } = { peakMb: 0, ticks: 0 };
 
   /** What the page shows, for naming render steps; AppStartup sets it to the open tab's name. */
   renderLabel: () => string = () => 'app';
@@ -152,6 +185,34 @@ export class PerfService {
       }).observe({ type: 'event', buffered: true, durationThreshold: LONG_MS } as PerformanceObserverInit);
     } catch {}
     setInterval(() => void this.flush(), 30_000);
+    setInterval(() => this.memTick(), MEM_TICK_MS);
+  }
+
+  /** Counts a store's rows in each memory sample, e.g. size('predictions', () => list().length). */
+  size(name: string, count: () => number): void {
+    this.sizers.set(name, count);
+  }
+
+  /** One heap reading (every 10 s); every 6th adds a memory row for the minute: heap in use and allocated,
+   *  the minute's peak, its biggest drop between readings (and when), and the stores' sizes. */
+  memTick(heap = heapMb(), t = Date.now()): void {
+    if (!heap) return;
+    const m = this.mem;
+    const freed = freedSince(m.lastMb, heap.mb);
+    if (freed !== undefined && freed > (m.freedMb ?? 0)) Object.assign(m, { freedMb: freed, freedAt: t });
+    m.lastMb = heap.mb;
+    m.peakMb = Math.max(m.peakMb, heap.mb);
+    if (++m.ticks < MEM_TICKS_PER_ROW) return;
+    const sizes: Record<string, number> = {};
+    for (const [name, count] of this.sizers) {
+      try {
+        sizes[name] = count();
+      } catch {
+        // A store that can't be counted is left out.
+      }
+    }
+    this.rows.push({ id: `${t}:mem:${++this.seq}`, t, kind: 'mem', ms: 0, what: 'heap', ...heap, peakMb: m.peakMb, freedMb: m.freedMb, freedAt: m.freedAt, sizes, hidden: document.hidden || undefined });
+    this.mem = { lastMb: heap.mb, peakMb: 0, ticks: 0 };
   }
 
   /** Times a synchronous step (a computed, a re-assess…) and returns its result. */

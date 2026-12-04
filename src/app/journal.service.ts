@@ -222,6 +222,8 @@ export class JournalService {
   });
   readonly checks = computed(() => checkRecord(this.predictions(), this.outcomes()));
   readonly checkCount = computed(() => this.predictions().filter((p) => p.kind === 'check').length);
+  /** Row counts in the freeze log's memory samples (the journal is the biggest thing kept in memory). */
+  private readonly sized = (this.perf.size('predictions', () => this.predictions().length), this.perf.size('outcomes', () => this.outcomes().length));
   /** Pool checks, newest first. */
   readonly checkRows = computed(() => this.perf.measure('journal checks', () => this.predictions().filter((p) => p.kind === 'check').sort((a, b) => b.t - a.t)));
 

@@ -1,0 +1,41 @@
+<section hlmCard class="gap-3 py-4">
+  <div class="flex items-center justify-between gap-2 px-4">
+    <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Your rate</h2>
+    <span class="flex items-center gap-1" role="group" aria-label="Window">
+      @for (d of windows; track d) {
+        <button hlmBtn size="xs" type="button" [variant]="svc.days() === d ? 'secondary' : 'ghost'" [attr.aria-pressed]="svc.days() === d" (click)="svc.load(d)">{{ d }}d</button>
+      }
+    </span>
+  </div>
+  @if (svc.error(); as e) {
+    <p class="px-4 text-xs text-close">Couldn't read your rate: {{ e }}</p>
+  } @else if (svc.rate(); as r) {
+    @if (!r.n) {
+      <p class="px-4 text-sm text-muted-foreground">No positions closed in the last {{ r.days }} days while the app was on.@if (r.lastLogAt) { The position log last updated {{ r.lastLogAt | date: 'd MMM HH:mm' }}. }</p>
+    } @else {
+      <p class="px-4 text-sm">
+        Last {{ r.days }} days: <span class="font-mono" [class.text-hold]="r.netSol > 0" [class.text-close]="r.netSol < 0">{{ sol(r.netSol) }}</span> over {{ r.n }} closed position{{ r.n === 1 ? '' : 's' }} ({{ r.winners }} up):
+        <span class="font-mono">{{ sol(r.perDay) }}</span> a day, <span class="font-mono">{{ pctText(r) }}</span> per day on the SOL in pools.
+      </p>
+      <div hlmTableContainer class="px-4">
+        <table hlmTable>
+          <thead hlmTHead><tr hlmTr><th hlmTh>Positions</th><th hlmTh class="text-right">Closed</th><th hlmTh class="text-right">Up</th><th hlmTh class="text-right">Net</th><th hlmTh class="text-right">Per SOL-day</th></tr></thead>
+          <tbody hlmTBody>
+            @for (g of r.bySize; track g.band) {
+              <tr hlmTr><td hlmTd>{{ g.band }}</td><td hlmTd class="text-right font-mono">{{ g.n }}</td><td hlmTd class="text-right font-mono">{{ g.winners }}</td><td hlmTd class="text-right font-mono">{{ sol(g.netSol) }}</td><td hlmTd class="text-right font-mono">{{ pctText(g) }}</td></tr>
+            }
+            <tr hlmTr><td hlmTd>Alone (nothing else open)</td><td hlmTd class="text-right font-mono">{{ r.alone.n }}</td><td hlmTd class="text-right font-mono">{{ r.alone.winners }}</td><td hlmTd class="text-right font-mono">{{ sol(r.alone.netSol) }}</td><td hlmTd class="text-right font-mono">{{ pctText(r.alone) }}</td></tr>
+            <tr hlmTr><td hlmTd>Alongside another</td><td hlmTd class="text-right font-mono">{{ r.alongside.n }}</td><td hlmTd class="text-right font-mono">{{ r.alongside.winners }}</td><td hlmTd class="text-right font-mono">{{ sol(r.alongside.netSol) }}</td><td hlmTd class="text-right font-mono">{{ pctText(r.alongside) }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    }
+    @if (r.unseen || r.unsized) {
+      <p class="px-4 text-xs text-muted-foreground">
+        @if (r.unseen) { {{ r.unseen }} position{{ r.unseen === 1 ? '' : 's' }} left out: closed while the app was off, so the last PnL seen may not be the result. }
+        @if (r.unsized) { {{ r.unsized }} counted in Net but not in Per SOL-day or the size rows: the size couldn't be told (never off 0 %). }
+      </p>
+    }
+    <p class="px-4 text-xs text-muted-foreground">From closed positions in the position log, fee-inclusive. "Per SOL-day" is net SOL divided by the SOL in pools times the days held: the rate compounding needs, not counting idle time. Small samples move a lot.</p>
+  }
+</section>

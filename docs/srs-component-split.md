@@ -220,9 +220,9 @@ That makes 15 WPs. At most 4 run at once (waves 1 and 4); waves 2 and 3 have 3 a
 
 Status: approved; WP-0 started 1 Dec 2026.
 
-## 9. Status (2 Dec 2026)
+## 9. Status (3 Dec 2026)
 
-All 15 work packages are done: WP-0 to WP-5 (WP-5 on `review/wp5-tidy`, waiting for review).
+All 15 work packages are done and merged (WP-5 on 2 Dec).
 
 | After | `app.ts` | `app.html` |
 |---|---|---|
@@ -244,4 +244,29 @@ WP-5 in short:
   `recovery.ts`, `cards.ts`, `poolcheck.ts`), with specs.
 - CLAUDE.md carries the rule: App is a shell; state lives in stores and services.
 
-After-measurement: (filled in from the live freeze log after a day of use)
+### After-measurement (3 Dec 2026)
+
+From Corey's own app (`data/perf.jsonl`), counting only hours with log entries ("active hours"), and leaving out
+reloads from merges. Freezes are long tasks of 100 ms or more.
+
+| Window | Active hours | Frozen per hour | Freezes ≥ 1 s | Longest |
+|---|---|---|---|---|
+| Before the worker fix (17–18 Nov) | 2 | 48.6 s | 16 | 7.6 s |
+| After the worker fix, before the split (18 Nov–1 Dec) | 18 | 0.5 s | 0 | 1.0 s |
+| After the split (2 Dec 11:38–3 Dec 17:00) | 31 | 3.3 s | 11 | 3.3 s |
+
+Read honestly:
+- **Freezes got worse after the split, not better.** The fair comparison is the middle row. An earlier
+  report to Corey compared against the first row and called it an improvement; that was wrong.
+- **The measured steps are fast.** Pools list redraw: median 34 ms (40 ms before). Pool check render:
+  median 32 ms, Positions 26 ms, Settings 58 ms (no render timing existed before WP-0, so no before figure).
+  Positions refresh: median 0.35 s, was 3.4 s.
+- **The new freezes are outside every measured step.** 54% of frozen time overlaps no step, and every one of
+  the ≥ 1 s freezes happened with the Pool check tab open and the Pools list updating, while every step around
+  it took under 0.2 s.
+- **Other things changed in the same window**, so the split isn't the only suspect: the Pool check card
+  redesign and the Changes tab (2 Dec, 21:57), and the longest continuous run of the app so far (34 h).
+- **Not measured: memory.** Garbage-collection pauses after a long run with the whole journal in memory
+  (about 20 MB of predictions and 21 MB of outcomes on disk) fit this pattern. `review/memory-log` adds a
+  memory sample every minute; the next step is to read it after a day and match freezes to heap drops.
+

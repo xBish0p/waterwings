@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { PerfService, RenderTimer, STEP_MS, TAB_NAMES, contextAt, labelOf, providePerfRenders, stepsAt } from './perf';
+import { FREED_MB, PerfService, RenderTimer, STEP_MS, TAB_NAMES, freedSince, heapMb, contextAt, labelOf, providePerfRenders, stepsAt } from './perf';
 
 describe('freeze recorder', () => {
   it('says what was going on when the page froze', () => {
@@ -27,7 +27,7 @@ describe('freeze recorder', () => {
   });
 
   it('names every top tab', () => {
-    expect(Object.values(TAB_NAMES)).toEqual(['Positions', 'Pool check', 'Track record', 'Settings']);
+    expect(Object.values(TAB_NAMES)).toEqual(['Positions', 'Pool check', 'Track record', 'Settings', 'Changes']);
   });
 });
 
@@ -82,5 +82,31 @@ describe('render timer', () => {
     expect(render).toBeDefined();
     expect(render!.ms).toBeGreaterThanOrEqual(STEP_MS);
     fixture.destroy();
+  });
+
+  it('memory: heap in MB where Chrome offers it, and freed memory noted from 20 MB', () => {
+    expect(heapMb({ memory: { usedJSHeapSize: 123_456_789, totalJSHeapSize: 200_000_000 } })).toEqual({ mb: 123.5, totalMb: 200 });
+    expect(heapMb({})).toBeUndefined();
+    expect(freedSince(undefined, 100)).toBeUndefined();
+    expect(freedSince(150, 145)).toBeUndefined();
+    expect(freedSince(150, 150 - FREED_MB)).toBe(FREED_MB);
+  });
+
+  it("a memory row a minute: the heap, the minute's peak, its biggest drop and when, and each store's size", () => {
+    const perf = TestBed.inject(PerfService);
+    let n = 3;
+    perf.size('predictions', () => n);
+    perf.size('broken', () => {
+      throw new Error('x');
+    });
+    // Six readings 10 s apart: up to 330, a 60 MB drop at t=4, then 280.
+    [300, 320, 330, 270, 275, 280].forEach((mb, i) => perf.memTick({ mb, totalMb: 400 }, i));
+    n = 4;
+    [281, 282, 283, 284, 285, 286].forEach((mb, i) => perf.memTick({ mb, totalMb: 400 }, 10 + i));
+    const rows = (perf as unknown as { rows: { kind: string; mb?: number; peakMb?: number; freedMb?: number; freedAt?: number; sizes?: Record<string, number> }[] }).rows.filter((r) => r.kind === 'mem');
+    expect(rows.map((r) => [r.mb, r.peakMb, r.freedMb, r.freedAt, r.sizes])).toEqual([
+      [280, 330, 60, 3, { predictions: 3 }],
+      [286, 286, undefined, undefined, { predictions: 4 }],
+    ]);
   });
 });
