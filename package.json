@@ -9,7 +9,7 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "ting-login": "node scripts/ting-login.mjs",
-    "test:server": "node --test server/ting.test.mjs server/forms.test.mjs server/gt-proxy.test.mjs server/backup.test.mjs server/lp-flow.test.mjs server/changes.test.mjs server/activity.test.mjs",
+    "test:server": "node --test server/ting.test.mjs server/forms.test.mjs server/gt-proxy.test.mjs server/backup.test.mjs server/lp-flow.test.mjs server/changes.test.mjs server/activity.test.mjs server/daily-rate.test.mjs",
     "ting-status": "node scripts/ting-status.mjs",
     "lint": "eslint .",
     "check": "eslint . && ng build --configuration development && ng test --watch=false --browsers=ChromeHeadlessCI && npm run test:server"

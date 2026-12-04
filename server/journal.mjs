@@ -21,6 +21,7 @@ import { backupData, backupDir } from './backup.mjs';
 import { createLpFlow, POLL_MS } from './lp-flow.mjs';
 import { diffOf, discardChange, fromApp, listChanges, mergeChange, shotOf } from './changes.mjs';
 import { buildActivity } from './activity.mjs';
+import { dailyRate } from './daily-rate.mjs';
 
 const PORT = Number(process.env.JOURNAL_PORT ?? 4310);
 const DATA = process.env.JOURNAL_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -163,6 +164,11 @@ createServer(async (req, res) => {
       if (!pool) return send(res, 400, { error: 'pool missing' });
       const [positionLog, alerts] = await Promise.all([readJsonl(FILES['position-log']), readJsonl(FILES['alerts-log'])]);
       return send(res, 200, buildActivity({ positionLog, alerts }, { pool, card: u.searchParams.get('card') ?? '', since: Number(u.searchParams.get('since')) || 0 }));
+    }
+    // Your real rate (Track record): closed positions from the position log, net SOL per day and per SOL-day.
+    if (kind === 'daily-rate' && req.method === 'GET') {
+      const days = Math.min(90, Math.max(1, Number(u.searchParams.get('days')) || 7));
+      return send(res, 200, dailyRate(await readJsonl(FILES['position-log']), { days }));
     }
     if (kind === 'changes/diff' && req.method === 'GET') {
       try {
