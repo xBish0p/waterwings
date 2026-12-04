@@ -1,0 +1,47 @@
+@let r = row();
+<button type="button" class="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm hover:bg-muted/50" [attr.aria-expanded]="isOpen()" (click)="toggle()">
+  <span class="w-24 shrink-0 font-mono text-xs text-muted-foreground" [title]="r.t | date: 'd MMM y HH:mm:ss'">{{ r.t | date: 'd MMM HH:mm' }}</span>
+  <span class="shrink-0" aria-hidden="true">{{ icon() }}</span>
+  <span class="min-w-0 flex-1 truncate" [title]="sourceName()"><span class="font-medium">{{ safe(r.name) }}</span></span>
+  @switch (r.type) {
+    @case ('check') {
+      <span class="shrink-0 text-xs">Quick <b [class]="tone(r.quick)">{{ r.quick ? callLabel[r.quick] : '–' }}</b> {{ r.quickMark }}</span>
+      <span class="shrink-0 text-xs">Hold <b [class]="tone(r.hold)">{{ r.hold ? callLabel[r.hold] : '–' }}</b> {{ r.holdMark }}</span>
+      <span class="w-14 shrink-0 text-right font-mono text-xs" [title]="'Net at 4 h, fees in' + (r.marks.h4?.priceOnly ? ' (price only)' : '')" [class.text-hold]="(r.marks.h4?.netPct ?? 0) > 0" [class.text-close]="(r.marks.h4?.netPct ?? 0) < 0">{{ net(r.marks.h4?.netPct) }}</span>
+    }
+    @case ('alert') {
+      <span class="shrink-0 truncate text-xs text-muted-foreground">
+        @if (r.fields?.['feesSol'] != null) { fees {{ r.fields?.['feesSol'] }} SOL }
+        @if (r.smart?.walletCount) { {{ r.smart?.walletCount }} wallets }
+        @if (r.smart?.binStep) { · bin step {{ r.smart?.binStep }} }
+      </span>
+    }
+    @case ('position') {
+      <span class="shrink-0 text-xs" [class]="kindTone(r.kind)">{{ r.kind }}</span>
+    }
+  }
+</button>
+@if (isOpen()) {
+  <div class="flex flex-col gap-2 px-2 pb-3 pl-28 text-sm">
+    <span class="text-xs text-muted-foreground">{{ sourceName() }} · {{ r.t | date: 'd MMM y HH:mm:ss' }}</span>
+    @switch (r.type) {
+      @case ('check') {
+        <span>{{ r.label }}@if (r.score !== undefined) { ({{ r.score }}/100) } · Quick <b [class]="tone(r.quick)">{{ r.quick ? callLabel[r.quick] : '–' }}</b> · Hold <b [class]="tone(r.hold)">{{ r.hold ? callLabel[r.hold] : '–' }}</b></span>
+        <span class="text-xs text-muted-foreground">Plan: {{ r.plan.depositSol ?? '–' }} SOL · {{ r.plan.bins ?? '–' }} bins · {{ r.plan.shape ?? '–' }} · bin step {{ r.plan.binStep ?? '–' }}@if (r.plan.tpPct !== undefined) { · TP +{{ r.plan.tpPct }}% }@if (r.plan.slPct !== undefined) { · SL −{{ r.plan.slPct }}% }</span>
+        <span class="font-mono text-xs">Net (fees in): 30 min {{ net(r.marks.m30?.netPct) }} · 4 h {{ net(r.marks.h4?.netPct) }} · 24 h {{ net(r.marks.h24?.netPct) }}@if (r.marks.h4?.priceOnly || r.marks.m30?.priceOnly) { <span class="text-muted-foreground">(price only where no share data was saved)</span> }</span>
+        @if (r.reasons.length) {
+          <ul class="list-disc pl-5 text-xs">
+            @for (x of r.reasons; track $index) { <li>{{ safe(x) }}</li> }
+          </ul>
+        }
+        <div><button hlmBtn variant="outline" size="xs" type="button" (click)="openCheck()">Open this check</button></div>
+      }
+      @case ('alert') {
+        <pre class="whitespace-pre-wrap break-words font-sans text-xs">{{ safe(r.text) }}</pre>
+      }
+      @case ('position') {
+        <span class="text-xs">{{ safe(r.body) }}</span>
+      }
+    }
+  </div>
+}

@@ -1,0 +1,29 @@
+@let f = store.filter();
+<div class="flex flex-col gap-2 px-4">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="flex items-center gap-0.5" role="group" aria-label="Since">
+      @for (r of ranges; track r.id) {
+        <button hlmBtn size="xs" type="button" [variant]="f.range === r.id ? 'secondary' : 'ghost'" [attr.aria-pressed]="f.range === r.id" (click)="store.setFilter({ range: r.id })">{{ r.label }}</button>
+      }
+    </span>
+    <input hlmInput type="search" class="h-7 w-44 text-sm" placeholder="Token" aria-label="Search by token" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" [value]="f.q" (input)="search($event)" />
+  </div>
+  <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Sources">
+    @for (s of sources; track s.id) {
+      <button hlmBtn size="xs" type="button" [variant]="f.sources.includes(s.id) ? 'secondary' : 'ghost'" [attr.aria-pressed]="f.sources.includes(s.id)" (click)="store.toggleSource(s.id)">{{ s.label }}</button>
+    }
+    @if (f.sources.length) { <button hlmBtn size="xs" variant="ghost" type="button" (click)="store.setFilter({ sources: [] })">All sources</button> }
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="flex items-center gap-0.5" role="group" aria-label="Call">
+      @for (c of calls; track c.label) {
+        <button hlmBtn size="xs" type="button" [variant]="f.call === c.id ? 'secondary' : 'ghost'" [attr.aria-pressed]="f.call === c.id" (click)="store.setFilter({ call: c.id })">{{ c.label }}</button>
+      }
+    </span>
+    <span class="flex items-center gap-0.5" role="group" aria-label="Result">
+      @for (o of outcomes; track o.label) {
+        <button hlmBtn size="xs" type="button" [variant]="f.outcome === o.id ? 'secondary' : 'ghost'" [attr.aria-pressed]="f.outcome === o.id" [title]="o.title" (click)="store.setFilter({ outcome: o.id })">{{ o.label }}</button>
+      }
+    </span>
+  </div>
+</div>

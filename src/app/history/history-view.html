@@ -1,0 +1,25 @@
+<section hlmCard class="gap-3 py-4">
+  <div class="flex items-center justify-between gap-2 px-4">
+    <h2 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">History@if (store.loaded()) { <span class="normal-case tracking-normal"> · {{ store.total() }}</span> }</h2>
+    @if (store.loading()) { <hlm-spinner aria-label="Loading history" /> }
+  </div>
+  <app-history-filters />
+  @if (store.error(); as e) {
+    <p class="px-4 text-xs text-close">Couldn't read the history: {{ e }}</p>
+  }
+  @if (store.summary(); as s) { <app-history-summary [s]="s" /> }
+  @if (store.rows().length) {
+    <ul class="flex flex-col px-2">
+      @for (r of store.rows(); track r.id) {
+        <li app-history-row [row]="r"></li>
+      }
+    </ul>
+    @if (store.more()) {
+      <div class="px-4">
+        <button hlmBtn variant="outline" size="sm" type="button" [disabled]="store.loading()" (click)="store.load(true)">Load more ({{ store.total() - store.rows().length }} left)</button>
+      </div>
+    }
+  } @else if (store.loaded() && !store.error()) {
+    <p class="px-4 text-sm text-muted-foreground">Nothing matches@if (store.filtered()) { these filters}.</p>
+  }
+</section>

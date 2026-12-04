@@ -1,0 +1,8 @@
+@let v = s();
+<p class="px-4 text-sm">
+  {{ v.alerts }} alert{{ v.alerts === 1 ? '' : 's' }} · {{ v.checks }} check{{ v.checks === 1 ? '' : 's' }} ({{ v.fromAlerts }} from alerts)@if (v.position) { · {{ v.position }} on your positions}.
+  @if (v.quickOpens || v.holdOpens) {
+    <span class="text-muted-foreground">Quick Open right at 30 min: {{ pct(v.quickRight, v.quickJudged) }} of {{ v.quickJudged }}.
+    Hold Open right at 4 h: {{ pct(v.holdRight, v.holdJudged) }} of {{ v.holdJudged }}@if (v.holdMedianNetPct !== undefined) {, median net <span class="font-mono" [class.text-hold]="v.holdMedianNetPct > 0" [class.text-close]="v.holdMedianNetPct < 0">{{ signed(v.holdMedianNetPct) }}</span>}.</span>
+  }
+</p>

@@ -77,6 +77,7 @@ function checkRow(p, outs) {
     source: originOf(p),
     name: p.symbol,
     pool: p.pool,
+    mint: p.mint,
     quick: q,
     hold: h,
     label: p.label,

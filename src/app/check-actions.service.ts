@@ -4,6 +4,7 @@ import { ChecksFeedStore } from './checks-feed.store';
 import { UiPrefsStore } from './ui-prefs.store';
 import { CheckPlan } from './poolcheck';
 import { isOpenCall } from './check-log';
+import { HistoryStore } from './history.store';
 
 /** A check as the Pools card and the search box hand it over. */
 export type CheckRef = { id: string; pool: string; mint?: string; plan?: unknown };
@@ -18,6 +19,7 @@ export class CheckActions {
   private readonly pc = inject(PoolCheckService);
   private readonly feed = inject(ChecksFeedStore);
   private readonly uiPrefs = inject(UiPrefsStore);
+  private readonly history = inject(HistoryStore);
 
   /** The element briefly highlighted after an action ('check-panel', 'log-<id>'). */
   readonly revealed = signal('');
@@ -55,6 +57,7 @@ export class CheckActions {
   /** Puts a past check's inputs back into the form. */
   loadCheck(row: { latest: any }): void {
     this.uiPrefs.setTab('check');
+    this.history.showing.set(false);
     // Shows the token's check log without running a new check; the live result stays only if it's
     // for the same pool.
     if (this.pc.checkResult()?.a.holding.poolAddress !== row.latest.pool) this.pc.checkResult.set(undefined);

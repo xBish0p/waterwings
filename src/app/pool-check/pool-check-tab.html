@@ -1,10 +1,22 @@
-<app-check-form [revealed]="revealed()" />
+<!-- Check | History: the check (form, result, log) or the history of alerts and checks. -->
+<div class="flex items-center gap-1" role="group" aria-label="Pool check view">
+  <button hlmBtn size="sm" type="button" [variant]="history.showing() ? 'ghost' : 'secondary'" [attr.aria-pressed]="!history.showing()" (click)="history.show(false)">Check</button>
+  <button hlmBtn size="sm" type="button" [variant]="history.showing() ? 'secondary' : 'ghost'" [attr.aria-pressed]="history.showing()" (click)="history.show(true)">History</button>
+</div>
 
-@if (checkResult(); as cr) {
-  <!-- Shows as soon as there's a result, as before: no placeholder card between checks. -->
+@if (history.showing()) {
   @defer (on immediate) {
-    <app-check-result [result]="cr" />
+    <app-history-view />
   }
-}
+} @else {
+  <app-check-form [revealed]="revealed()" />
 
-<app-check-log [revealed]="revealed()" />
+  @if (checkResult(); as cr) {
+    <!-- Shows as soon as there's a result, as before: no placeholder card between checks. -->
+    @defer (on immediate) {
+      <app-check-result [result]="cr" />
+    }
+  }
+
+  <app-check-log [revealed]="revealed()" />
+}
