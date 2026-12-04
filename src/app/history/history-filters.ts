@@ -28,7 +28,11 @@ export class HistoryFilters {
     { id: 'wrong', label: '✗ wrong', title: 'Checks whose Hold call was wrong at 4 h (net, fees in)' },
     { id: 'pending', label: '~ pending', title: 'Checks not scored at 4 h yet' },
   ];
+  /** The token search waits for a pause in typing. */
+  private searchTimer?: ReturnType<typeof setTimeout>;
   protected search(e: Event): void {
-    this.store.setFilter({ q: (e.target as HTMLInputElement).value });
+    const q = (e.target as HTMLInputElement).value;
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.store.setFilter({ q }), 250);
   }
 }

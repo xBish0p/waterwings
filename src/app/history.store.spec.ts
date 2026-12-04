@@ -3,7 +3,7 @@ import { HistoryRow, HistoryStore, historyQuery, maskAddresses, rangeFrom } from
 
 const NOW = new Date(2026, 11, 4, 15, 30).getTime();
 const check = (id: string, t: number): HistoryRow => ({ type: 'check', id, t, source: 'you', name: 'TOK-SOL', pool: 'PoolX', quick: 'Go', hold: 'Caution', reasons: [], plan: {}, marks: { h4: { netPct: 2 } }, quickMark: '✓', holdMark: '✗' });
-const page = (rows: HistoryRow[], more = false, total = rows.length) => ({ rows, more, total, summary: { alerts: 0, checks: rows.length, fromAlerts: 0, quickOpens: 0, quickJudged: 0, quickRight: 0, holdOpens: 0, holdJudged: 0, holdRight: 0, position: 0 } });
+const page = (rows: HistoryRow[], more = false, total = rows.length) => ({ rows, more, total, summary: { alerts: 0, checks: rows.length, fromAlerts: 0, quickOpens: 0, quickJudged: 0, quickRight: 0, holdOpens: 0, holdJudged: 0, holdRight: 0, holdMedianOf: 0, priceOnly: 0, position: 0 } });
 
 describe('history query', () => {
   it('today starts at local midnight; ranges in days; all has no start', () => {
@@ -34,9 +34,8 @@ describe('HistoryStore', () => {
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r));
   };
 
-  it('loads on first show only; Load more appends the next page after the last id', async () => {
+  it('reads afresh each time it is shown; Load more appends the next page after the last id', async () => {
     const s = TestBed.inject(HistoryStore);
-    s.show(true);
     s.show(true);
     expect(urls.length).toBe(1);
     reply(0, page([check('a', 2), check('b', 1)], true, 3));
@@ -44,6 +43,8 @@ describe('HistoryStore', () => {
     expect(s.rows().map((r) => r.id)).toEqual(['a', 'b']);
     const more = s.load(true);
     expect(urls[1]).toContain('before=b');
+    // Same range start as the first page, so the pages don't shift.
+    expect(new URLSearchParams(urls[1].split('?')[1]).get('from')).toBe(new URLSearchParams(urls[0].split('?')[1]).get('from'));
     reply(1, page([check('c', 0)], false, 3));
     await more;
     expect(s.rows().map((r) => r.id)).toEqual(['a', 'b', 'c']);

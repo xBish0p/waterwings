@@ -11,7 +11,7 @@
     }
     @case ('alert') {
       <span class="shrink-0 truncate text-xs text-muted-foreground">
-        @if (r.fields?.['feesSol'] != null) { fees {{ r.fields?.['feesSol'] }} SOL }
+        @if (fees() !== undefined) { fees {{ fees() }} SOL }
         @if (r.smart?.walletCount) { {{ r.smart?.walletCount }} wallets }
         @if (r.smart?.binStep) { · bin step {{ r.smart?.binStep }} }
       </span>
@@ -27,8 +27,10 @@
     @switch (r.type) {
       @case ('check') {
         <span>{{ r.label }}@if (r.score !== undefined) { ({{ r.score }}/100) } · Quick <b [class]="tone(r.quick)">{{ r.quick ? callLabel[r.quick] : '–' }}</b> · Hold <b [class]="tone(r.hold)">{{ r.hold ? callLabel[r.hold] : '–' }}</b></span>
-        <span class="text-xs text-muted-foreground">Plan: {{ r.plan.depositSol ?? '–' }} SOL · {{ r.plan.bins ?? '–' }} bins · {{ r.plan.shape ?? '–' }} · bin step {{ r.plan.binStep ?? '–' }}@if (r.plan.tpPct !== undefined) { · TP +{{ r.plan.tpPct }}% }@if (r.plan.slPct !== undefined) { · SL −{{ r.plan.slPct }}% }</span>
-        <span class="font-mono text-xs">Net (fees in): 30 min {{ net(r.marks.m30?.netPct) }} · 4 h {{ net(r.marks.h4?.netPct) }} · 24 h {{ net(r.marks.h24?.netPct) }}@if (r.marks.h4?.priceOnly || r.marks.m30?.priceOnly) { <span class="text-muted-foreground">(price only where no share data was saved)</span> }</span>
+        @if (r.plan; as pl) {
+          <span class="text-xs text-muted-foreground">Plan: {{ pl.depositSol ?? '–' }} SOL · {{ pl.bins ?? '–' }} bins · {{ pl.shape ?? '–' }} · bin step {{ pl.binStep ?? '–' }}@if (pl.tpPct !== undefined) { · TP +{{ pl.tpPct }}% }@if (pl.slPct !== undefined) { · SL −{{ pl.slPct }}% }</span>
+        }
+        <span class="font-mono text-xs">Net (fees in): 30 min {{ net(r.marks.m30?.netPct) }} · 4 h {{ net(r.marks.h4?.netPct) }} · 24 h {{ net(r.marks.h24?.netPct) }}@if (r.marks.m30?.priceOnly || r.marks.h4?.priceOnly || r.marks.h24?.priceOnly) { <span class="text-muted-foreground">(price only where no share data was saved: fees left out, not judged)</span> }</span>
         @if (r.reasons.length) {
           <ul class="list-disc pl-5 text-xs">
             @for (x of r.reasons; track $index) { <li>{{ safe(x) }}</li> }

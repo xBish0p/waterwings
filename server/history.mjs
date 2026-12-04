@@ -69,7 +69,9 @@ function checkRow(p, outs) {
     const o = outs?.get(m.min);
     marks[m.id] = o ? { netPct: round(o.netPct), priceOnly: o.basis === 'price' || undefined } : undefined;
   }
-  const plan = p.plan ?? {};
+  // A price-only result leaves fees out, so it isn't judged (it shows, flagged, but marks stay pending).
+  const net = (m) => (m && !m.priceOnly ? m.netPct : undefined);
+  const plan = p.plan;
   return {
     type: 'check',
     id: p.id,
@@ -83,10 +85,10 @@ function checkRow(p, outs) {
     label: p.label,
     score: p.handScore,
     reasons: p.reasons ?? [],
-    plan: { depositSol: plan.depositSol, bins: plan.bins, shape: plan.shape, binStep: plan.binStep, tpPct: plan.tpPct, slPct: plan.slPct },
+    plan: plan ? { depositSol: plan.depositSol, bins: plan.bins, shape: plan.shape, binStep: plan.binStep, tpPct: plan.tpPct, slPct: plan.slPct } : undefined,
     marks,
-    quickMark: markOf(q, marks.m30?.netPct),
-    holdMark: markOf(h, marks.h4?.netPct),
+    quickMark: markOf(q, net(marks.m30)),
+    holdMark: markOf(h, net(marks.h4)),
   };
 }
 
@@ -138,7 +140,10 @@ export function queryHistory(all, opts = {}) {
       (!want || (r.type === 'check' && r.holdMark === want)) &&
       (!needle || String(r.name ?? '').toLowerCase().includes(needle)),
   );
-  const start = before ? rows.findIndex((r) => r.id === before) + 1 : 0;
+  // A `before` that no longer matches (gone from the range) gives an empty page, never page 1 again.
+  const at = before ? rows.findIndex((r) => r.id === before) : -1;
+  if (before && at < 0) return { rows: [], total: rows.length, more: false, summary: summaryOf(rows) };
+  const start = at + 1;
   const n = Math.min(200, Math.max(1, limit));
   return { rows: rows.slice(start, start + n), total: rows.length, more: start + n < rows.length, summary: summaryOf(rows) };
 }
@@ -148,7 +153,8 @@ export const buildHistory = (data, opts) => queryHistory(historyRows(data), opts
 
 /**
  * How many alerts and checks match, and how the Open calls did: Quick Opens on the 30 min mark, Hold Opens
- * on the 4 h mark and their median net % at 4 h (fee-inclusive). Counts of judged ones always come along.
+ * on the 4 h mark and their median net % at 4 h (fee-inclusive; price-only results are not judged and are
+ * counted in `priceOnly`). Counts of judged ones always come along.
  */
 export function summaryOf(rows) {
   const checks = rows.filter((r) => r.type === 'check');
@@ -156,7 +162,7 @@ export function summaryOf(rows) {
   const hold = checks.filter((r) => r.hold === 'Go');
   const qJudged = quick.filter((r) => r.quickMark !== '~');
   const hJudged = hold.filter((r) => r.holdMark !== '~');
-  const nets = hold.map((r) => r.marks.h4?.netPct).filter((x) => x !== undefined).sort((a, b) => a - b);
+  const nets = hold.filter((r) => !r.marks.h4?.priceOnly).map((r) => r.marks.h4?.netPct).filter((x) => x !== undefined).sort((a, b) => a - b);
   const median = nets.length ? (nets.length % 2 ? nets[(nets.length - 1) / 2] : (nets[nets.length / 2 - 1] + nets[nets.length / 2]) / 2) : undefined;
   return {
     alerts: rows.filter((r) => r.type === 'alert').length,
@@ -169,6 +175,8 @@ export function summaryOf(rows) {
     holdJudged: hJudged.length,
     holdRight: hJudged.filter((r) => r.holdMark === '✓').length,
     holdMedianNetPct: round(median),
+    holdMedianOf: nets.length,
+    priceOnly: checks.filter((r) => MARKS.some((m) => r.marks[m.id]?.priceOnly)).length,
     position: rows.filter((r) => r.type === 'position').length,
   };
 }

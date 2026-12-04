@@ -25,6 +25,10 @@ export class HistoryRowItem {
   private readonly privacy = inject(UiPrefsStore).privacy;
   protected readonly callLabel = CALL_LABEL;
   protected readonly isOpen = computed(() => this.store.open().has(this.row().id));
+  protected readonly fees = computed(() => {
+    const r = this.row();
+    return r.type === 'alert' ? r.fields?.['feesSol'] : undefined;
+  });
   protected readonly icon = computed(() => SOURCE_ICON[this.row().source] ?? '');
   protected readonly sourceName = computed(() => {
     const r = this.row();

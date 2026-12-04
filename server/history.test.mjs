@@ -49,7 +49,23 @@ test('filters: time, source, call, outcome and token search; the summary covers 
   assert.deepEqual(buildHistory(d, { outcome: 'wrong' }).rows.map((x) => x.name), ['TOK2-SOL']);
   assert.equal(buildHistory(d, { q: 'tok1' }).total, 3);
   const s = buildHistory(d).summary;
-  assert.deepEqual(s, { alerts: 3, checks: 3, fromAlerts: 2, quickOpens: 2, quickJudged: 2, quickRight: 1, holdOpens: 2, holdJudged: 1, holdRight: 1, holdMedianNetPct: 3, position: 1 });
+  assert.deepEqual(s, { alerts: 3, checks: 3, fromAlerts: 2, quickOpens: 2, quickJudged: 2, quickRight: 1, holdOpens: 2, holdJudged: 1, holdRight: 1, holdMedianNetPct: 3, holdMedianOf: 1, priceOnly: 0, position: 1 });
+});
+
+test("a price-only result shows but isn't judged or in the median; a gone `before` gives an empty page", () => {
+  const d = data();
+  const c4 = check(4, NOW - 30 * H, 'Go', 'Go', { plan: undefined });
+  d.predictions.push(c4);
+  d.outcomes.push(out(c4, 240, -3, 'price'));
+  const r = buildHistory(d);
+  const row = r.rows.find((x) => x.name === 'TOK4-SOL');
+  assert.deepEqual(row.marks.h4, { netPct: -3, priceOnly: true });
+  assert.equal(row.holdMark, '~');
+  assert.equal(row.plan, undefined);
+  assert.equal(r.summary.priceOnly, 1);
+  assert.equal(r.summary.holdMedianNetPct, 3);
+  assert.equal(r.summary.holdMedianOf, 1);
+  assert.deepEqual(buildHistory(d, { before: 'gone' }).rows, []);
 });
 
 test('paging: a page, then the rows after its last id', () => {

@@ -26,7 +26,7 @@ export type HistoryRow =
       label?: string;
       score?: number;
       reasons: string[];
-      plan: { depositSol?: number; bins?: number; shape?: string; binStep?: number; tpPct?: number; slPct?: number };
+      plan?: { depositSol?: number; bins?: number; shape?: string; binStep?: number; tpPct?: number; slPct?: number };
       marks: { m30?: MarkAt; h4?: MarkAt; h24?: MarkAt };
       quickMark: Mark;
       holdMark: Mark;
@@ -44,8 +44,14 @@ export interface HistorySummary {
   holdJudged: number;
   holdRight: number;
   holdMedianNetPct?: number;
+  holdMedianOf: number;
+  /** Checks with a price-only result somewhere (fees left out): shown, not judged. */
+  priceOnly: number;
   position: number;
 }
+
+/** Rows per page (server/history.mjs). */
+export const PAGE = 100;
 
 export type HistoryRange = 'today' | '3d' | '7d' | '30d' | 'all';
 export const HISTORY_RANGES: { id: HistoryRange; label: string; days?: number }[] = [
@@ -83,9 +89,8 @@ export function rangeFrom(range: HistoryRange, now = Date.now()): number {
 }
 
 /** The query string for a filter and page. */
-export function historyQuery(f: HistoryFilter, before?: string, now = Date.now()): string {
+export function historyQuery(f: HistoryFilter, before?: string, now = Date.now(), from = rangeFrom(f.range, now)): string {
   const p = new URLSearchParams();
-  const from = rangeFrom(f.range, now);
   if (from) p.set('from', String(from));
   if (f.sources.length) p.set('sources', f.sources.join(','));
   if (f.call) p.set('call', f.call);
@@ -124,10 +129,18 @@ export class HistoryStore {
   });
 
   private seq = 0;
+  /** The range start the shown pages were read with: Load more keeps it, so pages don't shift. */
+  private pageFrom = 0;
 
+  /** Showing History reads the first page afresh (alerts, checks and marks keep coming). */
   show(on: boolean): void {
     this.showing.set(on);
-    if (on && !this.loaded() && !this.loading()) void this.load();
+    if (on) void this.load();
+  }
+
+  /** The timed refresh while History is shown: the first page again, unless more pages are open. */
+  refresh(): void {
+    if (this.showing() && !this.loading() && this.rows().length <= PAGE) void this.load();
   }
 
   setFilter(patch: Partial<HistoryFilter>): void {
@@ -152,9 +165,10 @@ export class HistoryStore {
   async load(more = false): Promise<void> {
     const mine = ++this.seq;
     const before = more ? this.rows().at(-1)?.id : undefined;
+    if (!more) this.pageFrom = rangeFrom(this.filter().range);
     this.loading.set(true);
     try {
-      const res = await fetch(`/api/journal/history?${historyQuery(this.filter(), before)}`);
+      const res = await fetch(`/api/journal/history?${historyQuery(this.filter(), before, undefined, this.pageFrom)}`);
       if (!res.ok) throw new Error(`the journal server answered ${res.status} (restart npm start if it's older)`);
       const body = (await res.json()) as { rows: HistoryRow[]; total: number; more: boolean; summary: HistorySummary };
       if (mine !== this.seq) return;
