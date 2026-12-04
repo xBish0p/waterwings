@@ -149,7 +149,7 @@ export class ChecksFeedStore {
     const held = this.src().held();
     const heldPools = new Set(held.map((h) => h.pool));
     const heldMints = new Set(held.map((h) => h.mint).filter((m) => !!m));
-    // Newest first, pinned or not: pinning shows a filled star and the row stays where it is.
+    // Newest first. (Pins: no control since the sidebar redesign, and saved ones are dropped on load.)
     const rows = [...this.recentChecks()].sort((a, b) => b.latest.t - a.latest.t).map((r) => {
       const p = r.latest;
       const folded = this.foldedOf(p.id);
@@ -173,7 +173,7 @@ export class ChecksFeedStore {
       n: g.all.length,
       openP: g.open?.r.latest,
       skip: g.all.every((x) => x.keep.skip),
-      // A pin on any of the token's pools keeps the token inside the age window.
+      // A pin (only set in tests now: see loadPrefs) keeps the token inside the age window.
       anyPinned: g.all.some((x) => x.keep.pinned),
       // Which sources flagged this token (Ting, LP Army, Smart LP, you), and how many different ones lately.
       sources: sourceTally(this.timelineSources(g.row.r.latest), this.clock(), hours * 3_600_000),
@@ -181,7 +181,7 @@ export class ChecksFeedStore {
       // Latest alert or check: an alert that shares a recent check still brings its token to the top.
       .map((g) => ({ ...g, lastAt: Math.max(g.latest.t, g.sources.items[0]?.t ?? 0) }))
       .sort((a, b) => b.lastAt - a.lastAt);
-    // The age window, on the token's latest check or alert; pinned rows always stay.
+    // The age window, on the token's latest check or alert.
     const age = this.feedAge();
     const now = this.clock();
     const inAge = groups.filter((g) => withinAge(g.lastAt, now, age, g.anyPinned));

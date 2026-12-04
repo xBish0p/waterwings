@@ -123,6 +123,12 @@ describe('ChecksFeedStore', () => {
     TestBed.resetTestingModule();
     const fresh = TestBed.inject(ChecksFeedStore);
     expect(fresh.checkPrefs().pinned).toEqual([]);
+    // What Corey saw: an old check of a once-pinned pool stays out under 1d.
+    TestBed.inject(PositionsStore).clock.set(Date.now());
+    TestBed.inject(JournalService).predictions.set([check('old', Date.now() - 5 * 86_400_000)]);
+    fresh.setFeedAge('1d');
+    expect(fresh.feedRows().length).toBe(0);
+    expect(fresh.olderRows()).toBe(1);
   });
 
   it('pins and hides a pool, remembered', () => {

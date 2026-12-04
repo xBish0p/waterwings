@@ -146,7 +146,7 @@ export const FEED_AGES: { id: FeedAge; label: string; days?: number }[] = [
 ];
 export const DEFAULT_FEED_AGE: FeedAge = '3d';
 
-/** A row stays when its latest activity is inside the age window, or it is pinned (pins never age out). */
+/** A row stays when its latest activity is inside the age window, or it is pinned (none can be set in the app now). */
 export function withinAge(lastAt: number, now: number, age: FeedAge, pinned: boolean): boolean {
   const days = FEED_AGES.find((a) => a.id === age)?.days;
   return pinned || days === undefined || lastAt >= now - days * 86_400_000;
