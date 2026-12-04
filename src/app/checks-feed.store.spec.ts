@@ -118,6 +118,13 @@ describe('ChecksFeedStore', () => {
     expect(store.removedRow()).toBeNull();
   });
 
+  it("a pin saved before the sidebar lost its pin control is dropped, so it can't keep an old token in the window", () => {
+    localStorage.setItem('lp-close-advisor-checks', JSON.stringify({ pinned: [POOL], hidden: {} }));
+    TestBed.resetTestingModule();
+    const fresh = TestBed.inject(ChecksFeedStore);
+    expect(fresh.checkPrefs().pinned).toEqual([]);
+  });
+
   it('pins and hides a pool, remembered', () => {
     journal.predictions.set([check('c1', Date.now() - 60_000)]);
     store.togglePin(POOL);

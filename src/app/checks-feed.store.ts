@@ -403,7 +403,9 @@ export class ChecksFeedStore {
   private loadPrefs(): CheckPrefs {
     try {
       const v = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
-      return { pinned: v.pinned ?? [], hidden: v.hidden ?? {}, hiddenIds: v.hiddenIds ?? [] };
+      // Saved pins are dropped: the sidebar has had no pin control since its redesign, so an old pin could
+      // neither be seen nor cleared, yet it kept its token in the list past the 1d / 3d / 7d window.
+      return { pinned: [], hidden: v.hidden ?? {}, hiddenIds: v.hiddenIds ?? [] };
     } catch {
       return { pinned: [], hidden: {}, hiddenIds: [] };
     }

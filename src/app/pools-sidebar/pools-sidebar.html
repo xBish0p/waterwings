@@ -77,10 +77,10 @@
         <button hlmBtn size="xs" type="button" [variant]="feedFilter() === f.id ? 'secondary' : 'ghost'" [attr.aria-pressed]="feedFilter() === f.id" (click)="feedFilter.set(f.id)">{{ f.label }}</button>
       }
     </span>
-    <!-- How far back the list reaches, by each token's latest check or alert (pinned rows always stay). -->
+    <!-- How far back the list reaches, by each token's latest check or alert. -->
     <span class="flex items-center gap-0.5" role="group" aria-label="Since">
       @for (a of feedAges; track a.id) {
-        <button hlmBtn size="xs" type="button" [variant]="feedAge() === a.id ? 'secondary' : 'ghost'" [attr.aria-pressed]="feedAge() === a.id" (click)="setFeedAge(a.id)" [title]="a.days ? 'Tokens checked or alerted in the last ' + (a.days === 1 ? 'day' : a.days + ' days') + ', plus pinned ones' : 'Every saved check'">{{ a.label }}</button>
+        <button hlmBtn size="xs" type="button" [variant]="feedAge() === a.id ? 'secondary' : 'ghost'" [attr.aria-pressed]="feedAge() === a.id" (click)="setFeedAge(a.id)" [title]="a.days ? 'Tokens checked or alerted in the last ' + (a.days === 1 ? 'day' : a.days + ' days') : 'Every saved check'">{{ a.label }}</button>
       }
     </span>
     <span class="text-xs text-muted-foreground" title="The call: Quick (next 20 min) · Hold (1-4h). The mark after it: how the 10-30 min call turned out at 20 min (✓ right, ✗ wrong, ~ pending)">Quick · Hold</span>
