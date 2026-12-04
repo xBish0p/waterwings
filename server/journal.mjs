@@ -11,7 +11,7 @@
 //   PUT  /api/journal/model              replace learned model state
 //   GET  /api/journal/gt/<path>?<query>  GeckoTerminal, shared by every tab (gt-proxy.mjs)
 import { createServer } from 'node:http';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { feeTags, parseFields } from './ting-parse.mjs';
@@ -21,6 +21,7 @@ import { backupData, backupDir } from './backup.mjs';
 import { createLpFlow, POLL_MS } from './lp-flow.mjs';
 import { diffOf, discardChange, fromApp, listChanges, mergeChange, shotOf } from './changes.mjs';
 import { buildActivity } from './activity.mjs';
+import { historyRows, queryHistory } from './history.mjs';
 
 const PORT = Number(process.env.JOURNAL_PORT ?? 4310);
 const DATA = process.env.JOURNAL_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -73,6 +74,26 @@ async function readJsonl(file) {
     if (e.code === 'ENOENT') return [];
     throw e;
   }
+}
+
+/** History rows, rebuilt only when one of its logs changed (reading them all takes about half a second). */
+const HISTORY_FILES = { ting: 'ting-alerts.jsonl', smartlp: 'smartlp-alerts.jsonl', predictions: 'predictions.jsonl', outcomes: 'outcomes.jsonl', alertsLog: 'alerts-log.jsonl' };
+let historyCache = { key: '', rows: [] };
+async function historyAll() {
+  const stamp = async (f) => {
+    try {
+      const s = await stat(join(DATA, f));
+      return `${s.size}:${s.mtimeMs}`;
+    } catch {
+      return '-';
+    }
+  };
+  const key = (await Promise.all(Object.values(HISTORY_FILES).map(stamp))).join('|');
+  if (key !== historyCache.key) {
+    const entries = await Promise.all(Object.entries(HISTORY_FILES).map(async ([k, f]) => [k, await readJsonl(join(DATA, f))]));
+    historyCache = { key, rows: historyRows(Object.fromEntries(entries)) };
+  }
+  return historyCache.rows;
 }
 
 /** A wallet's history can run to thousands of positions. */
@@ -163,6 +184,13 @@ createServer(async (req, res) => {
       if (!pool) return send(res, 400, { error: 'pool missing' });
       const [positionLog, alerts] = await Promise.all([readJsonl(FILES['position-log']), readJsonl(FILES['alerts-log'])]);
       return send(res, 200, buildActivity({ positionLog, alerts }, { pool, card: u.searchParams.get('card') ?? '', since: Number(u.searchParams.get('since')) || 0 }));
+    }
+    // History (Pool check tab): alerts, checks with their outcomes and position alerts, one page at a time.
+    if (kind === 'history' && req.method === 'GET') {
+      const p = u.searchParams;
+      const num = (k) => (Number.isFinite(Number(p.get(k))) && p.get(k) ? Number(p.get(k)) : undefined);
+      const list = (k) => (p.get(k) ? p.get(k).split(',').filter(Boolean) : undefined);
+      return send(res, 200, queryHistory(await historyAll(), { from: num('from'), to: num('to'), sources: list('sources'), call: p.get('call') || undefined, outcome: p.get('outcome') || undefined, q: p.get('q') || undefined, before: p.get('before') || undefined, limit: num('limit') }));
     }
     if (kind === 'changes/diff' && req.method === 'GET') {
       try {
