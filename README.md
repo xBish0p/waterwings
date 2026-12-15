@@ -1,204 +1,227 @@
 # LP Close Advisor
 
-An Angular app that checks your open Meteora DLMM positions across any number of wallets and gives
-each one a **Close**, **Watch** or **Hold** verdict with the reasons. It only reads public data.
-It never signs or sends a transaction.
+A local, **recommend-only** advisor for Meteora DLMM liquidity positions on Solana, built around
+short, volume-driven LP runs (minutes to a few hours), often managed through HawkFi. It answers
+four questions:
+
+- **Should I open this pool now?** A Pool check gives one call for a 10-30 minute hold (Open / Wait /
+  Don't open), with a confidence level, the reasons, and a suggested setup (range, shape, TP, SL).
+- **Should I close what I hold?** Every open position gets a Close / Watch / Hold verdict, a live
+  volume call every 15 seconds, and alarms for a Close, a time stop or giving back too much profit.
+- **Is someone about to dump on me?** Holder clusters, snipers and wallets you watch are sampled
+  for sell-offs.
+- **Were the calls any good?** Every call is journaled and scored later against what really
+  happened, fee-inclusive, in SOL. A small model learns from those outcomes.
+
+It reads public data only. **It never signs, builds or sends a transaction** and never calls a
+trading endpoint. Nothing here is financial advice: it explains the maths and the data, and the
+decision stays with you.
 
 ## Run it
 
+Needs Node 22 (or 20.19+), as Angular 21 does.
+
 ```bash
 npm install
-npm start          # app on http://localhost:4200, plus the prediction journal server
+npm start          # app on http://localhost:4200
 ```
 
-`npm start` runs two things (if the journal's port 4310 is already taken, the app still starts and
-journals to the browser): the Angular dev server and `server/journal.mjs`, a small local server
-(127.0.0.1:4310, proxied at `/api/journal`) that writes the prediction journal to `data/`. `npm run
-journal` runs the journal on its own.
+`npm start` (`scripts/start.mjs`) runs three processes:
 
-Wallets, labels, API keys and thresholds are saved in your browser only.
+| Process | What it does |
+|---|---|
+| Angular dev server | The app, on port 4200 (extra arguments go to `ng serve`, e.g. `npm start -- --port 4300`). |
+| `server/journal.mjs` | A small local server on 127.0.0.1:4310, proxied at `/api/journal`. It writes the journal to `data/` and hosts the helpers below. If its port is taken, the app still runs and journals to the browser's IndexedDB. |
+| `server/ting.mjs` | The Telegram alert reader. It idles until you sign in and switch it on (see Telegram alerts). |
 
-## What it checks
+A second copy that leaves your data alone, for testing changes:
 
-| Signal | Source | Verdict logic (defaults, editable in Settings) |
-|---|---|---|
-| Volume momentum | Solana Tracker 15s candles (key) → GeckoTerminal 1m candles (free) → Meteora 5m candles → Meteora 30m vs 4h | Recent pace (last 1 min on 15s candles, last 2 min on 1m) vs the prior 30 min. 60% or more below = Close, 30% = Watch, 2× or more = spiking |
-| Out of range | Meteora `/portfolio/open` | All positions out of range for 12h = Close, otherwise Watch. The tool timestamps when it first sees a position out of range |
-| Fees vs IL | Meteora `/portfolio/open` (PnL incl. fees, fee/TVL 24h) | Loss that takes longer than 7 days of current fees to earn back = Close |
-| Token risk | RugCheck (free), Jupiter Tokens v2 (key optional), Solana Tracker (key) | RugCheck score ≥ 60 or price −40% in 24h = Close. Top holders, insiders, bundlers or snipers ≥ 40% of supply, insider clusters, live mint/freeze authority, low organic score = Watch |
-| Pool | Meteora `/pools/{address}` | Blacklisted pool = Close |
+```bash
+JOURNAL_PORT=4320 JOURNAL_DATA=/some/scratch/dir npm start -- --port 4300 --no-open
+```
 
-Auto-refresh runs every 60 seconds by default (15 seconds minimum). "Turn on Close alerts" sends a
-browser notification when a position newly turns Close.
+Wallets, labels, API keys and thresholds are kept in the browser (localStorage). The journal,
+outcomes and logs are kept in `data/` (git-ignored).
 
-## Live volume monitoring
+## The app
 
-Open positions get a fast volume-only check every 15 seconds (Settings; 0 turns it off) on top of the
-full check: the last ~45 one-minute candles per pool from GeckoTerminal (Meteora 5m as a fallback),
-one pool at a time and cached for 10 seconds. Each card shows a live banner (`src/app/monitor.ts`):
+A header with the tabs, a Ctrl+K quick check, the market clock and API usage, then a Pools column
+on the left and the selected tab on the right.
 
-- **Stay**: volume holding up and nothing flagged.
-- **Watch**: volume fading (last 5 min under 70% of the 30-min pace), or the card says Watch.
-- **Close soon**: volume leaving (under 40%) while price and holders are borderline.
-- **Close**: the card says Close, or volume is leaving and price or holders agree. Volume alone never
-  closes, same rule as the card.
+### Positions
 
-with a short trend line ("volume down 40% in the last 10 min", "volume back up 2.1× in 5 min").
-With "Turn on Close alerts" on, you get a desktop notification when a position starts fading, gets
-to Close soon or Close, and when volume returns, each at most once per position every 5 minutes, with
-a short tone (Settings: 1 = on, 0 = off). Alerts only work while the page is open.
+Add wallets in Settings: plain wallets, HawkFi wallets, or any HawkFi position address, which is
+traced to its owner. Each open DLMM position gets a card:
 
-## Pool check
+- **Verdict: Close / Watch / Hold**, with the reasons (`advisor.ts`). The main rules, with editable
+  defaults:
 
-Before opening a position, paste a Meteora DLMM pool address (or a token address, then pick one of
-its pools), the size in SOL and the number of bins (30 or 60 by default). The pool is assessed with
-the same rules as open positions and summarised as Go / Caution / Skip with the reasons, the recovery
-outlook and token risk.
+  | Signal | Rule |
+  |---|---|
+  | Volume | Recent pace against the prior window. 60% or more below = Close candidate, 30% = Watch, 2× = spiking. Bigger and older tokens are judged on longer windows (`tier.ts`, `horizon.ts`), and the market's hour-of-day volume curve is taken into account (`rhythm.ts`). |
+  | Price and holders | The recovery outlook (`recovery.ts`). Falling volume alone is only Watch. A Close needs price, holders, net selling or serious token risk to agree. |
+  | Out of range | Out of range for 12h = Close, otherwise Watch (kept at Watch while the outlook is Likely). |
+  | Fees vs IL | A loss that would take more than 7 days of current fees to earn back = Close. |
+  | Token risk | RugCheck score of 60 or more, or a 24h price crash, can mean Close. Concentrated holders, snipers, bundlers, insiders, live mint or freeze authority, or a low organic score = Watch. |
+  | Pool | Blacklisted pool = Close. |
 
-The plan models how the position is opened: SOL only, spread evenly over the bins just below the
-price (`src/app/sided.ts`). Your fee share comes from your SOL against the liquidity already in those
-same bins, read on-chain from the pool's bin arrays, not total TVL. You only earn while price is in
-your range; as it falls through a bin that bin's SOL becomes the token at that bin's price. The card
-shows the drop the range covers (bin step × bins), expected time in range, projected fees, the loss
-from SOL converted above the end price, and the expected result in SOL (USD alongside), from 2,000
-simulated price paths using the recent 1m volatility and volume half-life. TP = a PnL level reached in
-about 40% of paths; SL = the loss if price falls to chart support (swing lows from the last 6h), or a
-1.5σ drop without one. Checks are journaled separately from positions and their 4h results show under
-Track record.
+- **Live call** every 15 seconds (`monitor.ts`): Stay / Watch / Close soon / Close, from one-minute
+  volume, with a short trend line ("volume down 40% in the last 10 min").
+- **TP for the next 20 minutes** (`sided.ts`, `tp.ts`): 2,000 simulated price paths from recent
+  volatility and volume, with fees earned while price is in your bins (your share of each bin, read
+  on-chain). TP is the 75th-percentile best result; the median is shown as "Cautious".
+- **Alarms** (`close-alarm.ts`, `giveback.ts`, `fastdrop.ts`): a Close on a held position rings until
+  you acknowledge it. There's also a time stop after a set hold time, a give-back alarm when a
+  position has handed back too much of its best result, and a fast-drop warning.
+- **Re-range or wait** for a position that's fully out of range (`rerange.ts`).
+- Other LPs entering or leaving the pool (`lp-flow/`, display only), and the position's activity
+  since it opened.
 
-## Recent pool checks
+HawkFi keeps positions in a per-user program-derived wallet. Its positions close and reopen on every
+re-range, so the app chains them into one run (`run-start.ts`, `personal.ts`).
 
-Every Pool check is listed in the right-hand column (below the cards on narrower windows), one row
-per pool, newest first: verdict and how it changed since the last check, expected TP, size / bins /
-shape used, and MC then vs now. Click a row to load it into the form, Re-check to run it again with
-the same inputs, ☆ to pin it to the top (Re-check pinned runs all pinned ones), × to hide it. Each
-check is verified against what happened since: the planned position is replayed over Meteora 5m
-candles (fees from real volume and the bin shares saved at check time, minus SOL converted to the
-token), marked ✓ / ✗ / ~ (too early), e.g. "1h later: price −8%, fees +0.012 SOL, net −0.020 SOL".
-The list header shows verdict accuracy so far. Pins and hidden rows are kept in this browser; the
-checks themselves are in the journal.
+### Pool check
 
-## Ting alerts (@tiiding_bot)
+Paste a pool or token address (for a token, pick one of its DLMM pools), the size in SOL, the number
+of bins and the shape. The position is modelled as SOL-only, spread over the bins just below the
+price (`sided.ts`). The card shows:
 
-`npm start` also runs a Ting reader (`server/ting.mjs`). Signed in as you through Telegram's official
-user API (GramJS), it reads **only** your chat with @tiiding_bot and never sends anything. Each alert
-is saved to `data/ting-alerts.jsonl` with its text and the Solana addresses found in it: from Meteora,
-GMGN, DexScreener, Jupiter, Birdeye, Solscan and pump.fun links, link entities and inline buttons,
-then bare addresses in the text. The app then runs a Pool check on each new alert with your last-used
-size, bins and shape: the linked pool, or the token's busiest Meteora DLMM pool. The result goes into
-Recent checks tagged "Ting", flagged if you already hold the token, with a desktop alert when the
-verdict is Open. Repeats within 15 minutes are skipped. The sidebar shows the reader's status, the
-last alerts, and how Ting-sourced verdicts turned out.
+- **The call** for a 10-30 minute hold: Open, Wait or Don't open (`poolcheck.ts`, the "Quick" call).
+  Any Close-level reason means Don't open, and any Watch-level one means Wait. So do a weak outlook,
+  under 30 minutes of price history, fast-fading volume, or a 20-minute TP under +2%. Serious token
+  risk is a hard stop.
+- **Confidence** (High / Medium / Low), from how many checks agree with the call and how often past
+  calls of the same kind were right. It can't be High until 30 past calls have been scored.
+- **One summary sentence** and a for/against bar.
+- **Five checks, always in the same order:** Volume, Price, Holders, Other LPs and Fee edge. Each has
+  ▲ / ▼ / ◆, a short phrase, a weight (1-3 dots) and its numbers on click. Whatever decided a Wait or
+  Don't open shows as ▼ in its row. Other LPs is shown only and never counts.
+- **"Would change to … if"**: the conditions that would flip a Wait or Don't open.
+- **The setup:** shape, range, stop loss, take profit and expected hold, with links to open it on
+  HawkFi or Meteora yourself. It's open on an Open and folded otherwise.
+- **Longer hold (1-4h):** the simulation's chance of profit, with a caveat when it disagrees with
+  the checks.
+- **Rug risk and pool sanity** (is there real SOL on the other side, is the price in line with the
+  market). These are shown, never part of the call (`rug-risk.ts`, `pool-sanity.ts`).
+
+The card's model is `check-card.ts`. Every check is journaled, and the replay later marks it ✓ / ✗ /
+~ by how the 10-30 minute call turned out at 20 minutes. The tab also has a **History** view: alerts
+in, every check with its outcome, and alerts on your own positions, as one list you can search by
+token.
+
+Ctrl+K (or `/`) opens a quick check from any tab, showing the call, confidence and summary.
+
+### Pools column
+
+Telegram alerts and the checks you run, newest first, one row per token. Each row shows its call and
+how it turned out. Filters: All / Alerts / Opens / Mine, and age 1d / 3d / 7d / All. **Missed Opens**
+lists Open calls you haven't looked at yet. The reader's on/off switches are at the top.
+
+### Track record
+
+How the calls did at each horizon, the recovery outlook on held positions against what happened,
+your real rate from your own positions (net SOL, fee-inclusive), and what the learning models have
+picked up so far.
+
+### Settings
+
+Wallets and watched wallets, data keys, thresholds, a test of your stop against your own history,
+alert sounds, theme and API usage.
+
+### Changes
+
+A local review panel used while developing this app: branches waiting to be merged, each with a
+note, screenshots and test results (`server/changes.mjs`). Merging is a fast-forward of `master` on
+your own machine, and nothing is pushed. You can ignore it if you only use the app.
+
+## Telegram alerts (optional)
+
+`server/ting.mjs` signs in as you through Telegram's official user API (GramJS) and **only reads**.
+It never sends, reacts, joins or marks anything read. It reads two sources:
+
+- **Your chat with @tiiding_bot**, which includes the LP Army calls. Each alert is saved to
+  `data/ting-alerts.jsonl` with the Solana addresses found in it (links, buttons, bare addresses).
+  The app runs a Pool check on each new one with your last-used size, bins and shape.
+- **The Smart LP topic** in the Ting Alpha group: "proven" LP wallets entering a pool
+  (`server/smartlp-parse.mjs`). It's display only. This topic is now a paid subscription. Without
+  access, Telegram answers `MSG_ID_INVALID`, so leave its switch off.
 
 Setup, once:
 
-1. Get an api_id and api_hash at https://my.telegram.org → API development tools (create any app).
-2. Run `npm run ting-login`. It asks for the api_id / api_hash the first time (saved to `.env.local`,
-   git-ignored), then signs you in with a QR code (Telegram on your phone → Settings → Devices → Link
-   Desktop Device) or your phone number and the code Telegram sends. A 2-step password, if you have
-   one, is asked for and not saved. The session is saved to `data/ting.session` (git-ignored).
-3. Restart `npm start`, then press Turn on next to Ting in the sidebar.
+1. Get an `api_id` and `api_hash` at https://my.telegram.org → API development tools.
+2. Run `npm run ting-login` in your own terminal. It saves the keys to `.env.local` and the session
+   to `data/ting.session` (both git-ignored), and signs you in with a QR code or your phone number. A
+   2-step password is asked for and never saved.
+3. Switch the reader on in the Pools column.
 
-It's off by default; Turn off stops reading but stays signed in. To revoke it completely, end the
-"LP Close Advisor reader" session in Telegram (Settings → Devices) or delete `data/ting.session`.
-Parser tests: `npm run test:server`.
+`npm run ting-status` shows the reader's state. To revoke access, end the session in Telegram
+(Settings → Devices) or delete `data/ting.session`.
 
-## Trending and GMGN
+## Data sources
 
-The recovery outlook includes a "Trending 1h" signal: the token's rank in Jupiter's 1h top-trending
-list (free, no key). With a GMGN API key (Settings > Data keys) it also uses GMGN's OpenAPI
-(`openapi.gmgn.ai`, read-only): fresh-wallet %, rat-trader and bundler share of volume, smart money and
-KOL holder counts, rug ratio, wash trading and GMGN's 1h trending rank. Create the key at gmgn.ai/ai
-without trading permissions. The app only sends the API key (plus a timestamp and random id), never
-calls trading endpoints, and never needs a private key. Without a key nothing GMGN-related runs or shows.
-Requests are queued one at a time, cached (30-60s) and paused after a rate limit until GMGN's reset time.
+| Source | Used for | Key |
+|---|---|---|
+| Meteora DLMM API | Positions, pools, 5m and 30m candles, closed-position history | none |
+| GeckoTerminal | 1-minute candles. Shared through the journal server with one rate budget (`server/gt-proxy.mjs`) | none |
+| Solana Tracker | 15-second candles, token risk | optional |
+| Jupiter | Token stats (holders, buy/sell flow, organic score), trending rank, logos | optional |
+| RugCheck | Token risk score and flags | none |
+| GMGN OpenAPI | Fresh wallets, smart money, rug ratio, trending. Read-only key, never a private key, no trading endpoints | optional |
+| Solana RPC | On-chain bins, position owners, holder balances, LP flow. Proxied at `/solana-rpc` in dev; set your own RPC URL for anything else | optional |
+| CoinGecko | SOL price | none |
 
-## Recovery outlook
+Calls are queued, cached and rate-limited per source. The header shows usage against each limit.
 
-Each card scores whether a dip is likely to recover (Likely / Uncertain / Unlikely, 0-100; method in
-`src/app/recovery.ts`): price trend over 1h and 3h, higher lows (basing), the last 30 minutes, how much
-of the fall from the 6h high has been won back (pool candles), plus buy/sell volume, net buyers and
-holder change over 1h and 6h (Jupiter, free). Serious token risk pulls it down.
+## Journal and learning
 
-It changes the verdict: falling volume alone is only Watch; Close needs price still falling with no
-higher low, holders leaving, net selling or serious token risk to agree. A 24h crash of 40% or more is
-Close only when the outlook is Unlikely. A position out of range with price below it stays at Watch past
-the 12h limit while the outlook is Likely. A basing or rising token with growing holders or net buying
-caps the verdict at Watch unless the token or pool is seriously risky. Fresh-wallet % has no free
-source, so it isn't used.
+Every position snapshot and every Pool check is a row in `data/predictions.jsonl`. Outcomes are
+scored later from historical candles, at checkpoints from 5 minutes to 32 hours, and written to
+`data/outcomes.jsonl`. Checkpoints missed while the app was closed are filled in on the next run.
 
-## Track record and learning
+Outcomes are **fee-inclusive**: fees from real candle volume × LP fee × your share of the bins
+traded, minus the value change, in SOL. The hand-set recovery outlook (`recovery.ts`) has learned
+counterparts (`learn.ts`, trained in a web worker): logistic regression pulled back towards the
+hand-set weights, used once there are enough scored outcomes.
 
-**Episodes and checkpoints.** The first time a position (or a Pool check) is seen, or after a 2h gap,
-starts an episode. Its first snapshot is scored at every checkpoint: 5, 10, 15, 30 minutes, every 30
-minutes to 8h, then hourly from 9h to 32h (43 checkpoints). Scoring uses historical candles fetched by
-timestamp (Meteora 5m candles for spans up to 6h, 30m candles up to 48h), so checkpoints missed while
-the app was closed are filled in on the next run, up to two days late. While the app is open near a
-checkpoint it also records a fresh full snapshot (all signals, verdict, price) that is scored at 15m,
-1h, 4h, 8h and 24h; those are the training rows. Each outcome records the price return, the worst
-drawdown, volume against before, and, when scored live, whether the position is back in range, still
-open, and its value (PnL only where reliable, so not for HawkFi).
+`server/backup.mjs` can copy `data/` to a folder of your choice once a day. The Telegram session is
+never included.
 
-Files stay one JSON line per row in `data/predictions.jsonl` and `data/outcomes.jsonl`. Expect about
-100 KB per position over a 32h episode with the app open throughout (about 40 snapshots and 260 outcome
-lines), much less when it's closed. A Pool check adds about 12 KB.
+## Development
 
-**Fee-inclusive outcomes.** Outcomes also record the net result since the snapshot: fees from real
-candle volume × LP fee × your share of the bins traded (bins saved with the snapshot; HawkFi
-positions re-centre every 5 bins), minus the value change. "Recovered" uses the net result where the
-bins are known and the price return otherwise; both are stored. Fees are an estimate, since other
-LPs' liquidity changes after the snapshot aren't known.
+Angular 21 (standalone components, signals, OnPush), spartan/ui with Tailwind v4, and plain Node for
+the local servers.
 
-**Learning.** Two models are fitted from the hand-set weights: a 4h recovery model (it drives the
-outlook label once it has 30 scored 4h outcomes) and a 15-minute model for volume plays (shown on the
-card as "15m view" once it has 30). Both use logistic regression pulled back towards the hand-set
-weights (L2). The Track record panel shows the recovery rate per outlook at 15m, 1h, 4h, 8h and 24h,
-how often Close calls were right, the Brier score, the strongest signals, and each model's progress.
-Reset learning drops the learned weights (the journal is kept). If the journal server isn't running,
-the journal falls back to this browser's IndexedDB.
+```bash
+npm run check      # lint, build, app tests and server tests in one go
+npx ng test --watch=false --browsers=ChromeHeadlessCI
+npm run test:server
+npx ng build --configuration development
+```
 
-## TP (next 20 minutes)
+Layout (`src/app/` unless noted):
 
-Each card and the Pool check show a TP: the best reasonable gain within the next 20 minutes if the
-chart goes well (`peakTp` in `src/app/sided.ts`). 2,000 price paths are simulated from the recent 1m
-volatility plus half the recent 30-minute trend (capped at half a sigma a minute). Each path adds fees
-at today's volume while price is in your bins (your share of each bin's liquidity, read on-chain) and
-the DLMM value change as price crosses your bins (an open position's value is spread evenly over its
-on-chain bin range). Each path's best PnL is kept; TP = the 75th percentile, "Cautious" = the median,
-with the chance of reaching the TP. For HawkFi positions it reads "+X% from now": add it to HawkFi's
-current PnL. Window and percentile are in Settings (20 minutes, 75th). Pools with under 30 minutes of
-price history get no TP, time in range or SL, and the Pool check says so.
+- **Pure logic** in plain `.ts` modules with specs:
+  - `advisor.ts`: position verdicts.
+  - `poolcheck.ts` and `check-card.ts`: the Pool check call and its card.
+  - `sided.ts`, `tp.ts`, `shapes.ts`: range simulation, TP/SL and shapes.
+  - `recovery.ts`, `learn.ts`: the outlook and learning.
+  - `monitor.ts`: the live call.
+  - `cluster.ts`, `exitwatch.ts`: holder clusters and the sell-off watch.
+  - `rhythm.ts`, `tier.ts`, `horizon.ts`: time windows.
+  - `format.ts`: shared formatting.
+- **Stores and services** fetch data and wire it up, for example `positions.store.ts`,
+  `pool-check.service.ts`, `alerts.store.ts`, `wallets.store.ts` and `track-record.store.ts`.
+  `shell/app-startup.ts` starts their timers in a fixed order.
+- **Components:** one folder per tab or repeated item (`positions/`, `position-card/`, `pool-check/`,
+  `pools-sidebar/`, `quick-check/`, `history/`, `record/`, `settings/`, `changes/`). `app.ts` is
+  only the shell.
+- **`server/`:** the journal server and its helpers (history, activity, daily rate, LP flow,
+  GeckoTerminal proxy, backup, changes) and the Telegram reader, with `node --test` tests.
 
-## HawkFi
+`CLAUDE.md` has the project's ground rules and conventions for AI agents working on it. The hard
+rules apply to everyone:
 
-HawkFi holds positions in a per-user "HawkFi wallet" (HFI wallet), a program-derived address (PDA)
-owned by the HawkFi program (`FqGg2Y1FNxMiGd51Q6UETixQWkF5fB92MysbYogRJb3P`), not in your personal
-wallet. Add either the HFI wallet address or any one of your HawkFi position addresses. A position
-address is traced to its owner over Solana RPC (`getAccountInfo`, read-only), and every open position
-that owner holds is checked. Entries that resolve to the same owner are only listed once.
-
-The public Solana RPC refuses browser requests, so `npm start` proxies `/solana-rpc` to it
-(`proxy.conf.mjs`). Restart `npm start` after pulling this change. For a production build, set your own
-RPC URL (one that allows browser requests) under Settings.
-
-## Code map
-
-- `src/app/advisor.ts`: the close criteria, as pure functions (unit-tested in `advisor.spec.ts`)
-- `src/app/candles.service.ts`: short-interval candle sources and pace calculation
-- `src/app/recovery.ts`: recovery outlook (price action, holders, buy/sell flow)
-- `src/app/monitor.ts`: live Stay / Watch / Close soon / Close call, volume trend line, alert rules
-- `src/app/poolcheck.ts`: Pool check verdict (Go / Caution / Skip), chart support and resistance
-- `src/app/sided.ts`: SOL-sided N-bin position model (bin share, time in range, fees, TP/SL)
-- `src/app/gmgn.ts`: GMGN OpenAPI client (read-only, queue, cache, rate-limit cooldown) and parsers
-- `src/app/learn.ts`: features, logistic learning, outcome scoring, track record
-- `src/app/journal.service.ts`: prediction journal (server or IndexedDB), outcome scoring loop
-- `server/ting.mjs`, `server/ting-parse.mjs`, `scripts/ting-login.mjs`: Ting reader, alert parser, one-time sign-in
-- `src/app/ting.service.ts`: Ting status and on/off switch for the app
-- `server/journal.mjs`: local journal server writing `data/*.jsonl`
-- `src/app/tp.ts`: projected take-profit (volume decay fit, fee run-rate, volatility haircut)
-- `src/app/token-risk.service.ts`: token risk providers. Add a source by implementing `RiskProvider`
-- `src/app/meteora.service.ts`: Meteora DLMM data API
-- `src/app/solana.service.ts`: resolves a pasted position or HFI wallet address to the owner Meteora indexes
-- `src/app/settings.service.ts`: wallets, keys and thresholds in localStorage
-
-Tests: `npx ng test --watch=false --browsers=ChromeHeadlessCI`
+- Stay read-only.
+- Never print or commit wallet addresses, keys or sessions.
+- Keep `data/`, `.env.local` and wallet files out of git.
+- Report backtests with their sample sizes.
