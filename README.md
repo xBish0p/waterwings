@@ -137,14 +137,20 @@ your own machine, and nothing is pushed. You can ignore it if you only use the a
 ## Telegram alerts (optional)
 
 `server/ting.mjs` signs in as you through Telegram's official user API (GramJS) and **only reads**.
-It never sends, reacts, joins or marks anything read. It reads two sources:
+It never sends, reacts, joins or marks anything read.
 
-- **Your chat with @tiiding_bot**, which includes the LP Army calls. Each alert is saved to
+> **Ting is now subscription-based.** Without a subscription, only the LP Army calls arrive for
+> free. The volume alerts in the bot chat and the Smart LP topic need a paid Ting subscription. The
+> reader handles whatever your account receives.
+
+It reads two sources:
+
+- **Your chat with @tiiding_bot**: the LP Army calls, plus volume alerts if you subscribe. Each alert is saved to
   `data/ting-alerts.jsonl` with the Solana addresses found in it (links, buttons, bare addresses).
   The app runs a Pool check on each new one with your last-used size, bins and shape.
 - **The Smart LP topic** in the Ting Alpha group: "proven" LP wallets entering a pool
-  (`server/smartlp-parse.mjs`). It's display only. This topic is now a paid subscription. Without
-  access, Telegram answers `MSG_ID_INVALID`, so leave its switch off.
+  (`server/smartlp-parse.mjs`). It's display only and needs the subscription. Without access,
+  Telegram answers `MSG_ID_INVALID`, so leave its switch off.
 
 Setup, once:
 
